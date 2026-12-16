@@ -54,6 +54,12 @@ To see the console with data before you have a JumpCloud key, sync the
 demo connector that ships in the image: `docker compose run --rm server sync
 --system demo --name "Baton demo" --connector baton-demo`.
 
+JumpCloud notes: use an API key created inside the organisation you are
+syncing, with a read-only admin role. A multi-tenant portal key can list
+users once you add `--arg --org-id=<id>` to the sync command, but JumpCloud
+refuses the admin-user lookup the connector makes for every user when the
+organisation comes from a header, so such syncs fail with 403.
+
 The `sync` command registers the system (once) and runs one full sync,
 printing a report of what was new, changed and closed. After that,
 `POST /api/v1/systems/jumpcloud/sync` runs it again in the background.
