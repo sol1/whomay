@@ -212,12 +212,13 @@ export interface components {
             system_id: string;
         };
         /**
-         * @description An entitlement an account holds, with the chain of memberships that
-         *     carries it when it is not held directly.
+         * @description An entitlement an account holds, with every chain of memberships that
+         *     carries it. An empty chain is a direct grant; chains come shortest
+         *     first.
          */
         EffectiveAccess: {
             entitlement: components["schemas"]["EntitlementSummary"];
-            via: components["schemas"]["EntitlementBrief"][];
+            paths: components["schemas"]["EntitlementBrief"][][];
         };
         EntitlementBrief: {
             display_name: string;
@@ -254,12 +255,12 @@ export interface components {
             status: string;
         };
         /**
-         * @description Someone who holds an entitlement, and the membership chain that gives
-         *     it to them when it is not direct.
+         * @description Someone who holds an entitlement, and every membership chain that gives
+         *     it to them. An empty chain is a direct grant.
          */
         Holder: {
             account: components["schemas"]["PrincipalSummary"];
-            via: components["schemas"]["EntitlementBrief"][];
+            paths: components["schemas"]["EntitlementBrief"][][];
         };
         PrincipalSummary: {
             display_name: string;

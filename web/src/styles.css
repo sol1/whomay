@@ -387,6 +387,13 @@ tr.empty td {
 
 /* The access path: the one element that should be memorable. */
 
+.paths {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  align-items: flex-start;
+}
+
 .path {
   display: inline-flex;
   align-items: center;

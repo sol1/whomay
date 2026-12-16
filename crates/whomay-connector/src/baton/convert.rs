@@ -328,6 +328,7 @@ fn value_to_json(v: &Value) -> serde_json::Value {
 }
 
 fn non_empty(s: &str) -> Option<String> {
+    let s = s.trim();
     (!s.is_empty()).then(|| s.to_string())
 }
 

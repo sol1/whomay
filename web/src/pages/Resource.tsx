@@ -55,7 +55,7 @@ export function ResourcePage() {
               {holders.map((h, i) => (
                 <tr key={`${h.account.id}-${i}`}>
                   <td><Link to={`/accounts/${h.account.id}`}>{h.account.display_name}</Link></td>
-                  <td><PathChain via={h.via} /></td>
+                  <td><PathChain paths={h.paths} /></td>
                 </tr>
               ))}
             </tbody>

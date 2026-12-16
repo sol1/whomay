@@ -106,17 +106,19 @@ function buildElements(access: AccountAccess): ElementDefinition[] {
         label: `${e.entitlement.display_name}\n${e.entitlement.resource.display_name}`,
       },
     });
-    let from = accountId;
-    for (const hop of e.via) {
-      const id = `m:${hop.id}`;
-      nodes.set(id, { data: { id, label: hop.display_name }, classes: "membership" });
-      edges.set(`${from}>${id}`, { data: { source: from, target: id }, classes: "via" });
-      from = id;
+    for (const via of e.paths) {
+      let from = accountId;
+      for (const hop of via) {
+        const id = `m:${hop.id}`;
+        nodes.set(id, { data: { id, label: hop.display_name }, classes: "membership" });
+        edges.set(`${from}>${id}`, { data: { source: from, target: id }, classes: "via" });
+        from = id;
+      }
+      edges.set(`${from}>${target}`, {
+        data: { source: from, target },
+        classes: via.length ? "via" : "",
+      });
     }
-    edges.set(`${from}>${target}`, {
-      data: { source: from, target },
-      classes: e.via.length ? "via" : "",
-    });
   }
   return [...nodes.values(), ...edges.values()];
 }

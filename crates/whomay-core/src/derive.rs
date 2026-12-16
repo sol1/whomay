@@ -1,22 +1,57 @@
 //! Effective access: what a principal ends up holding once nested group
-//! membership is followed, with the path that explains it.
+//! membership is followed, with every path that explains it.
 //!
 //! This is the core of "why does this person have this" and of simulation:
 //! build an [`AccessGraph`] from a set of grants (real or hypothetical) and
 //! ask it questions. No database involved.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 
 use time::OffsetDateTime;
 
 use crate::{EntitlementId, Grant, GrantStatus, Principal};
 
-/// An entitlement a principal holds, with the chain of membership
-/// entitlements that leads there. `via` is empty for a direct grant.
+/// An entitlement a principal holds, with every distinct chain of
+/// membership entitlements that leads there. An empty path is a direct
+/// grant. Paths never repeat a hop and come shortest first, so something
+/// held both directly and through a group lists the direct path first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EffectiveGrant {
     pub entitlement: EntitlementId,
-    pub via: Vec<EntitlementId>,
+    pub paths: Vec<Vec<EntitlementId>>,
+}
+
+impl EffectiveGrant {
+    pub fn is_direct(&self) -> bool {
+        self.paths.iter().any(Vec::is_empty)
+    }
+
+    /// The shortest path; empty when held directly.
+    pub fn shortest(&self) -> &[EntitlementId] {
+        self.paths.first().map(Vec::as_slice).unwrap_or(&[])
+    }
+}
+
+/// Bounds on path enumeration. Real directories have few hops, but a
+/// pathological graph could have exponentially many simple paths.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// Longest chain of memberships followed.
+    pub max_depth: usize,
+    /// Paths kept per entitlement; further ones are dropped.
+    pub max_paths_per_entitlement: usize,
+    /// Total (principal, path) states expanded before giving up.
+    pub max_expansions: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            max_depth: 12,
+            max_paths_per_entitlement: 32,
+            max_expansions: 50_000,
+        }
+    }
 }
 
 /// Direct grants in force at one instant, indexed by principal.
@@ -33,38 +68,66 @@ impl AccessGraph {
             if g.status == GrantStatus::Revoked || !g.validity.contains(at) {
                 continue;
             }
-            holds.entry(g.principal).or_default().push(g.entitlement_id);
+            let held = holds.entry(g.principal).or_default();
+            if !held.contains(&g.entitlement_id) {
+                held.push(g.entitlement_id);
+            }
         }
         Self { holds }
     }
 
-    /// Everything `principal` holds, directly or through nested membership.
-    ///
+    /// Everything `principal` holds, directly or through nested membership,
+    /// with every path, under [`Limits::default`].
+    pub fn effective(&self, principal: Principal) -> Vec<EffectiveGrant> {
+        self.effective_with(principal, Limits::default())
+    }
+
     /// Holding a membership entitlement makes its group a principal
     /// (`Principal::Entitlement`), whose own grants are then followed.
-    /// Breadth-first, so each entitlement is reported once, by a shortest
-    /// path. Cycles terminate.
-    pub fn effective(&self, principal: Principal) -> Vec<EffectiveGrant> {
-        let mut out = Vec::new();
-        let mut seen: HashSet<EntitlementId> = HashSet::new();
+    /// Breadth-first over (principal, path) states, so paths arrive
+    /// shortest first; a hop already on the path is not followed again,
+    /// so cycles terminate.
+    pub fn effective_with(&self, principal: Principal, limits: Limits) -> Vec<EffectiveGrant> {
+        let mut order: Vec<EntitlementId> = Vec::new();
+        let mut paths: HashMap<EntitlementId, Vec<Vec<EntitlementId>>> = HashMap::new();
         let mut queue: VecDeque<(Principal, Vec<EntitlementId>)> = VecDeque::new();
         queue.push_back((principal, Vec::new()));
+        let mut expansions = 0usize;
 
-        while let Some((p, via)) = queue.pop_front() {
+        while let Some((p, path)) = queue.pop_front() {
+            expansions += 1;
+            if expansions > limits.max_expansions {
+                break;
+            }
             for &e in self.holds.get(&p).into_iter().flatten() {
-                if !seen.insert(e) {
+                if path.contains(&e) {
                     continue;
                 }
-                out.push(EffectiveGrant {
-                    entitlement: e,
-                    via: via.clone(),
+                let known = paths.entry(e).or_insert_with(|| {
+                    order.push(e);
+                    Vec::new()
                 });
-                let mut next = via.clone();
-                next.push(e);
-                queue.push_back((Principal::Entitlement(e), next));
+                if known.len() >= limits.max_paths_per_entitlement {
+                    continue;
+                }
+                known.push(path.clone());
+                if path.len() < limits.max_depth
+                    && self.holds.contains_key(&Principal::Entitlement(e))
+                {
+                    let mut next = path.clone();
+                    next.push(e);
+                    queue.push_back((Principal::Entitlement(e), next));
+                }
             }
         }
-        out
+
+        order
+            .into_iter()
+            .map(|entitlement| EffectiveGrant {
+                paths: paths.remove(&entitlement).unwrap_or_default(),
+                entitlement,
+            })
+            .collect()
     }
 }
 
@@ -109,22 +172,49 @@ mod tests {
             vec![
                 EffectiveGrant {
                     entitlement: eng,
-                    via: vec![]
+                    paths: vec![vec![]]
                 },
                 EffectiveGrant {
                     entitlement: admins,
-                    via: vec![eng]
+                    paths: vec![vec![eng]]
                 },
                 EffectiveGrant {
                     entitlement: repo_admin,
-                    via: vec![eng, admins]
+                    paths: vec![vec![eng, admins]]
                 },
             ]
         );
+        assert!(got[0].is_direct());
+        assert_eq!(got[2].shortest(), &[eng, admins]);
     }
 
     #[test]
-    fn cycles_terminate() {
+    fn every_path_is_reported_direct_first() {
+        let alice = Principal::Account(AccountId::new());
+        let ops = EntitlementId::new(); // group "ops"
+        let oncall = EntitlementId::new(); // group "on-call"
+        let pager = EntitlementId::new(); // app access
+
+        let grants = [
+            grant(alice, pager),
+            grant(alice, ops),
+            grant(alice, oncall),
+            grant(Principal::Entitlement(ops), pager),
+            grant(Principal::Entitlement(ops), oncall),
+            grant(Principal::Entitlement(oncall), pager),
+        ];
+        let got = AccessGraph::at(&grants, NOW).effective(alice);
+        let pager_paths = &got.iter().find(|g| g.entitlement == pager).unwrap().paths;
+        assert_eq!(
+            pager_paths,
+            &vec![vec![], vec![ops], vec![oncall], vec![ops, oncall]]
+        );
+        let oncall_paths = &got.iter().find(|g| g.entitlement == oncall).unwrap().paths;
+        assert_eq!(oncall_paths, &vec![vec![], vec![ops]]);
+    }
+
+    #[test]
+    fn cycles_terminate_and_limits_hold() {
         let alice = Principal::Account(AccountId::new());
         let a = EntitlementId::new();
         let b = EntitlementId::new();
@@ -133,9 +223,20 @@ mod tests {
             grant(Principal::Entitlement(a), b),
             grant(Principal::Entitlement(b), a),
         ];
-        let got = AccessGraph::at(&grants, NOW).effective(alice);
+        let graph = AccessGraph::at(&grants, NOW);
+        let got = graph.effective(alice);
         assert_eq!(got.len(), 2);
-        assert_eq!(got[1].via, vec![a]);
+        assert_eq!(got[0].paths, vec![vec![]]);
+        assert_eq!(got[1].paths, vec![vec![a]]);
+
+        let shallow = graph.effective_with(
+            alice,
+            Limits {
+                max_depth: 0,
+                ..Limits::default()
+            },
+        );
+        assert_eq!(shallow.len(), 1, "depth 0 means direct grants only");
     }
 
     #[test]

@@ -513,19 +513,22 @@
       },
       "EffectiveAccess": {
         "type": "object",
-        "description": "An entitlement an account holds, with the chain of memberships that\ncarries it when it is not held directly.",
+        "description": "An entitlement an account holds, with every chain of memberships that\ncarries it. An empty chain is a direct grant; chains come shortest\nfirst.",
         "required": [
           "entitlement",
-          "via"
+          "paths"
         ],
         "properties": {
           "entitlement": {
             "$ref": "#/components/schemas/EntitlementSummary"
           },
-          "via": {
+          "paths": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/EntitlementBrief"
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/EntitlementBrief"
+              }
             }
           }
         }
@@ -653,19 +656,22 @@
       },
       "Holder": {
         "type": "object",
-        "description": "Someone who holds an entitlement, and the membership chain that gives\nit to them when it is not direct.",
+        "description": "Someone who holds an entitlement, and every membership chain that gives\nit to them. An empty chain is a direct grant.",
         "required": [
           "account",
-          "via"
+          "paths"
         ],
         "properties": {
           "account": {
             "$ref": "#/components/schemas/PrincipalSummary"
           },
-          "via": {
+          "paths": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/EntitlementBrief"
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/EntitlementBrief"
+              }
             }
           }
         }

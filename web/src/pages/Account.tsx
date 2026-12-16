@@ -70,7 +70,7 @@ export function AccountPage() {
               </td>
               <td>
                 <PathChain
-                  via={e.via}
+                  paths={e.paths}
                   hopLink={(hop) => {
                     const r = hopResource.get(hop.id);
                     return r ? `/resources/${r}` : undefined;
@@ -86,7 +86,7 @@ export function AccountPage() {
       {effective.length > 0 && (
         <>
           <h2>Graph</h2>
-          <p>Every entitlement this account holds, and the memberships that carry the indirect ones.</p>
+          <p>Every entitlement this account holds, and every membership chain that carries it.</p>
           <Suspense fallback={<div className="graph-panel loading" style={{ padding: "1rem" }}>Drawing the graph…</div>}>
             <AccessGraph access={q.data} />
           </Suspense>

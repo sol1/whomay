@@ -272,12 +272,13 @@ pub struct EntitlementBrief {
     pub display_name: String,
 }
 
-/// An entitlement an account holds, with the chain of memberships that
-/// carries it when it is not held directly.
+/// An entitlement an account holds, with every chain of memberships that
+/// carries it. An empty chain is a direct grant; chains come shortest
+/// first.
 #[derive(Serialize, ToSchema)]
 pub struct EffectiveAccess {
     pub entitlement: EntitlementSummary,
-    pub via: Vec<EntitlementBrief>,
+    pub paths: Vec<Vec<EntitlementBrief>>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -348,6 +349,10 @@ impl Derived {
         };
         EntitlementBrief { id, display_name }
     }
+
+    fn path(&self, hops: &[whomay_core::EntitlementId]) -> Vec<EntitlementBrief> {
+        hops.iter().map(|h| self.brief(h.0)).collect()
+    }
 }
 
 #[utoipa::path(
@@ -377,8 +382,8 @@ async fn account_access(
         .into_iter()
         .filter_map(|e| {
             let entitlement = d.entitlements.get(&e.entitlement.0)?.clone();
-            let via = e.via.iter().map(|v| d.brief(v.0)).collect();
-            Some(EffectiveAccess { entitlement, via })
+            let paths = e.paths.iter().map(|p| d.path(p)).collect();
+            Some(EffectiveAccess { entitlement, paths })
         })
         .collect();
     let direct = d
@@ -422,12 +427,12 @@ async fn system_resources(
     ))
 }
 
-/// Someone who holds an entitlement, and the membership chain that gives
-/// it to them when it is not direct.
+/// Someone who holds an entitlement, and every membership chain that gives
+/// it to them. An empty chain is a direct grant.
 #[derive(Serialize, ToSchema)]
 pub struct Holder {
     pub account: PrincipalSummary,
-    pub via: Vec<EntitlementBrief>,
+    pub paths: Vec<Vec<EntitlementBrief>>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -481,7 +486,7 @@ async fn resource_detail(
         {
             holders.entry(e.entitlement.0).or_default().push(Holder {
                 account: account.clone(),
-                via: e.via.iter().map(|v| d.brief(v.0)).collect(),
+                paths: e.paths.iter().map(|p| d.path(p)).collect(),
             });
         }
     }
@@ -489,10 +494,11 @@ async fn resource_detail(
         .into_iter()
         .map(|entitlement| {
             let mut holders = holders.remove(&entitlement.id).unwrap_or_default();
+            // Direct holders first, then by name.
             holders.sort_by(|a, b| {
-                a.via
-                    .len()
-                    .cmp(&b.via.len())
+                let direct = |h: &Holder| h.paths.iter().any(Vec::is_empty);
+                direct(b)
+                    .cmp(&direct(a))
                     .then_with(|| a.account.display_name.cmp(&b.account.display_name))
             });
             EntitlementHolders {
