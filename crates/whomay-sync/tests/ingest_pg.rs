@@ -33,6 +33,7 @@ fn snapshot(users: &[&str], members: &[&str], group_name: &str) -> Vec<Observati
         }),
         Observation::Entitlement(ObservedEntitlement {
             resource: group.clone(),
+            external_id: "group:g1".into(),
             slug: "member".into(),
             display_name: "Member".into(),
             description: None,
@@ -55,9 +56,12 @@ fn snapshot(users: &[&str], members: &[&str], group_name: &str) -> Vec<Observati
     for m in members {
         out.push(Observation::Grant(ObservedGrant {
             external_id: format!("g1:{m}"),
+            // As baton-jumpcloud does: the grant names the entitlement by
+            // id only, and the slug derived from it is useless.
             entitlement: EntitlementRef {
                 resource: group.clone(),
-                slug: "member".into(),
+                external_id: "group:g1".into(),
+                slug: "group:g1".into(),
             },
             principal: ResourceRef::new("user", *m),
             expands_via: vec![],
@@ -89,6 +93,11 @@ async fn facts_are_closed_not_deleted() {
     .await
     .unwrap();
     assert_eq!((first.accounts_new, first.grants_new), (2, 2), "{first:?}");
+    assert_eq!(
+        (first.entitlements, first.stub_entitlements),
+        (1, 0),
+        "grants matched the listed entitlement by id"
+    );
 
     // Bob leaves the group, the group is renamed, nothing else changes.
     let second = whomay_sync::ingest::ingest(

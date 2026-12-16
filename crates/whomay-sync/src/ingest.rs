@@ -56,6 +56,8 @@ pub struct IngestReport {
     pub unresolved_principals: usize,
     /// Resources referenced by a grant or entitlement but never listed.
     pub stub_resources: usize,
+    /// Entitlements named by a grant but never listed.
+    pub stub_entitlements: usize,
     /// Resources whose declared parent was never listed.
     pub missing_parents: usize,
 }
@@ -134,8 +136,11 @@ struct Ingest<'a> {
     /// current resource row for each observed resource
     resources: HashMap<ResourceRef, Uuid>,
     accounts: HashMap<ResourceRef, Uuid>,
-    /// current entitlement row and purpose for each observed entitlement
-    entitlements: HashMap<EntitlementRef, (Uuid, EntitlementPurpose)>,
+    /// current entitlement row and purpose, by (resource, external id)
+    entitlements: HashMap<(ResourceRef, String), (Uuid, EntitlementPurpose)>,
+    /// the same rows by (resource, slug), for targets whose grants name
+    /// entitlements differently from their listings
+    entitlements_by_slug: HashMap<(ResourceRef, String), (Uuid, EntitlementPurpose)>,
     touched_resources: Vec<Uuid>,
     touched_accounts: Vec<Uuid>,
     touched_entitlements: Vec<Uuid>,
@@ -160,6 +165,7 @@ async fn apply(
         resources: HashMap::new(),
         accounts: HashMap::new(),
         entitlements: HashMap::new(),
+        entitlements_by_slug: HashMap::new(),
         touched_resources: Vec::new(),
         touched_accounts: Vec::new(),
         touched_entitlements: Vec::new(),
@@ -414,12 +420,17 @@ impl Ingest<'_> {
     }
 
     async fn entitlement(&mut self, e: &ObservedEntitlement) -> Result<Uuid, IngestError> {
-        let key = EntitlementRef {
-            resource: e.resource.clone(),
-            slug: e.slug.clone(),
-        };
+        let key = (e.resource.clone(), e.external_id.clone());
         if let Some((id, _)) = self.entitlements.get(&key) {
             return Ok(*id);
+        }
+        if let Some((id, _)) = self
+            .entitlements_by_slug
+            .get(&(e.resource.clone(), e.slug.clone()))
+        {
+            let id = *id;
+            self.entitlements.insert(key, (id, e.purpose));
+            return Ok(id);
         }
         let resource_id = self.stub_resource(&e.resource).await?;
         let purpose = purpose_name(e.purpose);
@@ -470,18 +481,31 @@ impl Ingest<'_> {
         self.report.entitlements += 1;
         self.touched_entitlements.push(id);
         self.entitlements.insert(key, (id, e.purpose));
+        self.entitlements_by_slug
+            .insert((e.resource.clone(), e.slug.clone()), (id, e.purpose));
         Ok(id)
     }
 
+    /// An entitlement a grant refers to, by the target's id first and the
+    /// slug second.
+    fn find_entitlement(&self, r#ref: &EntitlementRef) -> Option<Uuid> {
+        self.entitlements
+            .get(&(r#ref.resource.clone(), r#ref.external_id.clone()))
+            .or_else(|| {
+                self.entitlements_by_slug
+                    .get(&(r#ref.resource.clone(), r#ref.slug.clone()))
+            })
+            .map(|(id, _)| *id)
+    }
+
     /// Membership-style entitlement of a group or role principal, through
-    /// which its members hold the grant.
+    /// which its members hold the grant. `hints` are external ids or slugs.
     fn membership_entitlement(&self, principal: &ResourceRef, hints: &[String]) -> Option<Uuid> {
-        let find = |slug: &str| {
+        let find = |name: &str| {
+            let key = (principal.clone(), name.to_string());
             self.entitlements
-                .get(&EntitlementRef {
-                    resource: principal.clone(),
-                    slug: slug.to_string(),
-                })
+                .get(&key)
+                .or_else(|| self.entitlements_by_slug.get(&key))
                 .map(|(id, _)| *id)
         };
         hints
@@ -495,8 +519,8 @@ impl Ingest<'_> {
             .or_else(|| {
                 self.entitlements
                     .iter()
-                    .filter(|(k, (_, p))| {
-                        k.resource == *principal && *p == EntitlementPurpose::Assignment
+                    .filter(|((r, _), (_, p))| {
+                        r == principal && *p == EntitlementPurpose::Assignment
                     })
                     .map(|(_, (id, _))| *id)
                     .next()
@@ -504,12 +528,14 @@ impl Ingest<'_> {
     }
 
     async fn grant(&mut self, g: &ObservedGrant) -> Result<(), IngestError> {
-        let entitlement_id = match self.entitlements.get(&g.entitlement) {
-            Some((id, _)) => *id,
+        let entitlement_id = match self.find_entitlement(&g.entitlement) {
+            Some(id) => id,
             None => {
                 tracing::debug!(entitlement = ?g.entitlement, "grant names an entitlement that was never listed; declaring it");
+                self.report.stub_entitlements += 1;
                 self.entitlement(&ObservedEntitlement {
                     resource: g.entitlement.resource.clone(),
+                    external_id: g.entitlement.external_id.clone(),
                     slug: g.entitlement.slug.clone(),
                     display_name: g.entitlement.slug.clone(),
                     description: None,

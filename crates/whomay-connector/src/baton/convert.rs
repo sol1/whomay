@@ -197,7 +197,8 @@ pub fn entitlement(e: &v2::Entitlement) -> Option<ObservedEntitlement> {
     Some(ObservedEntitlement {
         display_name: non_empty(&e.display_name).unwrap_or_else(|| slug.clone()),
         description: non_empty(&e.description),
-        attrs: json!({ "baton_id": e.id, "grantable_to": grantable_to }),
+        attrs: json!({ "grantable_to": grantable_to }),
+        external_id: e.id.clone(),
         resource,
         slug,
         purpose,
@@ -226,16 +227,12 @@ pub fn grant(g: &v2::Grant) -> Option<ObservedGrant> {
     let resource = e.resource.as_ref()?.id.as_ref().map(resource_ref)?;
     let entitlement = EntitlementRef {
         slug: entitlement_slug(e, &resource),
+        external_id: e.id.clone(),
         resource,
     };
     let principal = g.principal.as_ref()?.id.as_ref().map(resource_ref)?;
     let expands_via = decode::<v2::GrantExpandable>(&g.annotations)
-        .map(|x| {
-            x.entitlement_ids
-                .iter()
-                .map(|id| slug_relative_to(id, &principal))
-                .collect()
-        })
+        .map(|x| x.entitlement_ids)
         .unwrap_or_default();
     let mut attrs = Map::new();
     if !g.id.is_empty() {

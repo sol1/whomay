@@ -61,10 +61,14 @@ impl std::fmt::Display for ResourceRef {
     }
 }
 
-/// An entitlement as the target identifies it: a resource and a slug.
+/// An entitlement as the target identifies it. `external_id` is the
+/// target's own identifier and is what grants are matched on; `slug` is
+/// the human-scale name within the resource and the fallback when the
+/// target gives grants and entitlements different identifiers.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct EntitlementRef {
     pub resource: ResourceRef,
+    pub external_id: String,
     pub slug: String,
 }
 
@@ -121,6 +125,8 @@ pub struct ObservedResource {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ObservedEntitlement {
     pub resource: ResourceRef,
+    /// The target's own identifier for the entitlement.
+    pub external_id: String,
     pub slug: String,
     pub display_name: String,
     pub description: Option<String>,
@@ -135,9 +141,10 @@ pub struct ObservedGrant {
     pub entitlement: EntitlementRef,
     /// A user, or a group or role whose holders inherit the entitlement.
     pub principal: ResourceRef,
-    /// For a non-user principal: slugs of the principal's entitlements whose
-    /// holders inherit this grant (Baton's `GrantExpandable`). Empty means
-    /// "use the principal's membership entitlement".
+    /// For a non-user principal: identifiers (external ids or slugs) of the
+    /// principal's entitlements whose holders inherit this grant (Baton's
+    /// `GrantExpandable`). Empty means "use the principal's membership
+    /// entitlement".
     pub expands_via: Vec<String>,
     pub attrs: serde_json::Value,
 }
