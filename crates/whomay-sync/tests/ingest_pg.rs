@@ -186,4 +186,19 @@ async fn facts_are_closed_not_deleted() {
     .await
     .unwrap();
     assert_eq!(bob_periods, 2);
+
+    // Leave nothing behind in a shared database. Grants reference their
+    // sync run without a cascade, so they go first; cascades take the rest.
+    sqlx::query(
+        "delete from access_grant where sync_run_id in (select id from sync_run where system_id = $1)",
+    )
+    .bind(system.id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("delete from system where id = $1")
+        .bind(system.id)
+        .execute(&pool)
+        .await
+        .unwrap();
 }
