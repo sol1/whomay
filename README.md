@@ -18,8 +18,8 @@ requests, approvals, certification campaigns, policy and simulation.
 - A read API over the inventory, including effective access derived through
   group membership, search, and an endpoint to trigger a sync.
 - A web console: systems and their syncs, accounts, resources, grants, and
-  for any account or resource the answer to "who may, and how", as a table
-  of access paths and as a graph.
+  for any account or resource the answer to "who may, and how", every path
+  direct and through groups, as a table and as a graph.
 
 See `docs/research/` for the landscape and design, and `docs/adr/` for
 decisions.
@@ -94,8 +94,8 @@ server still starts and serves `/healthz` and the OpenAPI document.
 | `GET /api/v1/systems/{slug}/accounts` | current accounts |
 | `GET /api/v1/systems/{slug}/grants?limit=` | current grants, newest first |
 | `GET /api/v1/systems/{slug}/resources?type=` | current resources, optionally of one type |
-| `GET /api/v1/accounts/{id}/access` | direct grants plus effective access with the membership path |
-| `GET /api/v1/resources/{id}` | a resource's entitlements and who holds each, with the path |
+| `GET /api/v1/accounts/{id}/access` | direct grants plus effective access with every path, direct and through groups |
+| `GET /api/v1/resources/{id}` | a resource's entitlements and who holds each, with every path |
 | `GET /api/v1/search?q=` | accounts and resources by name, identifier, login or email |
 
 ## Developing
