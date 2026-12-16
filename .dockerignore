@@ -4,3 +4,8 @@ web/dist
 .env
 .git
 *.c1z
+docs
+.github
+Dockerfile
+docker-compose.yml
+.env.example
