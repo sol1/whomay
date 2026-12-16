@@ -1,0 +1,171 @@
+//! Running a connector for a system and recording what it saw.
+//!
+//! A system's `config` column says how to reach it. For a Baton connector:
+//!
+//! ```json
+//! {"baton": {"binary": "baton-jumpcloud", "args": [], "env_prefix": "JUMPCLOUD_"}}
+//! ```
+//!
+//! Secrets never go in that column. The connector's `BATON_*` variables are
+//! taken from the server's own environment, prefixed with `env_prefix`, so
+//! `JUMPCLOUD_BATON_API_KEY` reaches `baton-jumpcloud` as `BATON_API_KEY`.
+//! A proper secret store replaces this once there is more than one of them.
+
+#![forbid(unsafe_code)]
+
+pub mod ingest;
+
+use serde::{Deserialize, Serialize};
+use whomay_connector::baton::BatonConnector;
+use whomay_connector::{Connector, VecSink};
+use whomay_db::PgPool;
+use whomay_db::queries::SystemRow;
+
+pub use ingest::IngestReport;
+
+#[derive(Debug, thiserror::Error)]
+pub enum SyncError {
+    #[error("system {0} has no usable connector configuration: {1}")]
+    Config(String, String),
+    #[error(transparent)]
+    Connector(#[from] whomay_connector::Error),
+    #[error(transparent)]
+    Ingest(#[from] ingest::IngestError),
+}
+
+/// The `baton` object inside `system.config`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct BatonConfig {
+    /// Path or name of the connector binary; resolved through `PATH`.
+    pub binary: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// Prefix of the environment variables handed to the connector.
+    /// Defaults to the upper-cased slug plus an underscore.
+    #[serde(default)]
+    pub env_prefix: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SystemConfig {
+    pub baton: Option<BatonConfig>,
+}
+
+impl BatonConfig {
+    pub fn env_prefix_for(&self, slug: &str) -> String {
+        self.env_prefix
+            .clone()
+            .unwrap_or_else(|| default_env_prefix(slug))
+    }
+}
+
+pub fn default_env_prefix(slug: &str) -> String {
+    let mut p: String = slug
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_uppercase()
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    p.push('_');
+    p
+}
+
+/// `BATON_*` variables for a connector, from this process's environment:
+/// every `<prefix>BATON_X` becomes `BATON_X`.
+pub fn baton_env(prefix: &str) -> Vec<(String, String)> {
+    baton_env_from(prefix, std::env::vars())
+}
+
+pub fn baton_env_from(
+    prefix: &str,
+    vars: impl IntoIterator<Item = (String, String)>,
+) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = vars
+        .into_iter()
+        .filter_map(|(k, v)| {
+            let rest = k.strip_prefix(prefix)?;
+            rest.starts_with("BATON_").then(|| (rest.to_string(), v))
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// Builds the connector a system's config describes.
+pub fn connector_for(system: &SystemRow) -> Result<BatonConnector, SyncError> {
+    let config: SystemConfig = serde_json::from_value(system.config.clone())
+        .map_err(|e| SyncError::Config(system.slug.clone(), e.to_string()))?;
+    let Some(baton) = config.baton else {
+        return Err(SyncError::Config(
+            system.slug.clone(),
+            "config.baton is missing".into(),
+        ));
+    };
+    let prefix = baton.env_prefix_for(&system.slug);
+    let mut connector = BatonConnector::new(&system.slug, &baton.binary).name(&system.name);
+    connector.args = baton.args;
+    connector.env = baton_env(&prefix);
+    // Keep the child's own logging quiet and machine-readable unless the
+    // deployment says otherwise.
+    for (key, value) in [("BATON_LOG_FORMAT", "json"), ("BATON_LOG_LEVEL", "warn")] {
+        if !connector.env.iter().any(|(k, _)| k == key) {
+            connector.env.push((key.into(), value.into()));
+        }
+    }
+    Ok(connector)
+}
+
+/// Runs a full sync of one system and records it.
+pub async fn sync_system(pool: &PgPool, system: &SystemRow) -> Result<IngestReport, SyncError> {
+    let run_id = ingest::start_run(pool, system.id).await?;
+    let connector = match connector_for(system) {
+        Ok(c) => c,
+        Err(error) => {
+            ingest::fail_run(pool, run_id, &error.to_string()).await?;
+            return Err(error);
+        }
+    };
+    tracing::info!(system = %system.slug, binary = %connector.binary.display(), "sync starting");
+    let mut sink = VecSink::default();
+    let summary = match connector.sync(&mut sink).await {
+        Ok(s) => s,
+        Err(error) => {
+            tracing::error!(system = %system.slug, %error, "connector failed");
+            ingest::fail_run(pool, run_id, &error.to_string()).await?;
+            return Err(error.into());
+        }
+    };
+    tracing::info!(system = %system.slug, ?summary, "connector finished; ingesting");
+    let report = ingest::ingest_into(pool, system.id, run_id, &sink.0).await?;
+    tracing::info!(system = %system.slug, ?report, "sync recorded");
+    Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn env_prefix_is_the_upper_cased_slug() {
+        assert_eq!(default_env_prefix("jumpcloud"), "JUMPCLOUD_");
+        assert_eq!(default_env_prefix("aws-prod"), "AWS_PROD_");
+    }
+
+    #[test]
+    fn only_prefixed_baton_variables_reach_the_connector() {
+        let vars = vec![
+            ("JUMPCLOUD_BATON_API_KEY".to_string(), "k".to_string()),
+            ("JUMPCLOUD_OTHER".to_string(), "x".to_string()),
+            ("AWS_BATON_API_KEY".to_string(), "no".to_string()),
+            ("BATON_API_KEY".to_string(), "no".to_string()),
+        ];
+        assert_eq!(
+            baton_env_from("JUMPCLOUD_", vars),
+            vec![("BATON_API_KEY".to_string(), "k".to_string())]
+        );
+    }
+}

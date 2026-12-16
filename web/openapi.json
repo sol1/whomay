@@ -1,0 +1,984 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "whomay",
+    "description": "Who may do what, and why.",
+    "license": {
+      "name": "Apache-2.0",
+      "identifier": "Apache-2.0"
+    },
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/v1/accounts/{id}/access": {
+      "get": {
+        "tags": [],
+        "operationId": "account_access",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Account id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the account holds, directly and through groups",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountAccess"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/resources/{id}": {
+      "get": {
+        "tags": [],
+        "operationId": "resource_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Resource id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The resource, its entitlements, and who holds each",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/search": {
+      "get": {
+        "tags": [],
+        "operationId": "search",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Text to look for in names, identifiers, logins and emails.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching accounts and resources",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SearchHit"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/systems": {
+      "get": {
+        "tags": [],
+        "operationId": "systems",
+        "responses": {
+          "200": {
+            "description": "Integrated systems with their last sync",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SystemSummary"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/systems/{slug}/accounts": {
+      "get": {
+        "tags": [],
+        "operationId": "system_accounts",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "System slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current accounts in the system",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AccountRow"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown system",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/systems/{slug}/grants": {
+      "get": {
+        "tags": [],
+        "operationId": "system_grants",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "System slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Most recent grants to return. Default 200, at most 5000.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current grants, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GrantRow"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown system",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/systems/{slug}/resources": {
+      "get": {
+        "tags": [],
+        "operationId": "system_resources",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "System slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "description": "Only resources of this type (its slug, e.g. `group`).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current resources in the system",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ResourceRow"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown system",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/systems/{slug}/sync": {
+      "post": {
+        "tags": [],
+        "operationId": "trigger_sync",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "System slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Sync started in the background",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncStarted"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown system",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A sync is already running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/systems/{slug}/syncs": {
+      "get": {
+        "tags": [],
+        "operationId": "system_syncs",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "System slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sync runs, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SyncRunRow"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown system",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/version": {
+      "get": {
+        "tags": [],
+        "operationId": "version",
+        "responses": {
+          "200": {
+            "description": "Build information",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Version"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/healthz": {
+      "get": {
+        "tags": [],
+        "operationId": "healthz",
+        "responses": {
+          "200": {
+            "description": "Serving",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AccountAccess": {
+        "type": "object",
+        "required": [
+          "system",
+          "account",
+          "direct",
+          "effective"
+        ],
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/AccountRow"
+          },
+          "direct": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrantRow"
+            }
+          },
+          "effective": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EffectiveAccess"
+            }
+          },
+          "system": {
+            "$ref": "#/components/schemas/SystemRef"
+          }
+        }
+      },
+      "AccountRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "system_id",
+          "external_id",
+          "display_name",
+          "attrs",
+          "since"
+        ],
+        "properties": {
+          "attrs": {},
+          "display_name": {
+            "type": "string"
+          },
+          "external_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "identity_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`None` until correlated to an identity: an orphan."
+          },
+          "resource_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When whomay first saw this version of the account."
+          },
+          "system_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "EffectiveAccess": {
+        "type": "object",
+        "description": "An entitlement an account holds, with the chain of memberships that\ncarries it when it is not held directly.",
+        "required": [
+          "entitlement",
+          "via"
+        ],
+        "properties": {
+          "entitlement": {
+            "$ref": "#/components/schemas/EntitlementSummary"
+          },
+          "via": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntitlementBrief"
+            }
+          }
+        }
+      },
+      "EntitlementBrief": {
+        "type": "object",
+        "required": [
+          "id",
+          "display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "EntitlementHolders": {
+        "type": "object",
+        "required": [
+          "entitlement",
+          "holders"
+        ],
+        "properties": {
+          "entitlement": {
+            "$ref": "#/components/schemas/EntitlementSummary"
+          },
+          "holders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Holder"
+            }
+          }
+        }
+      },
+      "EntitlementSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "display_name",
+          "purpose",
+          "resource"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "resource": {
+            "$ref": "#/components/schemas/ResourceSummary"
+          },
+          "slug": {
+            "type": "string"
+          }
+        }
+      },
+      "ErrorBody": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "GrantRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "provenance",
+          "entitlement",
+          "principal",
+          "since"
+        ],
+        "properties": {
+          "entitlement": {
+            "$ref": "#/components/schemas/EntitlementSummary"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "principal": {
+            "$ref": "#/components/schemas/PrincipalSummary"
+          },
+          "provenance": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "Health": {
+        "type": "object",
+        "required": [
+          "status",
+          "database"
+        ],
+        "properties": {
+          "database": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "Holder": {
+        "type": "object",
+        "description": "Someone who holds an entitlement, and the membership chain that gives\nit to them when it is not direct.",
+        "required": [
+          "account",
+          "via"
+        ],
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/PrincipalSummary"
+          },
+          "via": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntitlementBrief"
+            }
+          }
+        }
+      },
+      "PrincipalSummary": {
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`account`, `identity` or `entitlement`."
+          }
+        }
+      },
+      "ResourceDetail": {
+        "type": "object",
+        "required": [
+          "system",
+          "resource",
+          "entitlements"
+        ],
+        "properties": {
+          "entitlements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntitlementHolders"
+            }
+          },
+          "resource": {
+            "$ref": "#/components/schemas/ResourceRow"
+          },
+          "system": {
+            "$ref": "#/components/schemas/SystemRef"
+          }
+        }
+      },
+      "ResourceRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "system_id",
+          "resource_type",
+          "resource_type_name",
+          "external_id",
+          "display_name",
+          "attrs",
+          "entitlements",
+          "since"
+        ],
+        "properties": {
+          "attrs": {},
+          "display_name": {
+            "type": "string"
+          },
+          "entitlements": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Current entitlements on the resource."
+          },
+          "external_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "parent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "resource_type": {
+            "type": "string"
+          },
+          "resource_type_name": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "system_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ResourceSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "resource_type",
+          "external_id",
+          "display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string"
+          },
+          "external_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "resource_type": {
+            "type": "string"
+          }
+        }
+      },
+      "SearchHit": {
+        "type": "object",
+        "description": "One search result: an account or a resource somewhere.",
+        "required": [
+          "kind",
+          "id",
+          "display_name",
+          "detail",
+          "system"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string",
+            "description": "Login or email for an account; the resource type for a resource."
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`account` or `resource`."
+          },
+          "system": {
+            "$ref": "#/components/schemas/SystemRef"
+          }
+        }
+      },
+      "SyncRunRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "system_id",
+          "started_at",
+          "status",
+          "stats"
+        ],
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "stats": {},
+          "status": {
+            "type": "string",
+            "description": "`running`, `succeeded` or `failed`."
+          },
+          "system_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "SyncStarted": {
+        "type": "object",
+        "required": [
+          "status",
+          "system"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "system": {
+            "type": "string"
+          }
+        }
+      },
+      "SystemRef": {
+        "type": "object",
+        "description": "Enough of a system to link to it.",
+        "required": [
+          "slug",
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        }
+      },
+      "SystemRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "org_id",
+          "slug",
+          "name",
+          "config"
+        ],
+        "properties": {
+          "config": {
+            "description": "Non-secret connector configuration."
+          },
+          "connector": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Connector that observes it, e.g. `baton-jumpcloud`."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "org_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "slug": {
+            "type": "string"
+          }
+        }
+      },
+      "SystemSummary": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SystemRow"
+          },
+          {
+            "type": "object",
+            "required": [
+              "accounts",
+              "grants"
+            ],
+            "properties": {
+              "accounts": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "grants": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "last_sync": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/SyncRunRow"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "Version": {
+        "type": "object",
+        "required": [
+          "name",
+          "version"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

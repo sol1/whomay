@@ -1,0 +1,211 @@
+syntax = "proto3";
+
+package c1.connector.v2;
+
+import "c1/connector/v2/entitlement.proto";
+import "c1/connector/v2/grant.proto";
+import "c1/connector/v2/resource.proto";
+import "google/protobuf/any.proto";
+import "google/protobuf/timestamp.proto";
+import "validate/validate.proto";
+
+option go_package = "github.com/conductorone/baton-sdk/pb/c1/connector/v2";
+
+service EventService {
+  rpc ListEvents(ListEventsRequest) returns (ListEventsResponse);
+  rpc ListEventFeeds(ListEventFeedsRequest) returns (ListEventFeedsResponse);
+}
+
+message ListEventsRequest {
+  // Can function like a page token but also can be arbitrary to resume a feed at any point
+  string cursor = 1 [(validate.rules).string = {
+    ignore_empty: true
+    min_bytes: 1
+    max_bytes: 4096
+  }];
+  google.protobuf.Timestamp start_at = 2;
+  uint32 page_size = 3 [(validate.rules).uint32 = {
+    ignore_empty: true
+    lte: 1000
+  }];
+  repeated google.protobuf.Any annotations = 4;
+  // Used to specify a specific event feed to list events from.
+  // If not provided, the connector will use the old event feed.
+  string event_feed_id = 5 [(validate.rules).string = {
+    min_bytes: 1
+    max_bytes: 1024
+    ignore_empty: true
+  }];
+}
+
+message ListEventsResponse {
+  repeated Event events = 1;
+  string cursor = 2 [(validate.rules).string = {
+    ignore_empty: true
+    min_bytes: 1
+    max_bytes: 4096
+  }];
+  bool has_more = 3;
+  repeated google.protobuf.Any annotations = 4;
+}
+
+message ListEventFeedsRequest {
+  repeated google.protobuf.Any annotations = 1;
+}
+
+message ListEventFeedsResponse {
+  repeated EventFeedMetadata list = 1;
+  repeated google.protobuf.Any annotations = 2;
+}
+
+message Event {
+  string id = 1;
+  google.protobuf.Timestamp occurred_at = 2;
+
+  // Each event has structs that will usually be mostly empty.
+  // Stream consumer must be defensive about what it's reading
+  oneof event {
+    UsageEvent usage_event = 100;
+    GrantEvent grant_event = 101;
+    RevokeEvent revoke_event = 102;
+    ResourceChangeEvent resource_change_event = 103;
+    CreateGrantEvent create_grant_event = 104;
+    CreateRevokeEvent create_revoke_event = 105;
+  }
+
+  // May contain resources for targets, actor, or items referenced in events
+  repeated google.protobuf.Any annotations = 3;
+}
+
+message UsageEvent {
+  c1.connector.v2.Resource target_resource = 1;
+  c1.connector.v2.Resource actor_resource = 2;
+  // Network origin of the actor.
+  NetworkOrigin network = 3;
+  // Set when the event is OAuth consent activity.
+  OAuthUsage oauth = 4;
+  // States what target_resource is. Consumers treat an unset value as
+  // TARGET_KIND_CHILD_APP.
+  TargetKind target_kind = 5;
+
+  enum TargetKind {
+    // The producer makes no statement. Consumers treat it as
+    // TARGET_KIND_CHILD_APP.
+    TARGET_KIND_UNSPECIFIED = 0;
+    // An app that the user reached through the connector's app, such as an SSO
+    // application or an OAuth client. Unrelated to ChildResourceType.
+    TARGET_KIND_CHILD_APP = 1;
+    // A stand-in for the app that the connector serves: the event is a sign-in
+    // to that app as a whole, not use of a resource.
+    TARGET_KIND_APP_ACCESS = 2;
+  }
+}
+
+// Producers leave unset any value that fails its validate rule rather than
+// copying it from the source: Event validation rejects the whole event, not
+// the one value.
+message NetworkOrigin {
+  string ip_address = 1 [(validate.rules).string = {
+    ip: true
+    ignore_empty: true
+  }];
+  // ISO 3166-1 alpha-2, e.g. "US".
+  string country_code = 2 [(validate.rules).string = {
+    pattern: "^[A-Z]{2}$"
+    ignore_empty: true
+  }];
+  // ISO 3166-2, e.g. "US-OR".
+  string subdivision_code = 3 [(validate.rules).string = {
+    pattern: "^[A-Z]{2}-[A-Z0-9]{1,3}$"
+    ignore_empty: true
+  }];
+  // Autonomous system numbers the source attributes to ip_address.
+  repeated uint32 asns = 4 [(validate.rules).repeated = {max_items: 64}];
+}
+
+// OAuth consent activity: a user authorizes, revokes, is denied, or requests
+// an application's access to the user's data.
+// Producers leave unset any value that fails its validate rule rather than
+// copying it from the source: Event validation rejects the whole event, not
+// the one value.
+message OAuthUsage {
+  enum Action {
+    ACTION_UNSPECIFIED = 0;
+    ACTION_AUTHORIZE = 1;
+    ACTION_REVOKE = 2;
+    ACTION_DENY = 3;
+    ACTION_REQUEST = 4;
+  }
+  // ACTION_UNSPECIFIED when source_event_name maps to no Action.
+  Action action = 1;
+  string source_event_name = 2 [(validate.rules).string = {
+    max_bytes: 256
+    ignore_empty: true
+  }];
+  // Scopes the action applies to, as the source names them.
+  repeated string scopes = 3 [(validate.rules).repeated = {
+    max_items: 256
+    items: {
+      string: {
+        min_bytes: 1
+        max_bytes: 512
+      }
+    }
+  }];
+  // The source's client classification, as the source names it.
+  string client_type = 4 [(validate.rules).string = {
+    max_bytes: 256
+    ignore_empty: true
+  }];
+}
+
+// Unrelated to this effort, but valuable for other projects
+message GrantEvent {
+  c1.connector.v2.Grant grant = 1;
+}
+
+message CreateGrantEvent {
+  c1.connector.v2.Entitlement entitlement = 1 [(validate.rules).message = {required: true}];
+  c1.connector.v2.Resource principal = 2 [(validate.rules).message = {required: true}];
+  repeated google.protobuf.Any annotations = 3;
+}
+
+message CreateRevokeEvent {
+  c1.connector.v2.Entitlement entitlement = 1 [(validate.rules).message = {required: true}];
+  c1.connector.v2.Resource principal = 2 [(validate.rules).message = {required: true}];
+  repeated google.protobuf.Any annotations = 3;
+}
+
+message RevokeEvent {
+  c1.connector.v2.Entitlement entitlement = 1;
+  c1.connector.v2.Resource principal = 2;
+}
+
+// generic light weight event indicating a resource was changed
+message ResourceChangeEvent {
+  ResourceId resource_id = 1 [(validate.rules).message = {required: true}];
+  ResourceId parent_resource_id = 2;
+}
+
+enum EventType {
+  reserved 2, 3; // grant and revoke (could be added back in the future)
+  EVENT_TYPE_UNSPECIFIED = 0;
+  EVENT_TYPE_USAGE = 1;
+  EVENT_TYPE_RESOURCE_CHANGE = 4;
+  EVENT_TYPE_CREATE_GRANT = 5;
+  EVENT_TYPE_CREATE_REVOKE = 6;
+}
+
+message EventFeedMetadata {
+  // unique identifier for the event feed
+  string id = 1 [(validate.rules).string = {
+    min_bytes: 1
+    max_bytes: 1024
+  }];
+  repeated EventType supported_event_types = 2 [(validate.rules).repeated = {
+    unique: true
+    items: {
+      enum: {defined_only: true}
+    }
+  }];
+}

@@ -1,0 +1,67 @@
+import { Link, useParams } from "react-router";
+import { useResource } from "../api/client";
+import { PathChain } from "../components/PathChain";
+import { TimeAgo } from "../components/TimeAgo";
+import { EmptyRow, ErrorNotice, Loading, TableWrap } from "../components/Table";
+
+const PURPOSE: Record<string, string> = {
+  assignment: "Membership",
+  permission: "Permission",
+  ownership: "Ownership",
+};
+
+export function ResourcePage() {
+  const { id = "" } = useParams();
+  const q = useResource(id);
+  if (q.isPending) return <Loading what="resource" />;
+  if (q.isError) return <ErrorNotice error={q.error} />;
+  const { resource, system, entitlements } = q.data;
+  const holders = entitlements.reduce((n, e) => n + e.holders.length, 0);
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <div className="crumbs">
+            <Link to="/">Systems</Link>
+            <span><Link to={`/systems/${system.slug}`}>{system.name}</Link></span>
+            <span><Link to={`/systems/${system.slug}?tab=resources&type=${resource.resource_type}`}>{resource.resource_type_name}</Link></span>
+            <span>{resource.display_name}</span>
+          </div>
+          <h1>{resource.display_name}</h1>
+          <p className="subtitle">
+            {resource.resource_type_name} <b>{resource.external_id}</b> in <Link to={`/systems/${system.slug}`}>{system.name}</Link>,
+            observed since <TimeAgo at={resource.since} />.
+            {" "}{entitlements.length} {entitlements.length === 1 ? "entitlement" : "entitlements"}, {holders} {holders === 1 ? "holder" : "holders"} in all.
+          </p>
+        </div>
+      </div>
+
+      {entitlements.length === 0 && (
+        <div className="empty">Nothing can be granted on this resource, so nobody holds anything on it.</div>
+      )}
+      {entitlements.map(({ entitlement, holders }) => (
+        <section key={entitlement.id}>
+          <h2>
+            {entitlement.display_name}{" "}
+            <span className="pill" style={{ verticalAlign: "middle" }}>{PURPOSE[entitlement.purpose] ?? entitlement.purpose}</span>
+          </h2>
+          <TableWrap className="holders">
+            <thead>
+              <tr><th>Who may</th><th>How</th></tr>
+            </thead>
+            <tbody>
+              {holders.length === 0 && <EmptyRow cols={2}>Nobody holds this.</EmptyRow>}
+              {holders.map((h, i) => (
+                <tr key={`${h.account.id}-${i}`}>
+                  <td><Link to={`/accounts/${h.account.id}`}>{h.account.display_name}</Link></td>
+                  <td><PathChain via={h.via} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </TableWrap>
+        </section>
+      ))}
+    </>
+  );
+}

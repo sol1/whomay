@@ -1,0 +1,25 @@
+[package]
+name = "whomay-server"
+description = "whomay server: who may do what, and why"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "whomay-server"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+axum = { workspace = true }
+clap = { workspace = true }
+dotenvy = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+whomay-api = { workspace = true }
+whomay-db = { workspace = true }
+whomay-sync = { workspace = true }

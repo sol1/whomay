@@ -1,0 +1,216 @@
+syntax = "proto3";
+
+package c1.config.v1;
+
+import "c1/config/v1/rules.proto";
+import "google/protobuf/any.proto";
+import "validate/validate.proto";
+
+option go_package = "github.com/conductorone/baton-sdk/pb/c1/config/v1";
+
+message Configuration {
+  repeated Field fields = 1;
+  repeated Constraint constraints = 2;
+
+  string display_name = 3;
+  string help_url = 4;
+  string icon_url = 5;
+  bool is_directory = 7;
+  string catalog_id = 8;
+  bool supports_external_resources = 9;
+  bool requires_external_connector = 10;
+  repeated FieldGroup field_groups = 11;
+}
+
+enum ConstraintKind {
+  CONSTRAINT_KIND_UNSPECIFIED = 0;
+  CONSTRAINT_KIND_REQUIRED_TOGETHER = 1;
+  CONSTRAINT_KIND_AT_LEAST_ONE = 2;
+  CONSTRAINT_KIND_MUTUALLY_EXCLUSIVE = 3;
+  CONSTRAINT_KIND_DEPENDENT_ON = 4;
+}
+
+message Constraint {
+  ConstraintKind kind = 1;
+  repeated string field_names = 2;
+  repeated string secondary_field_names = 3;
+  string name = 4; // optional
+  string help_text = 5; // optional
+  bool is_field_group = 6;
+}
+
+message FieldGroup {
+  string name = 1; // Unique ID.
+  string display_name = 2;
+  string help_text = 3;
+  repeated string fields = 4;
+  bool default = 5;
+}
+
+message Field {
+  string name = 1; // canonical name, typically in snake
+  string display_name = 2;
+  string description = 3;
+  string placeholder = 4;
+  bool is_required = 5;
+  bool is_ops = 6;
+  // For configuration and action arguments, the UI obscures this field. For
+  // action return types, the connector must return the value as PlaintextData
+  // through ActionHandlerWithSecrets; it is omitted from the public response
+  // and returned as EncryptedData.
+  bool is_secret = 7;
+
+  // Optional: the content type of the field. Only valid for StringField, StringSliceField, & StringMapField.
+  string content_type = 8 [(validate.rules).string = {
+    ignore_empty: true
+    min_len: 1
+    max_len: 128
+    pattern: "^[^/]+/[^/]+$"
+  }];
+
+  repeated string tags = 9 [(validate.rules).repeated = {
+    unique: true
+    items: {
+      string: {
+        min_len: 1
+        max_len: 128
+        pattern: "^[a-zA-Z0-9_.-]+$"
+      }
+    }
+    max_items: 16
+  }];
+
+  oneof field {
+    StringField string_field = 100;
+    IntField int_field = 101;
+    BoolField bool_field = 102;
+    StringSliceField string_slice_field = 103;
+    StringMapField string_map_field = 104;
+    ResourceIdField resource_id_field = 105;
+    ResourceIdSliceField resource_id_slice_field = 106;
+
+    // These are meant to serve as return types for actions.
+    ResourceField resource_field = 107;
+    ResourceSliceField resource_slice_field = 108;
+    EntitlementSliceField entitlement_slice_field = 109;
+    GrantSliceField grant_slice_field = 110;
+  }
+}
+
+// These are partially duplicate with the Resource proto in the connector package.
+// This is to avoid import cycles
+message Resource {
+  ResourceId resource_id = 1;
+  ResourceId parent_resource_id = 2;
+  string display_name = 3;
+  string description = 4;
+  repeated google.protobuf.Any annotations = 5;
+}
+
+message ResourceId {
+  string resource_type_id = 1;
+  string resource_id = 2;
+}
+
+message ResourceField {
+  Resource default_value = 1;
+}
+
+message ResourceSliceField {
+  repeated Resource default_value = 1;
+}
+
+// Simplified Entitlement for config return types (avoids import cycles with connector package)
+message Entitlement {
+  string id = 1;
+  string display_name = 2;
+  string description = 3;
+  string slug = 4;
+  string purpose = 5; // "PURPOSE_VALUE_ASSIGNMENT", "PURPOSE_VALUE_PERMISSION", or "PURPOSE_VALUE_OWNERSHIP"
+  repeated string grantable_to_resource_type_ids = 6;
+  string resource_id = 7;
+  string resource_type_id = 8;
+}
+
+message EntitlementSliceField {
+  repeated Entitlement default_value = 1;
+}
+
+// Reference to an entitlement (used in Grant)
+message EntitlementRef {
+  string id = 1;
+}
+
+// Simplified Grant for config return types (avoids import cycles with connector package)
+message Grant {
+  string id = 1;
+  EntitlementRef entitlement = 2;
+  Resource principal = 3;
+}
+
+message GrantSliceField {
+  repeated Grant default_value = 1;
+}
+
+message ResourceIdField {
+  ResourceId default_value = 1;
+  optional ResourceIDRules rules = 3;
+}
+
+message ResourceIdSliceField {
+  repeated ResourceIdField default_value = 1;
+  optional RepeatedResourceIdRules rules = 2;
+}
+
+message IntField {
+  // rules
+  int64 default_value = 1;
+  optional Int64Rules rules = 2;
+  int64 suggested_value = 3;
+}
+
+message BoolField {
+  bool default_value = 1;
+  optional BoolRules rules = 2;
+  bool suggested_value = 3;
+}
+
+message StringSliceField {
+  repeated string default_value = 1;
+  optional RepeatedStringRules rules = 2;
+  repeated string suggested_value = 3;
+}
+
+message StringMapField {
+  map<string, google.protobuf.Any> default_value = 1;
+  optional StringMapRules rules = 2;
+  map<string, google.protobuf.Any> suggested_value = 3;
+}
+
+enum StringFieldType {
+  STRING_FIELD_TYPE_TEXT_UNSPECIFIED = 0; // default/catch all.  Its a text field.
+  STRING_FIELD_TYPE_RANDOM = 1;
+  STRING_FIELD_TYPE_OAUTH2 = 2;
+  STRING_FIELD_TYPE_CONNECTOR_DERIVED_OPTIONS = 3;
+  STRING_FIELD_TYPE_FILE_UPLOAD = 4;
+  // A text field rendered as a multiline textarea, for values that span lines
+  // such as a PEM-encoded key. Composes with Field.is_secret.
+  STRING_FIELD_TYPE_MULTILINE = 5;
+}
+
+message StringFieldOption {
+  string name = 1;
+  string value = 2;
+  string display_name = 3;
+}
+
+message StringField {
+  string default_value = 1;
+  optional StringRules rules = 2;
+  StringFieldType type = 3;
+
+  // only used for FileUpload atm, oneofs are evil
+  repeated string allowed_extensions = 4;
+  repeated StringFieldOption options = 5;
+  string suggested_value = 6;
+}

@@ -1,0 +1,661 @@
+//! The HTTP API. Routes live here; the server binary only wires them up.
+//!
+//! The OpenAPI document at `/api/v1/openapi.json` is generated from the
+//! handlers, and the web frontend's client is generated from it.
+
+#![forbid(unsafe_code)]
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path as FsPath;
+
+use axum::{
+    Json, Router,
+    extract::{Path, Query, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use serde::{Deserialize, Serialize};
+use tower_http::services::{ServeDir, ServeFile};
+use tower_http::trace::TraceLayer;
+use utoipa::{IntoParams, OpenApi, ToSchema};
+use uuid::Uuid;
+use whomay_core::derive::AccessGraph;
+use whomay_core::{AccountId, Principal};
+use whomay_db::PgPool;
+use whomay_db::queries::{
+    self, AccountRow, EntitlementSummary, GrantRow, PrincipalSummary, ResourceRow, ResourceSummary,
+    SearchHit, SyncRunRow, SystemRef, SystemRow, SystemSummary,
+};
+
+#[derive(Clone)]
+pub struct AppState {
+    /// `None` when running without a database (API development, smoke tests).
+    pub pool: Option<PgPool>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct Health {
+    pub status: String,
+    pub database: String,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct Version {
+    pub name: String,
+    pub version: String,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ErrorBody {
+    pub error: String,
+}
+
+#[derive(Debug)]
+pub enum ApiError {
+    NoDatabase,
+    NotFound(String),
+    Conflict(String),
+    Db(sqlx::Error),
+}
+
+impl From<sqlx::Error> for ApiError {
+    fn from(e: sqlx::Error) -> Self {
+        ApiError::Db(e)
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let (status, message) = match self {
+            ApiError::NoDatabase => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "no database configured".to_string(),
+            ),
+            ApiError::NotFound(what) => (StatusCode::NOT_FOUND, format!("{what} not found")),
+            ApiError::Conflict(why) => (StatusCode::CONFLICT, why),
+            ApiError::Db(error) => {
+                tracing::error!(%error, "database error");
+                (StatusCode::INTERNAL_SERVER_ERROR, "database error".into())
+            }
+        };
+        (status, Json(ErrorBody { error: message })).into_response()
+    }
+}
+
+fn pool(state: &AppState) -> Result<&PgPool, ApiError> {
+    state.pool.as_ref().ok_or(ApiError::NoDatabase)
+}
+
+async fn system(pool: &PgPool, slug: &str) -> Result<SystemRow, ApiError> {
+    queries::system_by_slug(pool, slug)
+        .await?
+        .ok_or_else(|| ApiError::NotFound(format!("system {slug}")))
+}
+
+#[utoipa::path(
+    get,
+    path = "/healthz",
+    responses(
+        (status = 200, description = "Serving", body = Health),
+        (status = 503, description = "Database unreachable", body = Health),
+    )
+)]
+async fn healthz(State(state): State<AppState>) -> (StatusCode, Json<Health>) {
+    let Some(pool) = &state.pool else {
+        return (
+            StatusCode::OK,
+            Json(Health {
+                status: "ok".into(),
+                database: "not_configured".into(),
+            }),
+        );
+    };
+    match sqlx::query_scalar::<_, i32>("select 1")
+        .fetch_one(pool)
+        .await
+    {
+        Ok(_) => (
+            StatusCode::OK,
+            Json(Health {
+                status: "ok".into(),
+                database: "ok".into(),
+            }),
+        ),
+        Err(error) => {
+            tracing::error!(%error, "database health check failed");
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(Health {
+                    status: "degraded".into(),
+                    database: "unreachable".into(),
+                }),
+            )
+        }
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/version",
+    responses((status = 200, description = "Build information", body = Version))
+)]
+async fn version() -> Json<Version> {
+    Json(Version {
+        name: "whomay".into(),
+        version: env!("CARGO_PKG_VERSION").into(),
+    })
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/systems",
+    responses((status = 200, description = "Integrated systems with their last sync", body = Vec<SystemSummary>))
+)]
+async fn systems(State(state): State<AppState>) -> Result<Json<Vec<SystemSummary>>, ApiError> {
+    Ok(Json(queries::list_systems(pool(&state)?).await?))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/systems/{slug}/syncs",
+    params(("slug" = String, Path, description = "System slug")),
+    responses(
+        (status = 200, description = "Sync runs, newest first", body = Vec<SyncRunRow>),
+        (status = 404, description = "Unknown system", body = ErrorBody),
+    )
+)]
+async fn system_syncs(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+) -> Result<Json<Vec<SyncRunRow>>, ApiError> {
+    let pool = pool(&state)?;
+    let system = system(pool, &slug).await?;
+    Ok(Json(queries::list_sync_runs(pool, system.id, 50).await?))
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct SyncStarted {
+    pub status: String,
+    pub system: String,
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/systems/{slug}/sync",
+    params(("slug" = String, Path, description = "System slug")),
+    responses(
+        (status = 202, description = "Sync started in the background", body = SyncStarted),
+        (status = 404, description = "Unknown system", body = ErrorBody),
+        (status = 409, description = "A sync is already running", body = ErrorBody),
+    )
+)]
+async fn trigger_sync(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+) -> Result<(StatusCode, Json<SyncStarted>), ApiError> {
+    let pool = pool(&state)?;
+    let system = system(pool, &slug).await?;
+    // A run left "running" by a crashed server should not block forever.
+    let stale_after = time::Duration::hours(6);
+    if let Some(last) = queries::list_sync_runs(pool, system.id, 1).await?.first()
+        && last.status == "running"
+        && time::OffsetDateTime::now_utc() - last.started_at < stale_after
+    {
+        return Err(ApiError::Conflict(format!(
+            "sync {} of {slug} is still running",
+            last.id
+        )));
+    }
+    let pool = pool.clone();
+    tokio::spawn(async move {
+        if let Err(error) = whomay_sync::sync_system(&pool, &system).await {
+            tracing::error!(system = %system.slug, %error, "sync failed");
+        }
+    });
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(SyncStarted {
+            status: "started".into(),
+            system: slug,
+        }),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/systems/{slug}/accounts",
+    params(("slug" = String, Path, description = "System slug")),
+    responses(
+        (status = 200, description = "Current accounts in the system", body = Vec<AccountRow>),
+        (status = 404, description = "Unknown system", body = ErrorBody),
+    )
+)]
+async fn system_accounts(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+) -> Result<Json<Vec<AccountRow>>, ApiError> {
+    let pool = pool(&state)?;
+    let system = system(pool, &slug).await?;
+    Ok(Json(queries::list_accounts(pool, system.id).await?))
+}
+
+#[derive(Deserialize, IntoParams)]
+pub struct GrantsQuery {
+    /// Most recent grants to return. Default 200, at most 5000.
+    pub limit: Option<i64>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/systems/{slug}/grants",
+    params(("slug" = String, Path, description = "System slug"), GrantsQuery),
+    responses(
+        (status = 200, description = "Current grants, newest first", body = Vec<GrantRow>),
+        (status = 404, description = "Unknown system", body = ErrorBody),
+    )
+)]
+async fn system_grants(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    Query(q): Query<GrantsQuery>,
+) -> Result<Json<Vec<GrantRow>>, ApiError> {
+    let pool = pool(&state)?;
+    let system = system(pool, &slug).await?;
+    let limit = q.limit.unwrap_or(200).clamp(1, 5000);
+    Ok(Json(queries::list_grants(pool, system.id, limit).await?))
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct EntitlementBrief {
+    pub id: Uuid,
+    pub display_name: String,
+}
+
+/// An entitlement an account holds, with the chain of memberships that
+/// carries it when it is not held directly.
+#[derive(Serialize, ToSchema)]
+pub struct EffectiveAccess {
+    pub entitlement: EntitlementSummary,
+    pub via: Vec<EntitlementBrief>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct AccountAccess {
+    pub system: SystemRef,
+    pub account: AccountRow,
+    pub direct: Vec<GrantRow>,
+    pub effective: Vec<EffectiveAccess>,
+}
+
+fn system_ref(s: &SystemRow) -> SystemRef {
+    SystemRef {
+        slug: s.slug.clone(),
+        name: s.name.clone(),
+    }
+}
+
+/// Builds the derivation graph for a system's current grants, plus the
+/// names needed to explain paths.
+struct Derived {
+    rows: Vec<GrantRow>,
+    graph: AccessGraph,
+    names: HashMap<Uuid, String>,
+    entitlements: HashMap<Uuid, EntitlementSummary>,
+}
+
+async fn derived(pool: &PgPool, system_id: Uuid) -> Result<Derived, ApiError> {
+    let rows = queries::current_grants(pool, system_id).await?;
+    let mut entitlements = HashMap::new();
+    let mut names = HashMap::new();
+    for row in &rows {
+        entitlements.insert(row.entitlement.id, row.entitlement.clone());
+        names.insert(
+            row.entitlement.id,
+            format!(
+                "{} on {}",
+                row.entitlement.display_name, row.entitlement.resource.display_name
+            ),
+        );
+        if row.principal.kind == "entitlement" {
+            names.insert(row.principal.id, row.principal.display_name.clone());
+        }
+    }
+    let core: Vec<_> = rows.iter().filter_map(GrantRow::to_core).collect();
+    let graph = AccessGraph::at(&core, time::OffsetDateTime::now_utc());
+    Ok(Derived {
+        rows,
+        graph,
+        names,
+        entitlements,
+    })
+}
+
+impl Derived {
+    /// A membership hop reads "member of Engineering"; anything else reads
+    /// "admin on Billing".
+    fn brief(&self, id: Uuid) -> EntitlementBrief {
+        let display_name = match self.entitlements.get(&id) {
+            Some(e) => {
+                let joiner = if e.purpose == "assignment" {
+                    "of"
+                } else {
+                    "on"
+                };
+                format!("{} {joiner} {}", e.display_name, e.resource.display_name)
+            }
+            None => self.names.get(&id).cloned().unwrap_or_default(),
+        };
+        EntitlementBrief { id, display_name }
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/accounts/{id}/access",
+    params(("id" = Uuid, Path, description = "Account id")),
+    responses(
+        (status = 200, description = "What the account holds, directly and through groups", body = AccountAccess),
+        (status = 404, description = "Unknown account", body = ErrorBody),
+    )
+)]
+async fn account_access(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<AccountAccess>, ApiError> {
+    let pool = pool(&state)?;
+    let account = queries::account(pool, id)
+        .await?
+        .ok_or_else(|| ApiError::NotFound(format!("account {id}")))?;
+    let system = queries::system_by_id(pool, account.system_id)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("system".into()))?;
+    let d = derived(pool, account.system_id).await?;
+    let effective = d
+        .graph
+        .effective(Principal::Account(AccountId::from(id)))
+        .into_iter()
+        .filter_map(|e| {
+            let entitlement = d.entitlements.get(&e.entitlement.0)?.clone();
+            let via = e.via.iter().map(|v| d.brief(v.0)).collect();
+            Some(EffectiveAccess { entitlement, via })
+        })
+        .collect();
+    let direct = d
+        .rows
+        .into_iter()
+        .filter(|g| g.principal.kind == "account" && g.principal.id == id)
+        .collect();
+    Ok(Json(AccountAccess {
+        system: system_ref(&system),
+        account,
+        direct,
+        effective,
+    }))
+}
+
+#[derive(Deserialize, IntoParams)]
+pub struct ResourcesQuery {
+    /// Only resources of this type (its slug, e.g. `group`).
+    #[serde(rename = "type")]
+    pub resource_type: Option<String>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/systems/{slug}/resources",
+    params(("slug" = String, Path, description = "System slug"), ResourcesQuery),
+    responses(
+        (status = 200, description = "Current resources in the system", body = Vec<ResourceRow>),
+        (status = 404, description = "Unknown system", body = ErrorBody),
+    )
+)]
+async fn system_resources(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    Query(q): Query<ResourcesQuery>,
+) -> Result<Json<Vec<ResourceRow>>, ApiError> {
+    let pool = pool(&state)?;
+    let system = system(pool, &slug).await?;
+    Ok(Json(
+        queries::list_resources(pool, system.id, q.resource_type.as_deref()).await?,
+    ))
+}
+
+/// Someone who holds an entitlement, and the membership chain that gives
+/// it to them when it is not direct.
+#[derive(Serialize, ToSchema)]
+pub struct Holder {
+    pub account: PrincipalSummary,
+    pub via: Vec<EntitlementBrief>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct EntitlementHolders {
+    pub entitlement: EntitlementSummary,
+    pub holders: Vec<Holder>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ResourceDetail {
+    pub system: SystemRef,
+    pub resource: ResourceRow,
+    pub entitlements: Vec<EntitlementHolders>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/resources/{id}",
+    params(("id" = Uuid, Path, description = "Resource id")),
+    responses(
+        (status = 200, description = "The resource, its entitlements, and who holds each", body = ResourceDetail),
+        (status = 404, description = "Unknown resource", body = ErrorBody),
+    )
+)]
+async fn resource_detail(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ResourceDetail>, ApiError> {
+    let pool = pool(&state)?;
+    let resource = queries::resource(pool, id)
+        .await?
+        .ok_or_else(|| ApiError::NotFound(format!("resource {id}")))?;
+    let system = queries::system_by_id(pool, resource.system_id)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("system".into()))?;
+    let entitlements = queries::resource_entitlements(pool, id).await?;
+    let d = derived(pool, resource.system_id).await?;
+
+    // Every account that holds anything appears as a grant principal, so
+    // walking those covers every effective holder.
+    let mut holders: HashMap<Uuid, Vec<Holder>> = HashMap::new();
+    let mut seen = HashSet::new();
+    for row in &d.rows {
+        if row.principal.kind != "account" || !seen.insert(row.principal.id) {
+            continue;
+        }
+        let account = row.principal.clone();
+        for e in d
+            .graph
+            .effective(Principal::Account(AccountId::from(account.id)))
+        {
+            holders.entry(e.entitlement.0).or_default().push(Holder {
+                account: account.clone(),
+                via: e.via.iter().map(|v| d.brief(v.0)).collect(),
+            });
+        }
+    }
+    let entitlements = entitlements
+        .into_iter()
+        .map(|entitlement| {
+            let mut holders = holders.remove(&entitlement.id).unwrap_or_default();
+            holders.sort_by(|a, b| {
+                a.via
+                    .len()
+                    .cmp(&b.via.len())
+                    .then_with(|| a.account.display_name.cmp(&b.account.display_name))
+            });
+            EntitlementHolders {
+                entitlement,
+                holders,
+            }
+        })
+        .collect();
+    Ok(Json(ResourceDetail {
+        system: system_ref(&system),
+        resource,
+        entitlements,
+    }))
+}
+
+#[derive(Deserialize, IntoParams)]
+pub struct SearchQuery {
+    /// Text to look for in names, identifiers, logins and emails.
+    pub q: String,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/search",
+    params(SearchQuery),
+    responses((status = 200, description = "Matching accounts and resources", body = Vec<SearchHit>))
+)]
+async fn search(
+    State(state): State<AppState>,
+    Query(q): Query<SearchQuery>,
+) -> Result<Json<Vec<SearchHit>>, ApiError> {
+    let pool = pool(&state)?;
+    let q = q.q.trim();
+    if q.is_empty() {
+        return Ok(Json(vec![]));
+    }
+    Ok(Json(queries::search(pool, q, 25).await?))
+}
+
+#[derive(OpenApi)]
+#[openapi(
+    info(title = "whomay", description = "Who may do what, and why."),
+    paths(
+        healthz,
+        version,
+        systems,
+        system_syncs,
+        trigger_sync,
+        system_accounts,
+        system_grants,
+        system_resources,
+        account_access,
+        resource_detail,
+        search
+    ),
+    components(schemas(
+        Health,
+        Version,
+        ErrorBody,
+        SystemRow,
+        SystemSummary,
+        SyncRunRow,
+        SyncStarted,
+        AccountRow,
+        GrantRow,
+        EntitlementSummary,
+        ResourceSummary,
+        PrincipalSummary,
+        EntitlementBrief,
+        EffectiveAccess,
+        AccountAccess,
+        SystemRef,
+        ResourceRow,
+        Holder,
+        EntitlementHolders,
+        ResourceDetail,
+        SearchHit
+    ))
+)]
+pub struct ApiDoc;
+
+/// The OpenAPI document, for the route and for `whomay-server openapi`.
+pub fn openapi_document() -> utoipa::openapi::OpenApi {
+    ApiDoc::openapi()
+}
+
+async fn openapi() -> Json<utoipa::openapi::OpenApi> {
+    Json(openapi_document())
+}
+
+/// The API, and when `web_dir` is given the built frontend: files from it,
+/// with its `index.html` for any other path so the app can route.
+pub fn router(state: AppState, web_dir: Option<&FsPath>) -> Router {
+    let router = Router::new()
+        .route("/healthz", get(healthz))
+        .route("/api/v1/version", get(version))
+        .route("/api/v1/openapi.json", get(openapi))
+        .route("/api/v1/systems", get(systems))
+        .route("/api/v1/systems/{slug}/syncs", get(system_syncs))
+        .route("/api/v1/systems/{slug}/sync", post(trigger_sync))
+        .route("/api/v1/systems/{slug}/accounts", get(system_accounts))
+        .route("/api/v1/systems/{slug}/grants", get(system_grants))
+        .route("/api/v1/systems/{slug}/resources", get(system_resources))
+        .route("/api/v1/accounts/{id}/access", get(account_access))
+        .route("/api/v1/resources/{id}", get(resource_detail))
+        .route("/api/v1/search", get(search))
+        .with_state(state);
+    let router = match web_dir {
+        Some(dir) => router
+            .fallback_service(ServeDir::new(dir).fallback(ServeFile::new(dir.join("index.html")))),
+        None => router,
+    };
+    router.layer(TraceLayer::new_for_http())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::Request;
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+
+    async fn get_json(path: &str) -> (StatusCode, serde_json::Value) {
+        let app = router(AppState { pool: None }, None);
+        let res = app
+            .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let status = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (status, serde_json::from_slice(&bytes).unwrap())
+    }
+
+    #[tokio::test]
+    async fn healthz_without_a_database_is_ok() {
+        let (status, body) = get_json("/healthz").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["database"], "not_configured");
+    }
+
+    #[tokio::test]
+    async fn data_routes_say_so_without_a_database() {
+        let (status, body) = get_json("/api/v1/systems").await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(body["error"], "no database configured");
+    }
+
+    #[tokio::test]
+    async fn openapi_document_lists_the_routes() {
+        let (status, body) = get_json("/api/v1/openapi.json").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["info"]["title"], "whomay");
+        for path in [
+            "/healthz",
+            "/api/v1/version",
+            "/api/v1/systems",
+            "/api/v1/systems/{slug}/sync",
+            "/api/v1/accounts/{id}/access",
+            "/api/v1/resources/{id}",
+            "/api/v1/search",
+        ] {
+            assert!(body["paths"][path].is_object(), "{path} missing");
+        }
+    }
+}

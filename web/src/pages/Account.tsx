@@ -1,0 +1,97 @@
+import { Suspense, lazy } from "react";
+import { Link, useParams } from "react-router";
+import { useAccountAccess } from "../api/client";
+import { PathChain } from "../components/PathChain";
+import { StatusPill } from "../components/StatusPill";
+import { TimeAgo } from "../components/TimeAgo";
+import { EmptyRow, ErrorNotice, Loading, TableWrap } from "../components/Table";
+
+const AccessGraph = lazy(() =>
+  import("../components/AccessGraph").then((m) => ({ default: m.AccessGraph })),
+);
+
+export function AccountPage() {
+  const { id = "" } = useParams();
+  const q = useAccountAccess(id);
+  if (q.isPending) return <Loading what="account" />;
+  if (q.isError) return <ErrorNotice error={q.error} />;
+  const { account, system, direct, effective } = q.data;
+  const attrs = (account.attrs ?? {}) as Record<string, unknown>;
+  const since = new Map(direct.map((g) => [g.entitlement.id, g.since]));
+  // Membership entitlements link to the resource (group, role) that owns them.
+  const hopResource = new Map(
+    direct
+      .filter((g) => g.principal.kind === "entitlement")
+      .map((g) => [g.principal.id, g.entitlement.resource.id]),
+  );
+  const str = (k: string) => (typeof attrs[k] === "string" ? (attrs[k] as string) : undefined);
+  const list = (k: string) => (Array.isArray(attrs[k]) ? (attrs[k] as string[]) : []);
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <div className="crumbs">
+            <Link to="/">Systems</Link>
+            <span><Link to={`/systems/${system.slug}`}>{system.name}</Link></span>
+            <span>{account.display_name}</span>
+          </div>
+          <h1>{account.display_name}</h1>
+          <p className="subtitle">
+            Account <b>{account.external_id}</b> in <Link to={`/systems/${system.slug}`}>{system.name}</Link>.{" "}
+            {account.identity_id ? "Correlated to an identity." : "Not yet correlated to a person."}
+          </p>
+          <dl className="facts">
+            {str("login") && <><dt>Login</dt><dd>{str("login")}</dd></>}
+            {str("primary_email") && <><dt>Email</dt><dd>{str("primary_email")}</dd></>}
+            {list("emails").length > 1 && <><dt>Other emails</dt><dd>{list("emails").filter((e) => e !== str("primary_email")).join(", ")}</dd></>}
+            {str("account_type") && <><dt>Kind</dt><dd>{str("account_type")}</dd></>}
+            {str("status") && <><dt>Status</dt><dd><StatusPill status={str("status")} /></dd></>}
+            {str("last_login") && <><dt>Last login</dt><dd><TimeAgo at={str("last_login")} /></dd></>}
+            {typeof attrs.mfa_enabled === "boolean" && <><dt>MFA</dt><dd>{attrs.mfa_enabled ? "Enabled" : "Not enabled"}</dd></>}
+            <dt>Observed since</dt><dd><TimeAgo at={account.since} /></dd>
+          </dl>
+        </div>
+      </div>
+
+      <h2>Holds</h2>
+      <TableWrap>
+        <thead>
+          <tr><th>Entitlement</th><th>On</th><th>How</th><th>Since</th></tr>
+        </thead>
+        <tbody>
+          {effective.length === 0 && <EmptyRow cols={4}>This account holds nothing in {system.name}.</EmptyRow>}
+          {effective.map((e) => (
+            <tr key={e.entitlement.id}>
+              <td>{e.entitlement.display_name}</td>
+              <td>
+                <Link to={`/resources/${e.entitlement.resource.id}`}>{e.entitlement.resource.display_name}</Link>{" "}
+                <span className="muted">({e.entitlement.resource.resource_type})</span>
+              </td>
+              <td>
+                <PathChain
+                  via={e.via}
+                  hopLink={(hop) => {
+                    const r = hopResource.get(hop.id);
+                    return r ? `/resources/${r}` : undefined;
+                  }}
+                />
+              </td>
+              <td>{since.has(e.entitlement.id) ? <TimeAgo at={since.get(e.entitlement.id)} /> : <span className="muted">through membership</span>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </TableWrap>
+
+      {effective.length > 0 && (
+        <>
+          <h2>Graph</h2>
+          <p>Every entitlement this account holds, and the memberships that carry the indirect ones.</p>
+          <Suspense fallback={<div className="graph-panel loading" style={{ padding: "1rem" }}>Drawing the graph…</div>}>
+            <AccessGraph access={q.data} />
+          </Suspense>
+        </>
+      )}
+    </>
+  );
+}

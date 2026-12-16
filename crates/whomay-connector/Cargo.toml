@@ -1,0 +1,34 @@
+[package]
+name = "whomay-connector"
+description = "whomay connector contract: how a system is observed and acted on"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+thiserror = { workspace = true }
+whomay-core = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+tracing = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true, optional = true }
+tonic = { workspace = true, optional = true }
+tonic-prost = { workspace = true, optional = true }
+prost = { workspace = true, optional = true }
+prost-types = { workspace = true, optional = true }
+rcgen = { workspace = true, optional = true }
+base64 = { workspace = true, optional = true }
+libc = { workspace = true, optional = true }
+
+[build-dependencies]
+tonic-prost-build = { workspace = true, optional = true }
+protox = { workspace = true, optional = true }
+prost-build = { workspace = true, optional = true }
+
+[features]
+default = ["baton"]
+baton = ["dep:tokio", "dep:tonic", "dep:tonic-prost", "dep:prost", "dep:prost-types", "dep:rcgen", "dep:base64", "dep:libc", "dep:tonic-prost-build", "dep:protox", "dep:prost-build"]

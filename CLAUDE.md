@@ -1,0 +1,56 @@
+# whomay
+
+Open source automated governance system (access governance / IGA): who may
+access what, why, who approved it, and whether they still should. Rust
+workspace, PostgreSQL, web frontend. Pre-alpha.
+
+## Layout
+
+- `crates/whomay-core`: domain model and pure derivations. No I/O. Keep it
+  unit-testable without a database.
+- `crates/whomay-db`: sqlx pool, migrations (from `../../migrations`), audit
+  hash chain.
+- `crates/whomay-api`: axum router and utoipa OpenAPI document.
+- `crates/whomay-connector`: connector trait, observation types, and the
+  Baton gRPC host (`src/baton/`, protos vendored under `proto/`). c1z is
+  never parsed (ADR-0004).
+- `crates/whomay-sync`: runs a system's connector and ingests observations
+  into the bitemporal tables; owns the sync_run lifecycle.
+- `crates/whomay-server`, `crates/whomay-agent`: binaries.
+- `migrations/`: numbered plain SQL. Never edit a migration after it is
+  merged; add a new one.
+- `web/`: the console (TypeScript, React, Vite). `src/api/schema.d.ts` is
+  generated from `web/openapi.json`, which is the server's document: after
+  an API change run `cargo run -p whomay-server -- openapi > web/openapi.json`
+  and `npm run gen:api` in `web/`, and commit both. CI checks they match.
+- `docs/adr/`: decisions. `docs/research/`: background. Read ADRs before
+  changing architecture.
+
+## Conventions
+
+- Edition 2024. `cargo fmt --all` and
+  `cargo clippy --workspace --all-targets -- -D warnings` must pass.
+- sqlx: use runtime `sqlx::query*` functions. When `.sqlx/` offline data is
+  introduced, switch to the macros and commit that directory.
+- SQL: the grants table is `access_grant` (`grant` is reserved). Every fact
+  table has `validity tstzrange` and `recorded_at`. Never delete fact rows;
+  close `validity`. Resource, account and entitlement rows are incarnations:
+  the id is stable while the thing is continuously observed and attributes
+  are updated in place; a thing that vanishes is closed and one that
+  reappears is a new row. Grants are holding periods, one row each. `audit_log` is append-only, enforced by trigger.
+- Secrets never go in `system.config`; that column is non-secret config.
+- Name: project and crates are `whomay`, lowercase. "Whomay" in prose.
+  Never "WhoMay".
+- UI copy: sentence case, plain verbs, no all-caps labels, no middle-dot
+  joined strings. The access path chain is the one decorated element.
+
+## Commands
+
+```sh
+docker compose up -d db
+cargo test --workspace            # DATABASE_URL and WHOMAY_BATON_DEMO enable the integration tests
+cargo run -p whomay-server
+cargo run -p whomay-server -- sync --system demo --connector /path/to/baton-demo
+docker compose up --build         # UI, API and baton-jumpcloud, on 127.0.0.1:8080
+cd web && npm run dev             # frontend dev server, proxies /api to 8080
+```

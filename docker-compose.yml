@@ -1,0 +1,35 @@
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: whomay
+      POSTGRES_PASSWORD: whomay
+      POSTGRES_DB: whomay
+    ports:
+      - "127.0.0.1:${WHOMAY_DB_PORT:-5432}:5432"
+    volumes:
+      - whomay-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U whomay -d whomay"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  server:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://whomay:whomay@db:5432/whomay
+      WHOMAY_LISTEN: 0.0.0.0:8080
+      RUST_LOG: info,sqlx=warn
+    # Connector secrets, e.g. JUMPCLOUD_BATON_API_KEY. See .env.example.
+    env_file:
+      - path: .env
+        required: false
+    ports:
+      - "127.0.0.1:${WHOMAY_PORT:-8080}:8080"
+
+volumes:
+  whomay-pgdata: {}

@@ -1,0 +1,8 @@
+/target
+/.env
+*.c1z
+/web/node_modules
+/web/dist
+.DS_Store
+/baton-demo.db
+web/tsconfig.tsbuildinfo

@@ -1,0 +1,21 @@
+[package]
+name = "whomay-agent"
+description = "whomay agent: runs connectors next to the systems they read and reports to a whomay server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "whomay-agent"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+clap = { workspace = true }
+dotenvy = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+whomay-connector = { workspace = true }
