@@ -327,6 +327,11 @@ th.num {
   text-align: right;
 }
 
+td.when,
+th.when {
+  white-space: nowrap;
+}
+
 td.muted {
   color: var(--muted);
 }

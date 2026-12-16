@@ -777,6 +777,7 @@
         "required": [
           "id",
           "resource_type",
+          "traits",
           "external_id",
           "display_name"
         ],
@@ -793,6 +794,13 @@
           },
           "resource_type": {
             "type": "string"
+          },
+          "traits": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The resource type's traits: `user`, `group`, `role`, `app`, …"
           }
         }
       },

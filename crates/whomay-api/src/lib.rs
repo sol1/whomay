@@ -337,6 +337,9 @@ impl Derived {
     /// "admin on Billing".
     fn brief(&self, id: Uuid) -> EntitlementBrief {
         let display_name = match self.entitlements.get(&id) {
+            // Connectors often bake the resource into the name already
+            // ("Ops Group Member"); do not say it twice.
+            Some(e) if e.display_name.contains(&e.resource.display_name) => e.display_name.clone(),
             Some(e) => {
                 let joiner = if e.purpose == "assignment" {
                     "of"

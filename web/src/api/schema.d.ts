@@ -300,6 +300,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             resource_type: string;
+            /** @description The resource type's traits: `user`, `group`, `role`, `app`, … */
+            traits: string[];
         };
         /** @description One search result: an account or a resource somewhere. */
         SearchHit: {

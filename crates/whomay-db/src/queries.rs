@@ -97,6 +97,8 @@ pub struct SearchHit {
 pub struct ResourceSummary {
     pub id: Uuid,
     pub resource_type: String,
+    /// The resource type's traits: `user`, `group`, `role`, `app`, …
+    pub traits: Vec<String>,
     pub external_id: String,
     pub display_name: String,
 }
@@ -289,8 +291,8 @@ const GRANT_SELECT: &str = "
                     pe.display_name || ' of ' || per.display_name, '?') as principal_name,
            e.id as entitlement_id, e.slug as entitlement_slug,
            e.display_name as entitlement_name, e.purpose::text as purpose,
-           r.id as resource_id, rt.slug as resource_type, r.external_id as resource_external_id,
-           r.display_name as resource_name
+           r.id as resource_id, rt.slug as resource_type, rt.traits as resource_traits,
+           r.external_id as resource_external_id, r.display_name as resource_name
       from access_grant g
       join entitlement e on e.id = g.entitlement_id
       join resource r on r.id = e.resource_id
@@ -315,6 +317,7 @@ fn grant_from(r: &sqlx::postgres::PgRow) -> GrantRow {
             resource: ResourceSummary {
                 id: r.get("resource_id"),
                 resource_type: r.get("resource_type"),
+                traits: r.get("resource_traits"),
                 external_id: r.get("resource_external_id"),
                 display_name: r.get("resource_name"),
             },
@@ -452,7 +455,8 @@ pub async fn resource_entitlements(
 ) -> sqlx::Result<Vec<EntitlementSummary>> {
     let rows = sqlx::query(
         "select e.id, e.slug, e.display_name, e.purpose::text as purpose,
-                r.id as resource_id, rt.slug as resource_type, r.external_id, r.display_name as resource_name
+                r.id as resource_id, rt.slug as resource_type, rt.traits as resource_traits,
+                r.external_id, r.display_name as resource_name
            from entitlement e
            join resource r on r.id = e.resource_id
            join resource_type rt on rt.id = r.resource_type_id
@@ -472,6 +476,7 @@ pub async fn resource_entitlements(
             resource: ResourceSummary {
                 id: r.get("resource_id"),
                 resource_type: r.get("resource_type"),
+                traits: r.get("resource_traits"),
                 external_id: r.get("external_id"),
                 display_name: r.get("resource_name"),
             },

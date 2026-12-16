@@ -1,6 +1,8 @@
 import { Suspense, lazy } from "react";
 import { Link, useParams } from "react-router";
-import { useAccountAccess } from "../api/client";
+import { useAccountAccess, type Schemas } from "../api/client";
+
+type EffectiveAccess = Schemas["EffectiveAccess"];
 import { PathChain } from "../components/PathChain";
 import { StatusPill } from "../components/StatusPill";
 import { TimeAgo } from "../components/TimeAgo";
@@ -26,6 +28,37 @@ export function AccountPage() {
   );
   const str = (k: string) => (typeof attrs[k] === "string" ? (attrs[k] as string) : undefined);
   const list = (k: string) => (Array.isArray(attrs[k]) ? (attrs[k] as string[]) : []);
+  const isMembership = (e: EffectiveAccess) =>
+    e.entitlement.resource.traits.some((t) => t === "group" || t === "role");
+  const memberships = effective.filter(isMembership);
+  const access = effective.filter((e) => !isMembership(e));
+
+  const Row = ({ e, membership = false }: { e: EffectiveAccess; membership?: boolean }) => {
+    const on = (
+      <>
+        <Link to={`/resources/${e.entitlement.resource.id}`}>{e.entitlement.resource.display_name}</Link>{" "}
+        <span className="muted">({e.entitlement.resource.resource_type})</span>
+      </>
+    );
+    return (
+      <tr>
+        <td>{membership ? on : e.entitlement.display_name}</td>
+        <td>{membership ? e.entitlement.display_name : on}</td>
+        <td>
+          <PathChain
+            paths={e.paths}
+            hopLink={(hop) => {
+              const r = hopResource.get(hop.id);
+              return r ? `/resources/${r}` : undefined;
+            }}
+          />
+        </td>
+        <td className="when">
+          {since.has(e.entitlement.id) ? <TimeAgo at={since.get(e.entitlement.id)} /> : <span className="muted">through membership</span>}
+        </td>
+      </tr>
+    );
+  };
 
   return (
     <>
@@ -54,32 +87,27 @@ export function AccountPage() {
         </div>
       </div>
 
-      <h2>Holds</h2>
+      <h2>Access</h2>
+      <p>What this account can do in {system.name}, and how it comes to hold each one.</p>
       <TableWrap>
         <thead>
-          <tr><th>Entitlement</th><th>On</th><th>How</th><th>Since</th></tr>
+          <tr><th>Entitlement</th><th>On</th><th>How</th><th className="when">Since</th></tr>
         </thead>
         <tbody>
-          {effective.length === 0 && <EmptyRow cols={4}>This account holds nothing in {system.name}.</EmptyRow>}
-          {effective.map((e) => (
-            <tr key={e.entitlement.id}>
-              <td>{e.entitlement.display_name}</td>
-              <td>
-                <Link to={`/resources/${e.entitlement.resource.id}`}>{e.entitlement.resource.display_name}</Link>{" "}
-                <span className="muted">({e.entitlement.resource.resource_type})</span>
-              </td>
-              <td>
-                <PathChain
-                  paths={e.paths}
-                  hopLink={(hop) => {
-                    const r = hopResource.get(hop.id);
-                    return r ? `/resources/${r}` : undefined;
-                  }}
-                />
-              </td>
-              <td>{since.has(e.entitlement.id) ? <TimeAgo at={since.get(e.entitlement.id)} /> : <span className="muted">through membership</span>}</td>
-            </tr>
-          ))}
+          {access.length === 0 && <EmptyRow cols={4}>Nothing beyond group membership.</EmptyRow>}
+          {access.map((e) => <Row key={e.entitlement.id} e={e} />)}
+        </tbody>
+      </TableWrap>
+
+      <h2>Memberships</h2>
+      <p>Groups and roles this account belongs to.</p>
+      <TableWrap>
+        <thead>
+          <tr><th>Member of</th><th>Entitlement</th><th>How</th><th className="when">Since</th></tr>
+        </thead>
+        <tbody>
+          {memberships.length === 0 && <EmptyRow cols={4}>Not a member of any group or role.</EmptyRow>}
+          {memberships.map((e) => <Row key={e.entitlement.id} e={e} membership />)}
         </tbody>
       </TableWrap>
 
