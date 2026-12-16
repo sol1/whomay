@@ -8,6 +8,13 @@ pub mod c1 {
             tonic::include_proto!("c1.connector.v2");
         }
     }
+    pub mod connectorapi {
+        pub mod baton {
+            pub mod v1 {
+                tonic::include_proto!("c1.connectorapi.baton.v1");
+            }
+        }
+    }
     pub mod connector_wrapper {
         pub mod v1 {
             tonic::include_proto!("c1.connector_wrapper.v1");

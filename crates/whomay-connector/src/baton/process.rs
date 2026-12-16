@@ -7,6 +7,10 @@
 //! 3. write one line to its stdin: base64 of a `ServerConfig` protobuf
 //!    carrying the TLS material and the port;
 //! 4. keep stdin open. The child exits when it closes.
+//!
+//! The config also names the port of our session-store server, which the
+//! child dials with the same credentials when a connector wants to cache
+//! lookups across calls.
 
 use std::collections::VecDeque;
 use std::os::fd::AsRawFd;
@@ -48,11 +52,15 @@ impl std::fmt::Debug for ConnectorProcess {
     }
 }
 
+/// `session_port` is where this process serves the Baton session store
+/// (see `super::session`); the child dials back to it with the same TLS
+/// material.
 pub async fn spawn(
     binary: &Path,
     args: &[String],
     env: &[(String, String)],
     credentials: &SessionCredentials,
+    session_port: u16,
 ) -> Result<ConnectorProcess, Error> {
     let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
     let port = listener.local_addr()?.port();
@@ -66,7 +74,7 @@ pub async fn spawn(
         }),
         rate_limiter_config: None,
         listen_port: u32::from(port),
-        session_store_listen_port: 0,
+        session_store_listen_port: u32::from(session_port),
     };
     let config_line = base64::engine::general_purpose::STANDARD.encode(config.encode_to_vec());
 

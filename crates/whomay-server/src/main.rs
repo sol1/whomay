@@ -69,8 +69,9 @@ struct SyncArgs {
     #[arg(long)]
     name: Option<String>,
 
-    /// Extra argument for the connector binary; repeatable.
-    #[arg(long = "arg")]
+    /// Extra argument for the connector binary, e.g. --arg --org-id=abc;
+    /// repeatable.
+    #[arg(long = "arg", allow_hyphen_values = true)]
     args: Vec<String>,
 
     /// Environment prefix for the connector's BATON_* variables.

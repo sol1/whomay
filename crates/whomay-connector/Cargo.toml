@@ -16,6 +16,7 @@ uuid = { workspace = true }
 tracing = { workspace = true }
 time = { workspace = true }
 tokio = { workspace = true, optional = true }
+tokio-stream = { workspace = true, optional = true }
 tonic = { workspace = true, optional = true }
 tonic-prost = { workspace = true, optional = true }
 prost = { workspace = true, optional = true }
@@ -31,4 +32,4 @@ prost-build = { workspace = true, optional = true }
 
 [features]
 default = ["baton"]
-baton = ["dep:tokio", "dep:tonic", "dep:tonic-prost", "dep:prost", "dep:prost-types", "dep:rcgen", "dep:base64", "dep:libc", "dep:tonic-prost-build", "dep:protox", "dep:prost-build"]
+baton = ["dep:tokio", "dep:tokio-stream", "dep:tonic", "dep:tonic-prost", "dep:prost", "dep:prost-types", "dep:rcgen", "dep:base64", "dep:libc", "dep:tonic-prost-build", "dep:protox", "dep:prost-build"]

@@ -11,6 +11,7 @@
 pub mod convert;
 pub mod process;
 pub mod proto;
+pub mod session;
 pub mod tls;
 
 use std::collections::{HashSet, VecDeque};
@@ -75,7 +76,15 @@ impl BatonConnector {
     /// returned value is shut down or dropped.
     pub async fn connect(&self) -> Result<Session, Error> {
         let credentials = tls::generate()?;
-        let mut process = process::spawn(&self.binary, &self.args, &self.env, &credentials).await?;
+        let session_store = session::SessionServer::start(&credentials).await?;
+        let mut process = process::spawn(
+            &self.binary,
+            &self.args,
+            &self.env,
+            &credentials,
+            session_store.port,
+        )
+        .await?;
         let tls = ClientTlsConfig::new()
             .ca_certificate(Certificate::from_pem(&credentials.ca_cert_pem))
             .identity(Identity::from_pem(
@@ -97,6 +106,7 @@ impl BatonConnector {
                     tokio::time::sleep(Duration::from_millis(250)).await;
                     if let Ok(Some(status)) = process.try_wait() {
                         let tail = process.output_tail();
+                        session_store.stop().await;
                         return Err(Error::Process(format!(
                             "connector exited before accepting connections ({status}): {}",
                             tail.trim()
@@ -107,6 +117,7 @@ impl BatonConnector {
                 Err(error) => {
                     let tail = process.output_tail();
                     process.shutdown().await;
+                    session_store.stop().await;
                     return Err(Error::Process(format!(
                         "connector did not come up within {CONNECT_TIMEOUT:?}: {error}; last output: {}",
                         tail.trim()
@@ -115,14 +126,19 @@ impl BatonConnector {
             }
         };
         tracing::debug!(port = process.port, elapsed = ?started.elapsed(), "connected to connector");
-        Ok(Session { process, channel })
+        Ok(Session {
+            process,
+            session_store,
+            channel,
+        })
     }
 }
 
-/// A running connector and a channel to it.
+/// A running connector, the session store we serve to it, and a channel.
 #[derive(Debug)]
 pub struct Session {
     process: process::ConnectorProcess,
+    session_store: session::SessionServer,
     channel: Channel,
 }
 
@@ -173,11 +189,18 @@ impl Session {
 
     pub async fn shutdown(self) {
         self.process.shutdown().await;
+        let cached = self.session_store.store.len();
+        if cached > 0 {
+            tracing::debug!(entries = cached, "session store held entries at shutdown");
+        }
+        self.session_store.stop().await;
     }
 
     /// Drives a full sync into `sink`.
     pub async fn sync(&self, sink: &mut dyn Sink) -> Result<SyncSummary, Error> {
-        let sync_id = uuid::Uuid::now_v7().to_string();
+        // Baton validates sync ids as 27 alphanumerics (a KSUID); a v7 UUID's
+        // hex keeps the time ordering and fits the rule once trimmed.
+        let sync_id = uuid::Uuid::now_v7().simple().to_string()[..27].to_string();
         let mut summary = SyncSummary::default();
         let mut emit = |sink: &mut dyn Sink, o: Observation| -> Result<(), Error> {
             summary.record(&o);

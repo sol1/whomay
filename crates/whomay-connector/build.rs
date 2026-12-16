@@ -22,6 +22,7 @@ fn main() {
         "c1/connector/v2/annotation_type_scoped_entitlements.proto",
         "c1/connector/v2/annotation_type_scoped_grants.proto",
         "c1/connector_wrapper/v1/connector_wrapper.proto",
+        "c1/connectorapi/baton/v1/session.proto",
     ];
     let files: Vec<PathBuf> = entry_points.iter().map(|f| root.join(f)).collect();
     let fds = protox::compile(&files, [&root]).expect("compile Baton protos");
@@ -33,7 +34,7 @@ fn main() {
     config.type_name_domain(["."], "type.googleapis.com");
 
     tonic_prost_build::configure()
-        .build_server(false)
+        .build_server(true)
         .build_client(true)
         .compile_fds_with_config(fds, config)
         .expect("generate Baton bindings");
