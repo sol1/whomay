@@ -272,7 +272,6 @@ export function useUpdateUser() {
 /** Whether a scheduled system has gone too long without a successful sync. */
 export function isStale(s: SystemSummary): boolean {
   if (!s.sync_interval_secs) return false;
-  const last = s.last_sync?.status === "succeeded" ? s.last_sync.finished_at : null;
-  if (!last) return true;
-  return Date.now() - new Date(last).getTime() > 2 * s.sync_interval_secs * 1000;
+  if (!s.last_success_at) return true;
+  return Date.now() - new Date(s.last_success_at).getTime() > 2 * s.sync_interval_secs * 1000;
 }

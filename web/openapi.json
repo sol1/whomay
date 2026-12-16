@@ -1763,6 +1763,14 @@
                 "type": "integer",
                 "format": "int64"
               },
+              "last_success_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "When the last successful sync finished."
+              },
               "last_sync": {
                 "oneOf": [
                   {

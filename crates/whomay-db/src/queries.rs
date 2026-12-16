@@ -57,6 +57,9 @@ pub struct SystemSummary {
     #[serde(flatten)]
     pub system: SystemRow,
     pub last_sync: Option<SyncRunRow>,
+    /// When the last successful sync finished.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub last_success_at: Option<OffsetDateTime>,
     pub accounts: i64,
     pub grants: i64,
 }
@@ -257,6 +260,7 @@ pub async fn list_systems(pool: &PgPool) -> sqlx::Result<Vec<SystemSummary>> {
     let rows = sqlx::query(
         "select s.id, s.org_id, s.slug, s.name, s.connector, s.config, s.identity_source,
                 s.sync_interval_secs, s.next_sync_at,
+                (select max(finished_at) from sync_run r where r.system_id = s.id and r.status = 'succeeded') as last_success_at,
                 (select count(*) from account a where a.system_id = s.id and upper_inf(a.validity)) as accounts,
                 (select count(*) from access_grant g
                     join entitlement e on e.id = g.entitlement_id
@@ -273,6 +277,7 @@ pub async fn list_systems(pool: &PgPool) -> sqlx::Result<Vec<SystemSummary>> {
         out.push(SystemSummary {
             accounts: row.get("accounts"),
             grants: row.get("grants"),
+            last_success_at: row.get("last_success_at"),
             system,
             last_sync,
         });

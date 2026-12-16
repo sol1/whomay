@@ -655,6 +655,11 @@ export interface components {
             accounts: number;
             /** Format: int64 */
             grants: number;
+            /**
+             * Format: date-time
+             * @description When the last successful sync finished.
+             */
+            last_success_at?: string | null;
             last_sync?: components["schemas"]["SyncRunRow"] | null;
         };
         UpdateUser: {

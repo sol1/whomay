@@ -144,6 +144,15 @@ pub async fn sync_system(pool: &PgPool, system: &SystemRow) -> Result<IngestRepo
     tracing::info!(system = %system.slug, ?summary, "connector finished; ingesting");
     let report = ingest::ingest_into(pool, system.id, run_id, &sink.0).await?;
     tracing::info!(system = %system.slug, ?report, "sync recorded");
+    // A sync just happened, scheduled or not: the next one is an interval away.
+    sqlx::query(
+        "update system set next_sync_at = now() + make_interval(secs => sync_interval_secs)
+          where id = $1 and sync_interval_secs is not null",
+    )
+    .bind(system.id)
+    .execute(pool)
+    .await
+    .map_err(ingest::IngestError::from)?;
     match people::correlate(pool, system.org_id).await {
         Ok(correlation) => {
             tracing::info!(system = %system.slug, ?correlation, "people correlated");

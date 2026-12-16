@@ -48,7 +48,7 @@ export default function App() {
           </nav>
           {pathname !== "/" && <SearchForm key={pathname} />}
           <div className="whoami">
-            <Link to="/admin?tab=account" title="Your account">{user.display_name}</Link>
+            <Link to="/admin?tab=account" title="Your account">{user.username}</Link>
             <button className="quiet" onClick={() => logout.mutate()}>Sign out</button>
           </div>
         </div>
