@@ -1,12 +1,16 @@
 const TONE: Record<string, "ok" | "warn" | "bad" | ""> = {
   succeeded: "ok",
   enabled: "ok",
+  active: "ok",
   running: "warn",
   pending: "warn",
   disabled: "warn",
+  suspended: "warn",
+  stale: "warn",
   failed: "bad",
   deleted: "bad",
   revoked: "bad",
+  deprovisioned: "bad",
 };
 
 const LABEL: Record<string, string> = {
@@ -18,6 +22,10 @@ const LABEL: Record<string, string> = {
   deleted: "Deleted",
   pending: "Pending",
   revoked: "Revoked",
+  active: "Active",
+  suspended: "Suspended",
+  deprovisioned: "Left",
+  stale: "Stale",
 };
 
 export function StatusPill({ status }: { status: string | null | undefined }) {

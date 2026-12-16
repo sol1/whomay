@@ -56,4 +56,6 @@ pub mod audit {
     }
 }
 
+pub mod auth;
 pub mod queries;
+pub mod users;

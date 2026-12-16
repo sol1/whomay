@@ -35,6 +35,8 @@ utoipa = { version = "6", features = ["axum_extras", "uuid", "time"] }
 clap = { version = "4", features = ["derive", "env"] }
 dotenvy = "0.15"
 sha2 = "0.10"
+argon2 = { version = "0.5", features = ["std"] }
+rand = "0.9"
 tonic = { version = "0.14", default-features = false, features = ["transport", "channel", "codegen", "tls-ring", "router", "server"] }
 tonic-prost = "0.14"
 prost = "0.14"

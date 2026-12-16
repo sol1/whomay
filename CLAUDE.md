@@ -15,7 +15,12 @@ workspace, PostgreSQL, web frontend. Pre-alpha.
   Baton gRPC host (`src/baton/`, protos vendored under `proto/`). c1z is
   never parsed (ADR-0004).
 - `crates/whomay-sync`: runs a system's connector and ingests observations
-  into the bitemporal tables; owns the sync_run lifecycle.
+  into the bitemporal tables; owns the sync_run lifecycle, correlation of
+  accounts into people (`people.rs`) and the scheduler.
+- Auth: local users in `app_user`, argon2id hashes, session cookie
+  `whomay_session` (hash stored). Handlers take `CurrentUser` or `Admin`
+  extractors; utoipa cannot parse destructured arguments, so bind them as
+  `user: CurrentUser` and use `user.0`.
 - `crates/whomay-server`, `crates/whomay-agent`: binaries.
 - `migrations/`: numbered plain SQL. Never edit a migration after it is
   merged; add a new one.

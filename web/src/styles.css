@@ -553,3 +553,168 @@ dl.facts dd {
     animation: none !important;
   }
 }
+
+/* Overview numbers */
+
+dl.numbers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 2.5rem;
+  margin: 1.5rem 0 0;
+  padding: 1rem 0 0.25rem;
+  border-top: 1px solid var(--line);
+}
+
+dl.numbers div {
+  min-width: 8rem;
+}
+
+dl.numbers dt {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+dl.numbers dd {
+  margin: 0;
+  font-size: 1.6rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+dl.numbers .attention dd,
+dl.numbers .attention dd a {
+  color: var(--warn);
+}
+
+.attention {
+  color: var(--warn);
+}
+
+/* Forms */
+
+.form {
+  display: grid;
+  gap: 0.9rem;
+  max-width: 34rem;
+}
+
+.form label {
+  display: grid;
+  gap: 0.3rem;
+  font-weight: 500;
+}
+
+.form label.check {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 0.6rem;
+  font-weight: 400;
+}
+
+.form input[type="text"],
+.form input[type="password"],
+.form input[type="search"],
+.form textarea,
+.form select {
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1.5px solid var(--line-strong);
+  border-radius: var(--radius);
+  padding: 0.45rem 0.7rem;
+  font-weight: 400;
+}
+
+.form textarea:focus,
+.form input:focus {
+  border-color: var(--may);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--may-soft);
+}
+
+.form .hint {
+  font-weight: 400;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.form .actions,
+.actions-inline {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.panel {
+  margin-top: 1.25rem;
+  padding: 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.panel h3 {
+  margin-bottom: 0.25rem;
+}
+
+.login {
+  max-width: 26rem;
+  margin: 3rem auto;
+}
+
+.login h1 {
+  margin-bottom: 0.5rem;
+}
+
+.login p {
+  margin-bottom: 1.25rem;
+}
+
+.login .form {
+  margin-bottom: 1.25rem;
+}
+
+.small {
+  font-size: 0.9rem;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.whoami {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.whoami a {
+  color: var(--ink);
+}
+
+.person-link {
+  margin-top: 0.5rem;
+}
+
+.person-link p {
+  margin-bottom: 0.4rem;
+}
+
+.person-link .panel {
+  max-width: 28rem;
+  margin-top: 0.75rem;
+  padding: 0.75rem;
+}
+
+.person-link input[type="search"] {
+  width: 100%;
+}
+
+ul.choices {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}

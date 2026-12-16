@@ -4,6 +4,22 @@
  */
 
 export interface paths {
+    "/api/v1/accounts/orphans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["orphans"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/accounts/{id}/access": {
         parameters: {
             query?: never;
@@ -12,6 +28,134 @@ export interface paths {
             cookie?: never;
         };
         get: operations["account_access"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{id}/identity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["link_identity"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["me"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["change_password"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["people"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/people/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["person_detail"];
         put?: never;
         post?: never;
         delete?: never;
@@ -61,6 +205,22 @@ export interface paths {
         };
         get: operations["systems"];
         put?: never;
+        post: operations["create_system"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/systems/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["update_system"];
         post?: never;
         delete?: never;
         options?: never;
@@ -148,6 +308,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_users"];
+        put?: never;
+        post: operations["create_user"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["update_user"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/version": {
         parameters: {
             query?: never;
@@ -211,6 +403,25 @@ export interface components {
             /** Format: uuid */
             system_id: string;
         };
+        /** @description An account with the system it lives in, for cross-system views. */
+        AccountWithSystem: components["schemas"]["AccountRow"] & {
+            /**
+             * Format: int64
+             * @description Current grants held directly by the account.
+             */
+            grants: number;
+            system: components["schemas"]["SystemRef"];
+        };
+        ChangePassword: {
+            current_password: string;
+            new_password: string;
+        };
+        CreateUser: {
+            display_name: string;
+            password: string;
+            role: components["schemas"]["Role"];
+            username: string;
+        };
         /**
          * @description An entitlement an account holds, with every chain of memberships that
          *     carries it. An empty chain is a direct grant; chains come shortest
@@ -262,6 +473,75 @@ export interface components {
             account: components["schemas"]["PrincipalSummary"];
             paths: components["schemas"]["EntitlementBrief"][][];
         };
+        LinkIdentity: {
+            /** @description Clear the manual mark so correlation may change the link again. */
+            automatic?: boolean;
+            /**
+             * Format: uuid
+             * @description The person to link to, or null to unlink.
+             */
+            identity_id?: string | null;
+        };
+        LoginRequest: {
+            password: string;
+            username: string;
+        };
+        /** @description The numbers the home page leads with. */
+        Overview: {
+            /** Format: int64 */
+            accounts: number;
+            /** Format: int64 */
+            grants: number;
+            /**
+             * Format: int64
+             * @description Deprovisioned people who still have current accounts somewhere.
+             */
+            leavers_with_access: number;
+            /**
+             * Format: int64
+             * @description Current accounts with no person.
+             */
+            orphans: number;
+            /** Format: int64 */
+            people: number;
+            /**
+             * Format: int64
+             * @description Systems with a schedule whose last successful sync is older than
+             *     twice their interval, or that have never synced.
+             */
+            stale_systems: number;
+            /** Format: int64 */
+            systems: number;
+        };
+        PersonDetail: {
+            accounts: components["schemas"]["AccountWithSystem"][];
+            person: components["schemas"]["PersonRow"];
+        };
+        /** @description A person (identity) as the console lists them. */
+        PersonRow: {
+            /**
+             * Format: int64
+             * @description Current accounts linked to this person, across systems.
+             */
+            accounts: number;
+            display_name: string;
+            /** Format: uuid */
+            id: string;
+            /** @description `person`, `service` or `bot`. */
+            kind: string;
+            /**
+             * Format: int64
+             * @description Current accounts in systems other than the source: what a leaver
+             *     still holds.
+             */
+            other_accounts: number;
+            primary_email?: string | null;
+            /** Format: date-time */
+            since: string;
+            source_system?: components["schemas"]["SystemRef"] | null;
+            /** @description `active`, `suspended` or `deprovisioned`. */
+            status: string;
+        };
         PrincipalSummary: {
             display_name: string;
             /** Format: uuid */
@@ -303,6 +583,8 @@ export interface components {
             /** @description The resource type's traits: `user`, `group`, `role`, `app`, … */
             traits: string[];
         };
+        /** @enum {string} */
+        Role: "admin" | "viewer";
         /** @description One search result: an account or a resource somewhere. */
         SearchHit: {
             /** @description Login or email for an account; the resource type for a resource. */
@@ -332,6 +614,16 @@ export interface components {
             status: string;
             system: string;
         };
+        /** @description What the API and CLI give to create or change a system. */
+        SystemInput: {
+            config: unknown;
+            connector?: string | null;
+            identity_source?: boolean;
+            name: string;
+            slug: string;
+            /** Format: int32 */
+            sync_interval_secs?: number | null;
+        };
         /** @description Enough of a system to link to it. */
         SystemRef: {
             name: string;
@@ -344,10 +636,19 @@ export interface components {
             connector?: string | null;
             /** Format: uuid */
             id: string;
+            /** @description Accounts here create and maintain people (identities). */
+            identity_source: boolean;
             name: string;
+            /** Format: date-time */
+            next_sync_at?: string | null;
             /** Format: uuid */
             org_id: string;
             slug: string;
+            /**
+             * Format: int32
+             * @description Seconds between scheduled syncs; `None` means manual only.
+             */
+            sync_interval_secs?: number | null;
         };
         SystemSummary: components["schemas"]["SystemRow"] & {
             /** Format: int64 */
@@ -355,6 +656,28 @@ export interface components {
             /** Format: int64 */
             grants: number;
             last_sync?: components["schemas"]["SyncRunRow"] | null;
+        };
+        UpdateUser: {
+            disabled?: boolean | null;
+            display_name?: string | null;
+            /** @description Setting a password signs the user out everywhere. */
+            password?: string | null;
+            role?: components["schemas"]["Role"] | null;
+        };
+        /** @description A console user, without the password hash. */
+        UserRow: {
+            /** Format: date-time */
+            created_at: string;
+            disabled: boolean;
+            display_name: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            last_login_at?: string | null;
+            /** Format: uuid */
+            org_id: string;
+            role: components["schemas"]["Role"];
+            username: string;
         };
         Version: {
             name: string;
@@ -369,6 +692,26 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    orphans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current accounts linked to nobody */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountWithSystem"][];
+                };
+            };
+        };
+    };
     account_access: {
         parameters: {
             query?: never;
@@ -391,6 +734,237 @@ export interface operations {
                 };
             };
             /** @description Unknown account */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    link_identity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Account id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkIdentity"];
+            };
+        };
+        responses: {
+            /** @description Link changed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRow"];
+                };
+            };
+            /** @description Unknown account or person */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginRequest"];
+            };
+        };
+        responses: {
+            /** @description Signed in; the session cookie is set */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserRow"];
+                };
+            };
+            /** @description Wrong username or password */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    logout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed out; the cookie is cleared */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    me: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The signed-in user */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserRow"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    change_password: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangePassword"];
+            };
+        };
+        responses: {
+            /** @description Password changed; other sessions are signed out */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description New password too short */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Current password wrong */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    overview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Headline numbers for the organisation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Overview"];
+                };
+            };
+        };
+    };
+    people: {
+        parameters: {
+            query?: {
+                /** @description Only people with this status: `active`, `suspended` or `deprovisioned`. */
+                status?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description People, with how many accounts each has */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonRow"][];
+                };
+            };
+        };
+    };
+    person_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Person id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The person and their accounts in every system */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonDetail"];
+                };
+            };
+            /** @description Unknown person */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -472,6 +1046,84 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SystemSummary"][];
+                };
+            };
+        };
+    };
+    create_system: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SystemInput"];
+            };
+        };
+        responses: {
+            /** @description System registered */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemRow"];
+                };
+            };
+            /** @description Invalid slug or interval */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Slug taken */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_system: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description System slug */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SystemInput"];
+            };
+        };
+        responses: {
+            /** @description System updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemRow"];
+                };
+            };
+            /** @description Unknown system */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
@@ -641,6 +1293,113 @@ export interface operations {
                 };
             };
             /** @description Unknown system */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_users: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Console users */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserRow"][];
+                };
+            };
+            /** @description Admins only */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_user: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateUser"];
+            };
+        };
+        responses: {
+            /** @description User created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserRow"];
+                };
+            };
+            /** @description Invalid username or password */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Username taken */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_user: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateUser"];
+            };
+        };
+        responses: {
+            /** @description User updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserRow"];
+                };
+            };
+            /** @description Unknown user */
             404: {
                 headers: {
                     [name: string]: unknown;

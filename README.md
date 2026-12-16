@@ -17,9 +17,16 @@ requests, approvals, certification campaigns, policy and simulation.
   with history. `baton-jumpcloud` ships in the Docker image.
 - A read API over the inventory, including effective access derived through
   group membership, search, and an endpoint to trigger a sync.
-- A web console: systems and their syncs, accounts, resources, grants, and
-  for any account or resource the answer to "who may, and how", every path
-  direct and through groups, as a table and as a graph.
+- People: a system marked as the identity source creates one person per
+  human account; accounts everywhere else are matched by email. Orphans
+  (accounts with nobody) and leavers (people gone from the source who still
+  hold accounts) are first-class views.
+- Scheduled syncs per system, with stale warnings, plus manual runs.
+- A web console with local login and two roles (admin, viewer): systems and
+  their syncs, people, accounts, resources, grants, and for any account or
+  resource the answer to "who may, and how", every path direct and through
+  groups, as a table and as a graph. Admins manage systems, schedules, users
+  and manual person links from the console.
 
 See `docs/research/` for the landscape and design, and `docs/adr/` for
 decisions.
@@ -44,11 +51,15 @@ docs/research            background research
 ## Quick start: Docker
 
 ```sh
-cp .env.example .env            # put JUMPCLOUD_BATON_API_KEY=... in it
-docker compose up --build -d    # Postgres + whomay on http://127.0.0.1:8080
-docker compose run --rm server sync --system jumpcloud --name JumpCloud --connector baton-jumpcloud
-open http://127.0.0.1:8080      # or: curl -s localhost:8080/api/v1/systems | jq
+cp .env.example .env            # set WHOMAY_BOOTSTRAP_ADMIN_PASSWORD and JUMPCLOUD_BATON_API_KEY
+docker compose up --build -d    # Postgres + whomay on http://127.0.0.1:8080; sign in as admin
+docker compose run --rm server sync --system jumpcloud --name JumpCloud --connector baton-jumpcloud --identity-source --every 3600
+open http://127.0.0.1:8080
 ```
+
+`--identity-source` makes JumpCloud the source of people; `--every 3600`
+syncs it hourly. Both can be changed later under Admin. More users:
+`docker compose run --rm server user create --username alice --role viewer --password …`.
 
 To see the console with data before you have a JumpCloud key, sync the
 demo connector that ships in the image: `docker compose run --rm server sync
@@ -96,7 +107,15 @@ server still starts and serves `/healthz` and the OpenAPI document.
 | `GET /api/v1/systems/{slug}/resources?type=` | current resources, optionally of one type |
 | `GET /api/v1/accounts/{id}/access` | direct grants plus effective access with every path, direct and through groups |
 | `GET /api/v1/resources/{id}` | a resource's entitlements and who holds each, with every path |
-| `GET /api/v1/search?q=` | accounts and resources by name, identifier, login or email |
+| `GET /api/v1/search?q=` | people, accounts and resources by name, identifier, login or email |
+| `GET /api/v1/people`, `/people/{id}` | people and their accounts across systems; `?status=deprovisioned` for leavers |
+| `GET /api/v1/accounts/orphans` | accounts linked to nobody |
+| `PUT /api/v1/accounts/{id}/identity` | link or unlink an account by hand (admin) |
+| `GET /api/v1/overview` | headline numbers |
+| `POST/PUT /api/v1/systems…`, `/users…`, `/auth/…` | registration, schedules, users, login |
+
+Every route except health, version, the OpenAPI document and login needs a
+session cookie from `POST /api/v1/auth/login`.
 
 ## Developing
 

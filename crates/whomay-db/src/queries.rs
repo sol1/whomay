@@ -18,6 +18,24 @@ pub struct SystemRow {
     pub connector: Option<String>,
     /// Non-secret connector configuration.
     pub config: Value,
+    /// Accounts here create and maintain people (identities).
+    pub identity_source: bool,
+    /// Seconds between scheduled syncs; `None` means manual only.
+    pub sync_interval_secs: Option<i32>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub next_sync_at: Option<OffsetDateTime>,
+}
+
+/// What the API and CLI give to create or change a system.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct SystemInput {
+    pub slug: String,
+    pub name: String,
+    pub connector: Option<String>,
+    pub config: Value,
+    #[serde(default)]
+    pub identity_source: bool,
+    pub sync_interval_secs: Option<i32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -131,6 +149,9 @@ pub struct GrantRow {
     pub since: OffsetDateTime,
 }
 
+const SYSTEM_COLUMNS: &str =
+    "id, org_id, slug, name, connector, config, identity_source, sync_interval_secs, next_sync_at";
+
 fn system_from(row: &sqlx::postgres::PgRow) -> SystemRow {
     SystemRow {
         id: row.get("id"),
@@ -139,6 +160,9 @@ fn system_from(row: &sqlx::postgres::PgRow) -> SystemRow {
         name: row.get("name"),
         connector: row.get("connector"),
         config: row.get("config"),
+        identity_source: row.get("identity_source"),
+        sync_interval_secs: row.get("sync_interval_secs"),
+        next_sync_at: row.get("next_sync_at"),
     }
 }
 
@@ -161,43 +185,78 @@ pub async fn default_org_id(pool: &PgPool) -> sqlx::Result<Uuid> {
 }
 
 pub async fn system_by_slug(pool: &PgPool, slug: &str) -> sqlx::Result<Option<SystemRow>> {
-    let row =
-        sqlx::query("select id, org_id, slug, name, connector, config from system where slug = $1")
-            .bind(slug)
-            .fetch_optional(pool)
-            .await?;
+    let sql = format!("select {SYSTEM_COLUMNS} from system where slug = $1");
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(slug)
+        .fetch_optional(pool)
+        .await?;
     Ok(row.as_ref().map(system_from))
 }
 
-/// Creates the system or updates its name, connector and config.
+/// Creates the system or updates everything but its slug. A new or changed
+/// interval schedules the next run from now.
 pub async fn upsert_system(
     pool: &PgPool,
     org_id: Uuid,
-    slug: &str,
-    name: &str,
-    connector: Option<&str>,
-    config: &Value,
+    input: &SystemInput,
 ) -> sqlx::Result<SystemRow> {
-    let row = sqlx::query(
-        "insert into system (org_id, slug, name, connector, config)
-         values ($1, $2, $3, $4, $5)
+    let sql = format!(
+        "insert into system (org_id, slug, name, connector, config, identity_source, sync_interval_secs, next_sync_at)
+         values ($1, $2, $3, $4, $5, $6, $7, case when $7::int is null then null else now() end)
          on conflict (org_id, slug) do update
-             set name = excluded.name, connector = excluded.connector, config = excluded.config
-         returning id, org_id, slug, name, connector, config",
-    )
-    .bind(org_id)
-    .bind(slug)
-    .bind(name)
-    .bind(connector)
-    .bind(config)
-    .fetch_one(pool)
-    .await?;
+             set name = excluded.name, connector = excluded.connector, config = excluded.config,
+                 identity_source = excluded.identity_source,
+                 sync_interval_secs = excluded.sync_interval_secs,
+                 next_sync_at = case
+                     when excluded.sync_interval_secs is null then null
+                     when system.sync_interval_secs is distinct from excluded.sync_interval_secs
+                         then now() + make_interval(secs => excluded.sync_interval_secs)
+                     else system.next_sync_at end
+         returning {SYSTEM_COLUMNS}"
+    );
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(org_id)
+        .bind(&input.slug)
+        .bind(&input.name)
+        .bind(&input.connector)
+        .bind(&input.config)
+        .bind(input.identity_source)
+        .bind(input.sync_interval_secs)
+        .fetch_one(pool)
+        .await?;
     Ok(system_from(&row))
+}
+
+/// Systems whose scheduled time has come. Claims them by moving
+/// `next_sync_at` forward one interval, so a second scheduler would not
+/// start the same run.
+pub async fn claim_due_systems(pool: &PgPool) -> sqlx::Result<Vec<SystemRow>> {
+    let sql = format!(
+        "update system set next_sync_at = now() + make_interval(secs => sync_interval_secs)
+          where sync_interval_secs is not null and (next_sync_at is null or next_sync_at <= now())
+          returning {SYSTEM_COLUMNS}"
+    );
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .fetch_all(pool)
+        .await?;
+    Ok(rows.iter().map(system_from).collect())
+}
+
+pub async fn identity_source_systems(pool: &PgPool, org_id: Uuid) -> sqlx::Result<Vec<SystemRow>> {
+    let sql = format!(
+        "select {SYSTEM_COLUMNS} from system where org_id = $1 and identity_source order by slug"
+    );
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(org_id)
+        .fetch_all(pool)
+        .await?;
+    Ok(rows.iter().map(system_from).collect())
 }
 
 pub async fn list_systems(pool: &PgPool) -> sqlx::Result<Vec<SystemSummary>> {
     let rows = sqlx::query(
-        "select s.id, s.org_id, s.slug, s.name, s.connector, s.config,
+        "select s.id, s.org_id, s.slug, s.name, s.connector, s.config, s.identity_source,
+                s.sync_interval_secs, s.next_sync_at,
                 (select count(*) from account a where a.system_id = s.id and upper_inf(a.validity)) as accounts,
                 (select count(*) from access_grant g
                     join entitlement e on e.id = g.entitlement_id
@@ -390,11 +449,11 @@ impl GrantRow {
 }
 
 pub async fn system_by_id(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<SystemRow>> {
-    let row =
-        sqlx::query("select id, org_id, slug, name, connector, config from system where id = $1")
-            .bind(id)
-            .fetch_optional(pool)
-            .await?;
+    let sql = format!("select {SYSTEM_COLUMNS} from system where id = $1");
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(id)
+        .fetch_optional(pool)
+        .await?;
     Ok(row.as_ref().map(system_from))
 }
 
@@ -518,6 +577,19 @@ pub async fn search(pool: &PgPool, query: &str, limit: i64) -> sqlx::Result<Vec<
     .fetch_all(pool)
     .await?;
     hits.extend(rows.iter().map(hit_from));
+    let rows = sqlx::query(
+        "select 'person' as kind, i.id, i.display_name, coalesce(i.primary_email, i.status::text) as detail,
+                '' as system_slug, '' as system_name
+           from identity i
+          where upper_inf(i.validity) and (i.display_name ilike $1 or i.primary_email ilike $1)
+          order by i.display_name limit $2",
+    )
+    .bind(&pattern)
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+    let people: Vec<SearchHit> = rows.iter().map(hit_from).collect();
+    hits.splice(0..0, people);
     Ok(hits)
 }
 
@@ -532,4 +604,222 @@ fn hit_from(r: &sqlx::postgres::PgRow) -> SearchHit {
             name: r.get("system_name"),
         },
     }
+}
+
+/// A person (identity) as the console lists them.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct PersonRow {
+    pub id: Uuid,
+    pub display_name: String,
+    pub primary_email: Option<String>,
+    /// `person`, `service` or `bot`.
+    pub kind: String,
+    /// `active`, `suspended` or `deprovisioned`.
+    pub status: String,
+    /// The identity source the person came from, when they were created
+    /// from an account there.
+    pub source_system: Option<SystemRef>,
+    /// Current accounts linked to this person, across systems.
+    pub accounts: i64,
+    /// Current accounts in systems other than the source: what a leaver
+    /// still holds.
+    pub other_accounts: i64,
+    #[serde(with = "time::serde::rfc3339")]
+    pub since: OffsetDateTime,
+}
+
+const PERSON_SELECT: &str = "
+    select i.id, i.display_name, i.primary_email, i.kind::text as kind, i.status::text as status,
+           ss.slug as source_slug, ss.name as source_name, lower(i.validity) as since,
+           (select count(*) from account a where a.identity_id = i.id and upper_inf(a.validity)) as accounts,
+           (select count(*) from account a where a.identity_id = i.id and upper_inf(a.validity)
+               and (i.source_system_id is null or a.system_id <> i.source_system_id)) as other_accounts
+      from identity i left join system ss on ss.id = i.source_system_id
+";
+
+fn person_from(r: &sqlx::postgres::PgRow) -> PersonRow {
+    let source_slug: Option<String> = r.get("source_slug");
+    PersonRow {
+        id: r.get("id"),
+        display_name: r.get("display_name"),
+        primary_email: r.get("primary_email"),
+        kind: r.get("kind"),
+        status: r.get("status"),
+        source_system: source_slug.map(|slug| SystemRef {
+            slug,
+            name: r.get("source_name"),
+        }),
+        accounts: r.get("accounts"),
+        other_accounts: r.get("other_accounts"),
+        since: r.get("since"),
+    }
+}
+
+/// People in the organisation, optionally only those with a given status.
+pub async fn list_people(
+    pool: &PgPool,
+    org_id: Uuid,
+    status: Option<&str>,
+) -> sqlx::Result<Vec<PersonRow>> {
+    let sql = format!(
+        "{PERSON_SELECT} where i.org_id = $1 and upper_inf(i.validity)
+           and ($2::text is null or i.status::text = $2)
+         order by i.display_name"
+    );
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(org_id)
+        .bind(status)
+        .fetch_all(pool)
+        .await?;
+    Ok(rows.iter().map(person_from).collect())
+}
+
+pub async fn person(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<PersonRow>> {
+    let sql = format!("{PERSON_SELECT} where i.id = $1");
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(id)
+        .fetch_optional(pool)
+        .await?;
+    Ok(row.as_ref().map(person_from))
+}
+
+/// An account with the system it lives in, for cross-system views.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct AccountWithSystem {
+    #[serde(flatten)]
+    pub account: AccountRow,
+    pub system: SystemRef,
+    /// Current grants held directly by the account.
+    pub grants: i64,
+}
+
+const ACCOUNT_WITH_SYSTEM: &str = "
+    select a.id, a.system_id, a.resource_id, a.identity_id, a.external_id, a.display_name, a.attrs,
+           lower(a.validity) as since, s.slug as system_slug, s.name as system_name,
+           (select count(*) from access_grant g where g.principal_kind = 'account'
+               and g.principal_id = a.id and upper_inf(g.validity)) as grants
+      from account a join system s on s.id = a.system_id
+";
+
+fn account_with_system_from(r: &sqlx::postgres::PgRow) -> AccountWithSystem {
+    AccountWithSystem {
+        account: AccountRow {
+            id: r.get("id"),
+            system_id: r.get("system_id"),
+            resource_id: r.get("resource_id"),
+            identity_id: r.get("identity_id"),
+            external_id: r.get("external_id"),
+            display_name: r.get("display_name"),
+            attrs: r.get("attrs"),
+            since: r.get("since"),
+        },
+        system: SystemRef {
+            slug: r.get("system_slug"),
+            name: r.get("system_name"),
+        },
+        grants: r.get("grants"),
+    }
+}
+
+pub async fn person_accounts(
+    pool: &PgPool,
+    identity_id: Uuid,
+) -> sqlx::Result<Vec<AccountWithSystem>> {
+    let sql = format!(
+        "{ACCOUNT_WITH_SYSTEM} where a.identity_id = $1 and upper_inf(a.validity) order by s.slug, a.display_name"
+    );
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(identity_id)
+        .fetch_all(pool)
+        .await?;
+    Ok(rows.iter().map(account_with_system_from).collect())
+}
+
+/// Current accounts not linked to any person.
+pub async fn orphan_accounts(pool: &PgPool, org_id: Uuid) -> sqlx::Result<Vec<AccountWithSystem>> {
+    let sql = format!(
+        "{ACCOUNT_WITH_SYSTEM} where s.org_id = $1 and a.identity_id is null and upper_inf(a.validity)
+          order by s.slug, a.display_name"
+    );
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(org_id)
+        .fetch_all(pool)
+        .await?;
+    Ok(rows.iter().map(account_with_system_from).collect())
+}
+
+/// Links or unlinks an account by hand. A manual decision is recorded in
+/// the account's attributes so correlation leaves it alone; `automatic`
+/// clears that mark.
+pub async fn set_account_identity(
+    pool: &PgPool,
+    account_id: Uuid,
+    identity_id: Option<Uuid>,
+    automatic: bool,
+) -> sqlx::Result<bool> {
+    let result = sqlx::query(
+        "update account set identity_id = $2,
+                attrs = case when $3 then attrs - 'identity_link'
+                             else attrs || '{\"identity_link\": \"manual\"}'::jsonb end,
+                recorded_at = now()
+          where id = $1 and upper_inf(validity)",
+    )
+    .bind(account_id)
+    .bind(identity_id)
+    .bind(automatic)
+    .execute(pool)
+    .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// The numbers the home page leads with.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct Overview {
+    pub systems: i64,
+    pub accounts: i64,
+    pub grants: i64,
+    pub people: i64,
+    /// Current accounts with no person.
+    pub orphans: i64,
+    /// Deprovisioned people who still have current accounts somewhere.
+    pub leavers_with_access: i64,
+    /// Systems with a schedule whose last successful sync is older than
+    /// twice their interval, or that have never synced.
+    pub stale_systems: i64,
+}
+
+pub async fn overview(pool: &PgPool, org_id: Uuid) -> sqlx::Result<Overview> {
+    let row = sqlx::query(
+        "select
+            (select count(*) from system where org_id = $1) as systems,
+            (select count(*) from account a join system s on s.id = a.system_id
+              where s.org_id = $1 and upper_inf(a.validity)) as accounts,
+            (select count(*) from access_grant g join entitlement e on e.id = g.entitlement_id
+               join resource r on r.id = e.resource_id join system s on s.id = r.system_id
+              where s.org_id = $1 and upper_inf(g.validity)) as grants,
+            (select count(*) from identity where org_id = $1 and upper_inf(validity)
+                and status <> 'deprovisioned') as people,
+            (select count(*) from account a join system s on s.id = a.system_id
+              where s.org_id = $1 and a.identity_id is null and upper_inf(a.validity)) as orphans,
+            (select count(*) from identity i where i.org_id = $1 and upper_inf(i.validity)
+                and i.status = 'deprovisioned'
+                and exists (select 1 from account a where a.identity_id = i.id and upper_inf(a.validity)
+                             and (i.source_system_id is null or a.system_id <> i.source_system_id))) as leavers_with_access,
+            (select count(*) from system s where s.org_id = $1 and s.sync_interval_secs is not null
+                and coalesce((select max(finished_at) from sync_run r where r.system_id = s.id and r.status = 'succeeded'),
+                             'epoch'::timestamptz)
+                    < now() - make_interval(secs => 2 * s.sync_interval_secs)) as stale_systems",
+    )
+    .bind(org_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(Overview {
+        systems: row.get("systems"),
+        accounts: row.get("accounts"),
+        grants: row.get("grants"),
+        people: row.get("people"),
+        orphans: row.get("orphans"),
+        leavers_with_access: row.get("leavers_with_access"),
+        stale_systems: row.get("stale_systems"),
+    })
 }

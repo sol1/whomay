@@ -5,6 +5,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod auth;
+
 use std::collections::{HashMap, HashSet};
 use std::path::Path as FsPath;
 
@@ -12,8 +14,9 @@ use axum::{
     Json, Router,
     extract::{Path, Query, State},
     http::StatusCode,
+    middleware,
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{get, post, put},
 };
 use serde::{Deserialize, Serialize};
 use tower_http::services::{ServeDir, ServeFile};
@@ -24,14 +27,32 @@ use whomay_core::derive::AccessGraph;
 use whomay_core::{AccountId, Principal};
 use whomay_db::PgPool;
 use whomay_db::queries::{
-    self, AccountRow, EntitlementSummary, GrantRow, PrincipalSummary, ResourceRow, ResourceSummary,
-    SearchHit, SyncRunRow, SystemRef, SystemRow, SystemSummary,
+    self, AccountRow, AccountWithSystem, EntitlementSummary, GrantRow, Overview, PersonRow,
+    PrincipalSummary, ResourceRow, ResourceSummary, SearchHit, SyncRunRow, SystemInput, SystemRef,
+    SystemRow, SystemSummary,
 };
+use whomay_db::users::{Role, UserRow};
+
+use auth::Admin;
 
 #[derive(Clone)]
 pub struct AppState {
     /// `None` when running without a database (API development, smoke tests).
     pub pool: Option<PgPool>,
+    /// The organisation this server serves; single-tenant for now.
+    pub org_id: Option<Uuid>,
+    /// Mark the session cookie `Secure` (set when served over HTTPS).
+    pub cookie_secure: bool,
+}
+
+impl AppState {
+    pub fn without_database() -> Self {
+        Self {
+            pool: None,
+            org_id: None,
+            cookie_secure: false,
+        }
+    }
 }
 
 #[derive(Serialize, ToSchema)]
@@ -54,6 +75,9 @@ pub struct ErrorBody {
 #[derive(Debug)]
 pub enum ApiError {
     NoDatabase,
+    Unauthorized,
+    Forbidden,
+    BadRequest(String),
     NotFound(String),
     Conflict(String),
     Db(sqlx::Error),
@@ -72,6 +96,9 @@ impl IntoResponse for ApiError {
                 StatusCode::SERVICE_UNAVAILABLE,
                 "no database configured".to_string(),
             ),
+            ApiError::Unauthorized => (StatusCode::UNAUTHORIZED, "sign in required".to_string()),
+            ApiError::Forbidden => (StatusCode::FORBIDDEN, "admins only".to_string()),
+            ApiError::BadRequest(why) => (StatusCode::BAD_REQUEST, why),
             ApiError::NotFound(what) => (StatusCode::NOT_FOUND, format!("{what} not found")),
             ApiError::Conflict(why) => (StatusCode::CONFLICT, why),
             ApiError::Db(error) => {
@@ -85,6 +112,10 @@ impl IntoResponse for ApiError {
 
 fn pool(state: &AppState) -> Result<&PgPool, ApiError> {
     state.pool.as_ref().ok_or(ApiError::NoDatabase)
+}
+
+fn org(state: &AppState) -> Result<Uuid, ApiError> {
+    state.org_id.ok_or(ApiError::NoDatabase)
 }
 
 async fn system(pool: &PgPool, slug: &str) -> Result<SystemRow, ApiError> {
@@ -192,6 +223,7 @@ pub struct SyncStarted {
 )]
 async fn trigger_sync(
     State(state): State<AppState>,
+    _admin: Admin,
     Path(slug): Path<String>,
 ) -> Result<(StatusCode, Json<SyncStarted>), ApiError> {
     let pool = pool(&state)?;
@@ -541,13 +573,208 @@ async fn search(
     Ok(Json(queries::search(pool, q, 25).await?))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/systems",
+    request_body = SystemInput,
+    responses(
+        (status = 201, description = "System registered", body = SystemRow),
+        (status = 400, description = "Invalid slug or interval", body = ErrorBody),
+        (status = 409, description = "Slug taken", body = ErrorBody),
+    )
+)]
+async fn create_system(
+    State(state): State<AppState>,
+    _admin: Admin,
+    Json(input): Json<SystemInput>,
+) -> Result<(StatusCode, Json<SystemRow>), ApiError> {
+    let pool = pool(&state)?;
+    let org = org(&state)?;
+    let input = normalise_system(input)?;
+    if queries::system_by_slug(pool, &input.slug).await?.is_some() {
+        return Err(ApiError::Conflict(format!(
+            "system {} already exists",
+            input.slug
+        )));
+    }
+    let row = queries::upsert_system(pool, org, &input).await?;
+    Ok((StatusCode::CREATED, Json(row)))
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/v1/systems/{slug}",
+    params(("slug" = String, Path, description = "System slug")),
+    request_body = SystemInput,
+    responses(
+        (status = 200, description = "System updated", body = SystemRow),
+        (status = 404, description = "Unknown system", body = ErrorBody),
+    )
+)]
+async fn update_system(
+    State(state): State<AppState>,
+    _admin: Admin,
+    Path(slug): Path<String>,
+    Json(input): Json<SystemInput>,
+) -> Result<Json<SystemRow>, ApiError> {
+    let pool = pool(&state)?;
+    let org = org(&state)?;
+    let existing = system(pool, &slug).await?;
+    let mut input = normalise_system(input)?;
+    input.slug = existing.slug;
+    Ok(Json(queries::upsert_system(pool, org, &input).await?))
+}
+
+fn normalise_system(mut input: SystemInput) -> Result<SystemInput, ApiError> {
+    input.slug = input.slug.trim().to_ascii_lowercase();
+    if input.slug.is_empty()
+        || !input
+            .slug
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(ApiError::BadRequest(
+            "slug may use lower-case letters, digits, dashes and underscores".into(),
+        ));
+    }
+    input.name = input.name.trim().to_string();
+    if input.name.is_empty() {
+        input.name = input.slug.clone();
+    }
+    if input.sync_interval_secs.is_some_and(|s| s < 60) {
+        return Err(ApiError::BadRequest(
+            "sync interval must be at least 60 seconds".into(),
+        ));
+    }
+    Ok(input)
+}
+
+#[derive(Deserialize, IntoParams)]
+pub struct PeopleQuery {
+    /// Only people with this status: `active`, `suspended` or `deprovisioned`.
+    pub status: Option<String>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/people",
+    params(PeopleQuery),
+    responses((status = 200, description = "People, with how many accounts each has", body = Vec<PersonRow>))
+)]
+async fn people(
+    State(state): State<AppState>,
+    Query(q): Query<PeopleQuery>,
+) -> Result<Json<Vec<PersonRow>>, ApiError> {
+    let pool = pool(&state)?;
+    Ok(Json(
+        queries::list_people(pool, org(&state)?, q.status.as_deref()).await?,
+    ))
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct PersonDetail {
+    pub person: PersonRow,
+    pub accounts: Vec<AccountWithSystem>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/people/{id}",
+    params(("id" = Uuid, Path, description = "Person id")),
+    responses(
+        (status = 200, description = "The person and their accounts in every system", body = PersonDetail),
+        (status = 404, description = "Unknown person", body = ErrorBody),
+    )
+)]
+async fn person_detail(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<PersonDetail>, ApiError> {
+    let pool = pool(&state)?;
+    let person = queries::person(pool, id)
+        .await?
+        .ok_or_else(|| ApiError::NotFound(format!("person {id}")))?;
+    let accounts = queries::person_accounts(pool, id).await?;
+    Ok(Json(PersonDetail { person, accounts }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/accounts/orphans",
+    responses((status = 200, description = "Current accounts linked to nobody", body = Vec<AccountWithSystem>))
+)]
+async fn orphans(State(state): State<AppState>) -> Result<Json<Vec<AccountWithSystem>>, ApiError> {
+    let pool = pool(&state)?;
+    Ok(Json(queries::orphan_accounts(pool, org(&state)?).await?))
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct LinkIdentity {
+    /// The person to link to, or null to unlink.
+    pub identity_id: Option<Uuid>,
+    /// Clear the manual mark so correlation may change the link again.
+    #[serde(default)]
+    pub automatic: bool,
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/v1/accounts/{id}/identity",
+    params(("id" = Uuid, Path, description = "Account id")),
+    request_body = LinkIdentity,
+    responses(
+        (status = 200, description = "Link changed", body = AccountRow),
+        (status = 404, description = "Unknown account or person", body = ErrorBody),
+    )
+)]
+async fn link_identity(
+    State(state): State<AppState>,
+    _admin: Admin,
+    Path(id): Path<Uuid>,
+    Json(body): Json<LinkIdentity>,
+) -> Result<Json<AccountRow>, ApiError> {
+    let pool = pool(&state)?;
+    if let Some(person) = body.identity_id
+        && queries::person(pool, person).await?.is_none()
+    {
+        return Err(ApiError::NotFound(format!("person {person}")));
+    }
+    if !queries::set_account_identity(pool, id, body.identity_id, body.automatic).await? {
+        return Err(ApiError::NotFound(format!("account {id}")));
+    }
+    queries::account(pool, id)
+        .await?
+        .map(Json)
+        .ok_or_else(|| ApiError::NotFound(format!("account {id}")))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/overview",
+    responses((status = 200, description = "Headline numbers for the organisation", body = Overview))
+)]
+async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiError> {
+    let pool = pool(&state)?;
+    Ok(Json(queries::overview(pool, org(&state)?).await?))
+}
+
 #[derive(OpenApi)]
 #[openapi(
     info(title = "whomay", description = "Who may do what, and why."),
     paths(
         healthz,
         version,
+        auth::login,
+        auth::logout,
+        auth::me,
+        auth::change_password,
+        auth::list_users,
+        auth::create_user,
+        auth::update_user,
+        overview,
         systems,
+        create_system,
+        update_system,
         system_syncs,
         trigger_sync,
         system_accounts,
@@ -555,7 +782,11 @@ async fn search(
         system_resources,
         account_access,
         resource_detail,
-        search
+        search,
+        people,
+        person_detail,
+        orphans,
+        link_identity
     ),
     components(schemas(
         Health,
@@ -578,7 +809,19 @@ async fn search(
         Holder,
         EntitlementHolders,
         ResourceDetail,
-        SearchHit
+        SearchHit,
+        UserRow,
+        Role,
+        auth::LoginRequest,
+        auth::ChangePassword,
+        auth::CreateUser,
+        auth::UpdateUser,
+        SystemInput,
+        PersonRow,
+        PersonDetail,
+        AccountWithSystem,
+        LinkIdentity,
+        Overview
     ))
 )]
 pub struct ApiDoc;
@@ -594,21 +837,44 @@ async fn openapi() -> Json<utoipa::openapi::OpenApi> {
 
 /// The API, and when `web_dir` is given the built frontend: files from it,
 /// with its `index.html` for any other path so the app can route.
+///
+/// Everything under `/api/v1` except version, the OpenAPI document and
+/// login requires a session.
 pub fn router(state: AppState, web_dir: Option<&FsPath>) -> Router {
-    let router = Router::new()
+    let public = Router::new()
         .route("/healthz", get(healthz))
         .route("/api/v1/version", get(version))
         .route("/api/v1/openapi.json", get(openapi))
-        .route("/api/v1/systems", get(systems))
+        .route("/api/v1/auth/login", post(auth::login));
+    let protected = Router::new()
+        .route("/api/v1/auth/logout", post(auth::logout))
+        .route("/api/v1/auth/me", get(auth::me))
+        .route("/api/v1/auth/password", put(auth::change_password))
+        .route(
+            "/api/v1/users",
+            get(auth::list_users).post(auth::create_user),
+        )
+        .route("/api/v1/users/{id}", put(auth::update_user))
+        .route("/api/v1/overview", get(overview))
+        .route("/api/v1/systems", get(systems).post(create_system))
+        .route("/api/v1/systems/{slug}", put(update_system))
         .route("/api/v1/systems/{slug}/syncs", get(system_syncs))
         .route("/api/v1/systems/{slug}/sync", post(trigger_sync))
         .route("/api/v1/systems/{slug}/accounts", get(system_accounts))
         .route("/api/v1/systems/{slug}/grants", get(system_grants))
         .route("/api/v1/systems/{slug}/resources", get(system_resources))
+        .route("/api/v1/accounts/orphans", get(orphans))
         .route("/api/v1/accounts/{id}/access", get(account_access))
+        .route("/api/v1/accounts/{id}/identity", put(link_identity))
         .route("/api/v1/resources/{id}", get(resource_detail))
+        .route("/api/v1/people", get(people))
+        .route("/api/v1/people/{id}", get(person_detail))
         .route("/api/v1/search", get(search))
-        .with_state(state);
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::require_session,
+        ));
+    let router = public.merge(protected).with_state(state);
     let router = match web_dir {
         Some(dir) => router
             .fallback_service(ServeDir::new(dir).fallback(ServeFile::new(dir.join("index.html")))),
@@ -626,7 +892,7 @@ mod tests {
     use tower::ServiceExt;
 
     async fn get_json(path: &str) -> (StatusCode, serde_json::Value) {
-        let app = router(AppState { pool: None }, None);
+        let app = router(AppState::without_database(), None);
         let res = app
             .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
             .await
@@ -644,10 +910,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn data_routes_say_so_without_a_database() {
+    async fn data_routes_need_a_database_before_anything_else() {
         let (status, body) = get_json("/api/v1/systems").await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(body["error"], "no database configured");
+    }
+
+    #[test]
+    fn session_cookie_is_found_among_others() {
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(
+            axum::http::header::COOKIE,
+            "theme=dark; whomay_session=abc123; other=1"
+                .parse()
+                .unwrap(),
+        );
+        assert_eq!(auth::cookie_token(&headers).as_deref(), Some("abc123"));
+        headers.clear();
+        assert_eq!(auth::cookie_token(&headers), None);
     }
 
     #[tokio::test]
@@ -663,6 +943,9 @@ mod tests {
             "/api/v1/accounts/{id}/access",
             "/api/v1/resources/{id}",
             "/api/v1/search",
+            "/api/v1/auth/login",
+            "/api/v1/people",
+            "/api/v1/users",
         ] {
             assert!(body["paths"][path].is_object(), "{path} missing");
         }

@@ -1,14 +1,17 @@
 //! The whomay server: connects to Postgres, applies migrations, serves the
-//! API. Also the operator's command line for one-off syncs.
+//! API and console, runs scheduled syncs. Also the operator's command line
+//! for one-off syncs and user management.
 
 #![forbid(unsafe_code)]
 
 use std::net::SocketAddr;
 use std::path::Path;
 
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde_json::json;
 use tracing_subscriber::EnvFilter;
+use whomay_db::queries::SystemInput;
+use whomay_db::users::Role;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -41,6 +44,19 @@ struct ServeArgs {
     /// Directory holding the built web frontend (web/dist). Served at /.
     #[arg(long, env = "WHOMAY_WEB_DIR")]
     web_dir: Option<std::path::PathBuf>,
+
+    /// Mark the session cookie Secure. Set this when serving over HTTPS.
+    #[arg(long, env = "WHOMAY_COOKIE_SECURE", default_value_t = false)]
+    cookie_secure: bool,
+
+    /// Create the first admin user, named "admin", with this password when
+    /// no user exists yet.
+    #[arg(long, env = "WHOMAY_BOOTSTRAP_ADMIN_PASSWORD", hide_env_values = true)]
+    bootstrap_admin_password: Option<String>,
+
+    /// Do not run scheduled syncs in this process.
+    #[arg(long, env = "WHOMAY_NO_SCHEDULER", default_value_t = false)]
+    no_scheduler: bool,
 }
 
 #[derive(Subcommand, Debug)]
@@ -53,6 +69,9 @@ enum Command {
     Sync(SyncArgs),
     /// Print the OpenAPI document as JSON.
     Openapi,
+    /// Manage console users.
+    #[command(subcommand)]
+    User(UserCommand),
 }
 
 #[derive(Args, Debug)]
@@ -77,6 +96,60 @@ struct SyncArgs {
     /// Environment prefix for the connector's BATON_* variables.
     #[arg(long)]
     env_prefix: Option<String>,
+
+    /// Accounts in this system create and maintain people.
+    #[arg(long)]
+    identity_source: bool,
+
+    /// Sync automatically every N seconds (at least 60). Omit for manual.
+    #[arg(long)]
+    every: Option<i32>,
+}
+
+#[derive(Subcommand, Debug)]
+enum UserCommand {
+    /// Create a console user. The password comes from --password or
+    /// WHOMAY_USER_PASSWORD.
+    Create(UserCreateArgs),
+    /// Set a user's password, signing them out everywhere.
+    SetPassword(UserPasswordArgs),
+    /// List console users.
+    List,
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug)]
+enum RoleArg {
+    Admin,
+    Viewer,
+}
+
+impl From<RoleArg> for Role {
+    fn from(r: RoleArg) -> Self {
+        match r {
+            RoleArg::Admin => Role::Admin,
+            RoleArg::Viewer => Role::Viewer,
+        }
+    }
+}
+
+#[derive(Args, Debug)]
+struct UserCreateArgs {
+    #[arg(long)]
+    username: String,
+    #[arg(long)]
+    display_name: Option<String>,
+    #[arg(long, value_enum, default_value = "viewer")]
+    role: RoleArg,
+    #[arg(long, env = "WHOMAY_USER_PASSWORD", hide_env_values = true)]
+    password: String,
+}
+
+#[derive(Args, Debug)]
+struct UserPasswordArgs {
+    #[arg(long)]
+    username: String,
+    #[arg(long, env = "WHOMAY_USER_PASSWORD", hide_env_values = true)]
+    password: String,
 }
 
 #[tokio::main]
@@ -100,6 +173,7 @@ async fn main() -> anyhow::Result<()> {
             );
             Ok(())
         }
+        Some(Command::User(cmd)) => user(cli.serve, cmd).await,
     }
 }
 
@@ -116,9 +190,29 @@ async fn connect(serve: &ServeArgs) -> anyhow::Result<Option<whomay_db::PgPool>>
     Ok(Some(pool))
 }
 
+async fn require_pool(serve: &ServeArgs) -> anyhow::Result<whomay_db::PgPool> {
+    connect(serve)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("DATABASE_URL is required for this command"))
+}
+
 async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     let pool = connect(&args).await?;
-    if pool.is_none() {
+    let mut org_id = None;
+    if let Some(pool) = &pool {
+        org_id = Some(whomay_db::queries::default_org_id(pool).await?);
+        bootstrap_admin(
+            pool,
+            org_id.expect("set above"),
+            args.bootstrap_admin_password.as_deref(),
+        )
+        .await?;
+        if args.no_scheduler {
+            tracing::warn!("scheduled syncs are off in this process");
+        } else {
+            tokio::spawn(whomay_sync::scheduler::run(pool.clone()));
+        }
+    } else {
         tracing::warn!("DATABASE_URL not set; running without a database");
     }
     if let Some(dir) = &args.web_dir {
@@ -128,7 +222,12 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
             tracing::warn!(dir = %dir.display(), "web dir has no index.html; serving API only");
         }
     }
-    let app = whomay_api::router(whomay_api::AppState { pool }, args.web_dir.as_deref());
+    let state = whomay_api::AppState {
+        pool,
+        org_id,
+        cookie_secure: args.cookie_secure,
+    };
+    let app = whomay_api::router(state, args.web_dir.as_deref());
     let listener = tokio::net::TcpListener::bind(args.listen).await?;
     tracing::info!(addr = %args.listen, "whomay-server listening");
     axum::serve(listener, app)
@@ -137,10 +236,43 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Creates `admin` when the user table is empty and a bootstrap password
+/// is configured. Does nothing once any user exists.
+async fn bootstrap_admin(
+    pool: &whomay_db::PgPool,
+    org_id: uuid::Uuid,
+    password: Option<&str>,
+) -> anyhow::Result<()> {
+    if whomay_db::users::count_users(pool).await? > 0 {
+        return Ok(());
+    }
+    match password {
+        Some(p) if p.chars().count() >= whomay_db::auth::MIN_PASSWORD_LEN => {
+            let hash = whomay_db::auth::hash_password(p).map_err(|e| anyhow::anyhow!("{e}"))?;
+            whomay_db::users::create_user(
+                pool,
+                org_id,
+                "admin",
+                "Administrator",
+                &hash,
+                Role::Admin,
+            )
+            .await?;
+            tracing::info!("created the first admin user: admin");
+        }
+        Some(_) => tracing::error!(
+            "WHOMAY_BOOTSTRAP_ADMIN_PASSWORD is too short (minimum {} characters); no admin created",
+            whomay_db::auth::MIN_PASSWORD_LEN
+        ),
+        None => tracing::warn!(
+            "no console users exist; set WHOMAY_BOOTSTRAP_ADMIN_PASSWORD or run `whomay-server user create`"
+        ),
+    }
+    Ok(())
+}
+
 async fn sync(serve: ServeArgs, args: SyncArgs) -> anyhow::Result<()> {
-    let pool = connect(&serve)
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("DATABASE_URL is required for sync"))?;
+    let pool = require_pool(&serve).await?;
 
     let system = match &args.connector {
         Some(binary) => {
@@ -149,22 +281,21 @@ async fn sync(serve: ServeArgs, args: SyncArgs) -> anyhow::Result<()> {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_else(|| binary.clone());
-            let config = json!({
-                "baton": {
-                    "binary": binary,
-                    "args": args.args,
-                    "env_prefix": args.env_prefix,
-                }
-            });
-            whomay_db::queries::upsert_system(
-                &pool,
-                org,
-                &args.system,
-                args.name.as_deref().unwrap_or(&args.system),
-                Some(&connector_name),
-                &config,
-            )
-            .await?
+            let input = SystemInput {
+                slug: args.system.clone(),
+                name: args.name.clone().unwrap_or_else(|| args.system.clone()),
+                connector: Some(connector_name),
+                config: json!({
+                    "baton": {
+                        "binary": binary,
+                        "args": args.args,
+                        "env_prefix": args.env_prefix,
+                    }
+                }),
+                identity_source: args.identity_source,
+                sync_interval_secs: args.every,
+            };
+            whomay_db::queries::upsert_system(&pool, org, &input).await?
         }
         None => whomay_db::queries::system_by_slug(&pool, &args.system)
             .await?
@@ -178,6 +309,56 @@ async fn sync(serve: ServeArgs, args: SyncArgs) -> anyhow::Result<()> {
 
     let report = whomay_sync::sync_system(&pool, &system).await?;
     println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(())
+}
+
+async fn user(serve: ServeArgs, cmd: UserCommand) -> anyhow::Result<()> {
+    let pool = require_pool(&serve).await?;
+    let org = whomay_db::queries::default_org_id(&pool).await?;
+    match cmd {
+        UserCommand::Create(args) => {
+            if args.password.chars().count() < whomay_db::auth::MIN_PASSWORD_LEN {
+                anyhow::bail!(
+                    "password must be at least {} characters",
+                    whomay_db::auth::MIN_PASSWORD_LEN
+                );
+            }
+            let username = args.username.trim().to_ascii_lowercase();
+            let hash = whomay_db::auth::hash_password(&args.password)
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
+            let user = whomay_db::users::create_user(
+                &pool,
+                org,
+                &username,
+                args.display_name.as_deref().unwrap_or(&username),
+                &hash,
+                args.role.into(),
+            )
+            .await?;
+            println!("created {} ({})", user.username, user.role.as_str());
+        }
+        UserCommand::SetPassword(args) => {
+            let username = args.username.trim().to_ascii_lowercase();
+            let user = whomay_db::users::user_by_username(&pool, org, &username)
+                .await?
+                .ok_or_else(|| anyhow::anyhow!("no user {username}"))?;
+            let hash = whomay_db::auth::hash_password(&args.password)
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
+            whomay_db::users::update_user(&pool, user.id, None, None, Some(&hash), None).await?;
+            println!("password set for {username}; existing sessions signed out");
+        }
+        UserCommand::List => {
+            for u in whomay_db::users::list_users(&pool, org).await? {
+                println!(
+                    "{:<24} {:<8} {}{}",
+                    u.username,
+                    u.role.as_str(),
+                    u.display_name,
+                    if u.disabled { "  (disabled)" } else { "" }
+                );
+            }
+        }
+    }
     Ok(())
 }
 

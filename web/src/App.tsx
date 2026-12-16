@@ -1,13 +1,41 @@
+import { useEffect } from "react";
 import { NavLink, Route, Routes, Link, useLocation } from "react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import { UNAUTHORIZED_EVENT, useLogout, useMe } from "./api/client";
 import { SearchForm } from "./components/SearchForm";
 import { HomePage } from "./pages/Home";
 import { SystemPage } from "./pages/System";
 import { AccountPage } from "./pages/Account";
 import { ResourcePage } from "./pages/Resource";
 import { SearchPage } from "./pages/Search";
+import { LoginPage } from "./pages/Login";
+import { PeoplePage } from "./pages/People";
+import { PersonPage } from "./pages/Person";
+import { AdminPage } from "./pages/Admin";
 
 export default function App() {
   const { pathname } = useLocation();
+  const me = useMe();
+  const logout = useLogout();
+  const client = useQueryClient();
+
+  useEffect(() => {
+    const onUnauthorized = () => void client.invalidateQueries({ queryKey: ["me"] });
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+  }, [client]);
+
+  if (me.isPending) return <main><div className="loading">Loading…</div></main>;
+  if (me.isError) {
+    return (
+      <>
+        <header className="topbar"><div className="topbar-inner"><span className="wordmark">whomay</span></div></header>
+        <main><LoginPage /></main>
+      </>
+    );
+  }
+  const user = me.data;
+
   return (
     <>
       <header className="topbar">
@@ -15,17 +43,26 @@ export default function App() {
           <Link to="/" className="wordmark">whomay</Link>
           <nav>
             <NavLink to="/" end>Systems</NavLink>
+            <NavLink to="/people">People</NavLink>
+            {user.role === "admin" && <NavLink to="/admin">Admin</NavLink>}
           </nav>
           {pathname !== "/" && <SearchForm key={pathname} />}
+          <div className="whoami">
+            <Link to="/admin?tab=account" title="Your account">{user.display_name}</Link>
+            <button className="quiet" onClick={() => logout.mutate()}>Sign out</button>
+          </div>
         </div>
       </header>
       <main>
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/systems/:slug" element={<SystemPage />} />
-          <Route path="/accounts/:id" element={<AccountPage />} />
+          <Route path="/accounts/:id" element={<AccountPage user={user} />} />
           <Route path="/resources/:id" element={<ResourcePage />} />
+          <Route path="/people" element={<PeoplePage />} />
+          <Route path="/people/:id" element={<PersonPage />} />
           <Route path="/search" element={<SearchPage />} />
+          <Route path="/admin" element={<AdminPage user={user} />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </main>

@@ -81,9 +81,20 @@ async fn facts_are_closed_not_deleted() {
     whomay_db::migrate(&pool).await.unwrap();
     let org = whomay_db::queries::default_org_id(&pool).await.unwrap();
     let slug = format!("test-{}", uuid::Uuid::now_v7());
-    let system = whomay_db::queries::upsert_system(&pool, org, &slug, "t", None, &json!({}))
-        .await
-        .unwrap();
+    let system = whomay_db::queries::upsert_system(
+        &pool,
+        org,
+        &whomay_db::queries::SystemInput {
+            slug: slug.clone(),
+            name: "t".into(),
+            connector: None,
+            config: json!({}),
+            identity_source: false,
+            sync_interval_secs: None,
+        },
+    )
+    .await
+    .unwrap();
 
     let first = whomay_sync::ingest::ingest(
         &pool,

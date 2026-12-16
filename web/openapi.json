@@ -10,6 +10,27 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/v1/accounts/orphans": {
+      "get": {
+        "tags": [],
+        "operationId": "orphans",
+        "responses": {
+          "200": {
+            "description": "Current accounts linked to nobody",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AccountWithSystem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/accounts/{id}/access": {
       "get": {
         "tags": [],
@@ -39,6 +60,275 @@
           },
           "404": {
             "description": "Unknown account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/accounts/{id}/identity": {
+      "put": {
+        "tags": [],
+        "operationId": "link_identity",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Account id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkIdentity"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Link changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRow"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown account or person",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in; the session cookie is set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserRow"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Wrong username or password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "logout",
+        "responses": {
+          "204": {
+            "description": "Signed out; the cookie is cleared"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "me",
+        "responses": {
+          "200": {
+            "description": "The signed-in user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserRow"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/password": {
+      "put": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "change_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePassword"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Password changed; other sessions are signed out"
+          },
+          "400": {
+            "description": "New password too short",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Current password wrong",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/overview": {
+      "get": {
+        "tags": [],
+        "operationId": "overview",
+        "responses": {
+          "200": {
+            "description": "Headline numbers for the organisation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Overview"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/people": {
+      "get": {
+        "tags": [],
+        "operationId": "people",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Only people with this status: `active`, `suspended` or `deprovisioned`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "People, with how many accounts each has",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PersonRow"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/people/{id}": {
+      "get": {
+        "tags": [],
+        "operationId": "person_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Person id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The person and their accounts in every system",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown person",
             "content": {
               "application/json": {
                 "schema": {
@@ -136,6 +426,101 @@
                   "items": {
                     "$ref": "#/components/schemas/SystemSummary"
                   }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [],
+        "operationId": "create_system",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SystemInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "System registered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemRow"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid slug or interval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Slug taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/systems/{slug}": {
+      "put": {
+        "tags": [],
+        "operationId": "update_system",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "System slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SystemInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "System updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemRow"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown system",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -385,6 +770,139 @@
         }
       }
     },
+    "/api/v1/users": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "list_users",
+        "responses": {
+          "200": {
+            "description": "Console users",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UserRow"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admins only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "create_user",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateUser"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "User created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserRow"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid username or password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Username taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users/{id}": {
+      "put": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "update_user",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUser"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "User updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserRow"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/version": {
       "get": {
         "tags": [],
@@ -508,6 +1026,69 @@
           "system_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "AccountWithSystem": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AccountRow"
+          },
+          {
+            "type": "object",
+            "required": [
+              "system",
+              "grants"
+            ],
+            "properties": {
+              "grants": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Current grants held directly by the account."
+              },
+              "system": {
+                "$ref": "#/components/schemas/SystemRef"
+              }
+            }
+          }
+        ],
+        "description": "An account with the system it lives in, for cross-system views."
+      },
+      "ChangePassword": {
+        "type": "object",
+        "required": [
+          "current_password",
+          "new_password"
+        ],
+        "properties": {
+          "current_password": {
+            "type": "string"
+          },
+          "new_password": {
+            "type": "string"
+          }
+        }
+      },
+      "CreateUser": {
+        "type": "object",
+        "required": [
+          "username",
+          "display_name",
+          "password",
+          "role"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "username": {
+            "type": "string"
           }
         }
       },
@@ -676,6 +1257,163 @@
           }
         }
       },
+      "LinkIdentity": {
+        "type": "object",
+        "properties": {
+          "automatic": {
+            "type": "boolean",
+            "description": "Clear the manual mark so correlation may change the link again."
+          },
+          "identity_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The person to link to, or null to unlink."
+          }
+        }
+      },
+      "LoginRequest": {
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "Overview": {
+        "type": "object",
+        "description": "The numbers the home page leads with.",
+        "required": [
+          "systems",
+          "accounts",
+          "grants",
+          "people",
+          "orphans",
+          "leavers_with_access",
+          "stale_systems"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "grants": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "leavers_with_access": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Deprovisioned people who still have current accounts somewhere."
+          },
+          "orphans": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Current accounts with no person."
+          },
+          "people": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "stale_systems": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Systems with a schedule whose last successful sync is older than\ntwice their interval, or that have never synced."
+          },
+          "systems": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PersonDetail": {
+        "type": "object",
+        "required": [
+          "person",
+          "accounts"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountWithSystem"
+            }
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonRow"
+          }
+        }
+      },
+      "PersonRow": {
+        "type": "object",
+        "description": "A person (identity) as the console lists them.",
+        "required": [
+          "id",
+          "display_name",
+          "kind",
+          "status",
+          "accounts",
+          "other_accounts",
+          "since"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Current accounts linked to this person, across systems."
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`person`, `service` or `bot`."
+          },
+          "other_accounts": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Current accounts in systems other than the source: what a leaver\nstill holds."
+          },
+          "primary_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "source_system": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SystemRef",
+                "description": "The identity source the person came from, when they were created\nfrom an account there."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "type": "string",
+            "description": "`active`, `suspended` or `deprovisioned`."
+          }
+        }
+      },
       "PrincipalSummary": {
         "type": "object",
         "required": [
@@ -804,6 +1542,13 @@
           }
         }
       },
+      "Role": {
+        "type": "string",
+        "enum": [
+          "admin",
+          "viewer"
+        ]
+      },
       "SearchHit": {
         "type": "object",
         "description": "One search result: an account or a resource somewhere.",
@@ -892,6 +1637,40 @@
           }
         }
       },
+      "SystemInput": {
+        "type": "object",
+        "description": "What the API and CLI give to create or change a system.",
+        "required": [
+          "slug",
+          "name",
+          "config"
+        ],
+        "properties": {
+          "config": {},
+          "connector": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "identity_source": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "sync_interval_secs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "SystemRef": {
         "type": "object",
         "description": "Enough of a system to link to it.",
@@ -915,7 +1694,8 @@
           "org_id",
           "slug",
           "name",
-          "config"
+          "config",
+          "identity_source"
         ],
         "properties": {
           "config": {
@@ -932,8 +1712,19 @@
             "type": "string",
             "format": "uuid"
           },
+          "identity_source": {
+            "type": "boolean",
+            "description": "Accounts here create and maintain people (identities)."
+          },
           "name": {
             "type": "string"
+          },
+          "next_sync_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "org_id": {
             "type": "string",
@@ -941,6 +1732,14 @@
           },
           "slug": {
             "type": "string"
+          },
+          "sync_interval_secs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Seconds between scheduled syncs; `None` means manual only."
           }
         }
       },
@@ -977,6 +1776,86 @@
             }
           }
         ]
+      },
+      "UpdateUser": {
+        "type": "object",
+        "properties": {
+          "disabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Setting a password signs the user out everywhere."
+          },
+          "role": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Role"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "UserRow": {
+        "type": "object",
+        "description": "A console user, without the password hash.",
+        "required": [
+          "id",
+          "org_id",
+          "username",
+          "display_name",
+          "role",
+          "disabled",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "disabled": {
+            "type": "boolean"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last_login_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "org_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
       },
       "Version": {
         "type": "object",

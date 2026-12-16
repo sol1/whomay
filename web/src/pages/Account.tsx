@@ -1,6 +1,6 @@
-import { Suspense, lazy } from "react";
+import { Suspense, lazy, useState } from "react";
 import { Link, useParams } from "react-router";
-import { useAccountAccess, type Schemas } from "../api/client";
+import { useAccountAccess, useLinkIdentity, usePerson, useSearch, type Schemas, type UserRow } from "../api/client";
 
 type EffectiveAccess = Schemas["EffectiveAccess"];
 import { PathChain } from "../components/PathChain";
@@ -12,7 +12,7 @@ const AccessGraph = lazy(() =>
   import("../components/AccessGraph").then((m) => ({ default: m.AccessGraph })),
 );
 
-export function AccountPage() {
+export function AccountPage({ user }: { user: UserRow }) {
   const { id = "" } = useParams();
   const q = useAccountAccess(id);
   if (q.isPending) return <Loading what="account" />;
@@ -71,9 +71,9 @@ export function AccountPage() {
           </div>
           <h1>{account.display_name}</h1>
           <p className="subtitle">
-            Account <b>{account.external_id}</b> in <Link to={`/systems/${system.slug}`}>{system.name}</Link>.{" "}
-            {account.identity_id ? "Correlated to an identity." : "Not yet correlated to a person."}
+            Account <b>{account.external_id}</b> in <Link to={`/systems/${system.slug}`}>{system.name}</Link>.
           </p>
+          <PersonLink accountId={account.id} identityId={account.identity_id ?? null} manual={attrs.identity_link === "manual"} admin={user.role === "admin"} />
           <dl className="facts">
             {str("login") && <><dt>Login</dt><dd>{str("login")}</dd></>}
             {str("primary_email") && <><dt>Email</dt><dd>{str("primary_email")}</dd></>}
@@ -121,5 +121,49 @@ export function AccountPage() {
         </>
       )}
     </>
+  );
+}
+
+function PersonLink({ accountId, identityId, manual, admin }: { accountId: string; identityId: string | null; manual: boolean; admin: boolean }) {
+  const person = usePerson(identityId ?? "");
+  const link = useLinkIdentity(accountId);
+  const [picking, setPicking] = useState(false);
+  const [q, setQ] = useState("");
+  const results = useSearch(q);
+  const people = (results.data ?? []).filter((h) => h.kind === "person").slice(0, 8);
+  return (
+    <div className="person-link">
+      {identityId ? (
+        <p>
+          Belongs to{" "}
+          {person.data ? <Link to={`/people/${identityId}`}>{person.data.person.display_name}</Link> : <Link to={`/people/${identityId}`}>a person</Link>}
+          {manual && <span className="muted"> (linked by hand)</span>}
+        </p>
+      ) : (
+        <p className="attention">Belongs to nobody yet.</p>
+      )}
+      {admin && (
+        <div className="actions-inline">
+          <button className="quiet" onClick={() => setPicking((p) => !p)}>{identityId ? "Change person" : "Link to a person"}</button>
+          {identityId && <button className="quiet" onClick={() => link.mutate({ identity_id: null })}>Unlink</button>}
+          {manual && <button className="quiet" onClick={() => link.mutate({ identity_id: identityId, automatic: true })}>Let matching decide again</button>}
+        </div>
+      )}
+      {picking && (
+        <div className="panel">
+          <input type="search" placeholder="Type a name or email" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+          <ul className="choices">
+            {people.map((h) => (
+              <li key={h.id}>
+                <button className="quiet" onClick={() => { link.mutate({ identity_id: h.id }); setPicking(false); }}>{h.display_name}</button>{" "}
+                <span className="muted">{h.detail}</span>
+              </li>
+            ))}
+            {q && !results.isPending && people.length === 0 && <li className="muted">No person matches.</li>}
+          </ul>
+        </div>
+      )}
+      {link.isError && <div className="notice bad">{link.error.message}</div>}
+    </div>
   );
 }

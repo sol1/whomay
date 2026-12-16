@@ -4,14 +4,20 @@ import type { components, paths } from "./schema";
 
 export type Schemas = components["schemas"];
 export type SystemSummary = Schemas["SystemSummary"];
+export type SystemInput = Schemas["SystemInput"];
 export type SyncRunRow = Schemas["SyncRunRow"];
 export type AccountRow = Schemas["AccountRow"];
+export type AccountWithSystem = Schemas["AccountWithSystem"];
 export type GrantRow = Schemas["GrantRow"];
 export type ResourceRow = Schemas["ResourceRow"];
 export type AccountAccess = Schemas["AccountAccess"];
 export type ResourceDetail = Schemas["ResourceDetail"];
 export type SearchHit = Schemas["SearchHit"];
 export type EntitlementBrief = Schemas["EntitlementBrief"];
+export type PersonRow = Schemas["PersonRow"];
+export type UserRow = Schemas["UserRow"];
+export type Role = Schemas["Role"];
+export type Overview = Schemas["Overview"];
 
 export const api = createClient<paths>({ baseUrl: "/" });
 
@@ -24,24 +30,86 @@ export class ApiError extends Error {
   }
 }
 
+/** Fired when any request comes back 401, so the app can show the login page. */
+export const UNAUTHORIZED_EVENT = "whomay:unauthorized";
+
 async function unwrap<T>(
   call: Promise<{ data?: T; error?: unknown; response: Response }>,
 ): Promise<T> {
   const { data, error, response } = await call;
-  if (error !== undefined || data === undefined) {
+  if (response.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+  if (error !== undefined || (data === undefined && response.status !== 204)) {
     const message =
       typeof error === "object" && error && "error" in error
         ? String((error as { error: unknown }).error)
         : `request failed (${response.status})`;
     throw new ApiError(response.status, message);
   }
-  return data;
+  return data as T;
+}
+
+// ---- session ----
+
+export function useMe() {
+  return useQuery({
+    queryKey: ["me"],
+    queryFn: () => unwrap(api.GET("/api/v1/auth/me")),
+    retry: false,
+    staleTime: 60_000,
+  });
+}
+
+export function useLogin() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { username: string; password: string }) =>
+      unwrap(api.POST("/api/v1/auth/login", { body })),
+    onSuccess: () => client.invalidateQueries(),
+  });
+}
+
+export function useLogout() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => unwrap(api.POST("/api/v1/auth/logout")),
+    onSettled: () => client.invalidateQueries(),
+  });
+}
+
+export function useChangePassword() {
+  return useMutation({
+    mutationFn: (body: { current_password: string; new_password: string }) =>
+      unwrap(api.PUT("/api/v1/auth/password", { body })),
+  });
+}
+
+// ---- overview, systems ----
+
+export function useOverview() {
+  return useQuery({
+    queryKey: ["overview"],
+    queryFn: () => unwrap(api.GET("/api/v1/overview")),
+  });
 }
 
 export function useSystems() {
   return useQuery({
     queryKey: ["systems"],
     queryFn: () => unwrap(api.GET("/api/v1/systems")),
+  });
+}
+
+export function useSaveSystem() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ existing, input }: { existing: boolean; input: SystemInput }) =>
+      existing
+        ? unwrap(api.PUT("/api/v1/systems/{slug}", { params: { path: { slug: input.slug } }, body: input }))
+        : unwrap(api.POST("/api/v1/systems", { body: input })),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["systems"] });
+      void client.invalidateQueries({ queryKey: ["overview"] });
+    },
   });
 }
 
@@ -87,11 +155,43 @@ export function useGrants(slug: string, limit = 500) {
   });
 }
 
+export function useStartSync(slug: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      unwrap(api.POST("/api/v1/systems/{slug}/sync", { params: { path: { slug } } })),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: ["systems"] });
+    },
+  });
+}
+
+// ---- accounts, resources, search ----
+
 export function useAccountAccess(id: string) {
   return useQuery({
     queryKey: ["accounts", id, "access"],
     queryFn: () =>
       unwrap(api.GET("/api/v1/accounts/{id}/access", { params: { path: { id } } })),
+  });
+}
+
+export function useLinkIdentity(accountId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { identity_id: string | null; automatic?: boolean }) =>
+      unwrap(
+        api.PUT("/api/v1/accounts/{id}/identity", {
+          params: { path: { id: accountId } },
+          body: { identity_id: body.identity_id, automatic: body.automatic ?? false },
+        }),
+      ),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["accounts", accountId] });
+      void client.invalidateQueries({ queryKey: ["people"] });
+      void client.invalidateQueries({ queryKey: ["orphans"] });
+      void client.invalidateQueries({ queryKey: ["overview"] });
+    },
   });
 }
 
@@ -110,14 +210,69 @@ export function useSearch(q: string) {
   });
 }
 
-/** Starts a sync and refreshes everything that shows sync state. */
-export function useStartSync(slug: string) {
+// ---- people ----
+
+export function usePeople(status: string | null) {
+  return useQuery({
+    queryKey: ["people", status],
+    queryFn: () =>
+      unwrap(api.GET("/api/v1/people", { params: { query: status ? { status } : {} } })),
+  });
+}
+
+export function usePerson(id: string) {
+  return useQuery({
+    queryKey: ["people", "detail", id],
+    queryFn: () => unwrap(api.GET("/api/v1/people/{id}", { params: { path: { id } } })),
+  });
+}
+
+export function useOrphans() {
+  return useQuery({
+    queryKey: ["orphans"],
+    queryFn: () => unwrap(api.GET("/api/v1/accounts/orphans")),
+  });
+}
+
+// ---- users (admin) ----
+
+export function useUsers() {
+  return useQuery({
+    queryKey: ["users"],
+    queryFn: () => unwrap(api.GET("/api/v1/users")),
+  });
+}
+
+export function useCreateUser() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: () =>
-      unwrap(api.POST("/api/v1/systems/{slug}/sync", { params: { path: { slug } } })),
-    onSettled: () => {
-      void client.invalidateQueries({ queryKey: ["systems"] });
-    },
+    mutationFn: (body: { username: string; display_name: string; password: string; role: Role }) =>
+      unwrap(api.POST("/api/v1/users", { body })),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["users"] }),
   });
+}
+
+export function useUpdateUser() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      ...body
+    }: {
+      id: string;
+      display_name?: string;
+      role?: Role;
+      password?: string;
+      disabled?: boolean;
+    }) => unwrap(api.PUT("/api/v1/users/{id}", { params: { path: { id } }, body })),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["users"] }),
+  });
+}
+
+/** Whether a scheduled system has gone too long without a successful sync. */
+export function isStale(s: SystemSummary): boolean {
+  if (!s.sync_interval_secs) return false;
+  const last = s.last_sync?.status === "succeeded" ? s.last_sync.finished_at : null;
+  if (!last) return true;
+  return Date.now() - new Date(last).getTime() > 2 * s.sync_interval_secs * 1000;
 }

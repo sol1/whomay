@@ -14,6 +14,8 @@
 #![forbid(unsafe_code)]
 
 pub mod ingest;
+pub mod people;
+pub mod scheduler;
 
 use serde::{Deserialize, Serialize};
 use whomay_connector::baton::BatonConnector;
@@ -142,6 +144,18 @@ pub async fn sync_system(pool: &PgPool, system: &SystemRow) -> Result<IngestRepo
     tracing::info!(system = %system.slug, ?summary, "connector finished; ingesting");
     let report = ingest::ingest_into(pool, system.id, run_id, &sink.0).await?;
     tracing::info!(system = %system.slug, ?report, "sync recorded");
+    match people::correlate(pool, system.org_id).await {
+        Ok(correlation) => {
+            tracing::info!(system = %system.slug, ?correlation, "people correlated");
+            sqlx::query("update sync_run set stats = stats || jsonb_build_object('correlation', $2::jsonb) where id = $1")
+                .bind(run_id)
+                .bind(serde_json::to_value(&correlation).unwrap_or_default())
+                .execute(pool)
+                .await
+                .map_err(ingest::IngestError::from)?;
+        }
+        Err(error) => tracing::error!(system = %system.slug, %error, "correlation failed"),
+    }
     Ok(report)
 }
 
