@@ -85,6 +85,22 @@ pub async fn fail_run(pool: &PgPool, run_id: Uuid, error: &str) -> Result<(), In
     Ok(())
 }
 
+/// Marks every run still "running" as failed. Runs live in this process,
+/// so after a restart none of them can still be going; left alone they
+/// would read as syncing forever and block the next run for hours.
+/// Returns how many were closed.
+pub async fn fail_orphaned_runs(pool: &PgPool) -> Result<u64, IngestError> {
+    let n = sqlx::query(
+        "update sync_run set finished_at = now(), status = 'failed',
+                error = 'the server restarted during the sync'
+          where status = 'running'",
+    )
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(n)
+}
+
 /// Starts a run and ingests into it.
 pub async fn ingest(
     pool: &PgPool,

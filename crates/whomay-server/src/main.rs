@@ -211,6 +211,14 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
             args.bootstrap_admin_password.as_deref(),
         )
         .await?;
+        // Nothing can still be syncing from before this process started.
+        let orphaned = whomay_sync::ingest::fail_orphaned_runs(pool).await?;
+        if orphaned > 0 {
+            tracing::warn!(
+                count = orphaned,
+                "sync runs left running by an earlier process marked failed"
+            );
+        }
         if args.no_scheduler {
             tracing::warn!("scheduled syncs are off in this process");
         } else {
