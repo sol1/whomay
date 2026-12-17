@@ -89,7 +89,7 @@ function Accounts({ slug }: { slug: string }) {
           return (
             <tr key={a.id}>
               <td><Link to={`/accounts/${a.id}`}>{a.display_name}</Link></td>
-              <td className="muted">{text("login") || a.external_id}</td>
+              <td className="muted">{text("login") || "—"}</td>
               <td className="muted">{text("primary_email") || "—"}</td>
               <td>{text("status") ? <StatusPill status={text("status")} /> : "—"}</td>
               <td className="muted">{a.identity_id ? "Known" : "Not yet matched"}</td>

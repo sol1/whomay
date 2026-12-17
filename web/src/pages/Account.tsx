@@ -72,7 +72,7 @@ export function AccountPage({ user }: { user: UserRow }) {
           </div>
           <h1>{account.display_name}</h1>
           <p className="subtitle">
-            Account <b>{account.external_id}</b> in <Link to={`/systems/${system.slug}`}>{system.name}</Link>.
+            {str("primary_email") || str("login") ? <>Account <b>{str("primary_email") || str("login")}</b> in</> : <>Account in</>} <Link to={`/systems/${system.slug}`}>{system.name}</Link>.
           </p>
           <PersonLink accountId={account.id} identityId={account.identity_id ?? null} manual={attrs.identity_link === "manual"} admin={user.role === "admin"} />
           <ClassificationLine account={account} admin={user.role === "admin"} />
@@ -85,6 +85,7 @@ export function AccountPage({ user }: { user: UserRow }) {
             {str("last_login") && <><dt>Last login</dt><dd><TimeAgo at={str("last_login")} /></dd></>}
             {typeof attrs.mfa_enabled === "boolean" && <><dt>MFA</dt><dd>{attrs.mfa_enabled ? "Enabled" : "Not enabled"}</dd></>}
             <dt>Observed since</dt><dd><TimeAgo at={account.since} /></dd>
+            <dt>Identifier in {system.name}</dt><dd className="muted">{account.external_id}</dd>
           </dl>
         </div>
       </div>

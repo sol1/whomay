@@ -199,6 +199,23 @@ async fn apply(
     Ok(ingest.report)
 }
 
+/// What to call an account. Connectors sometimes give a nameless user its
+/// own id as the display name; the email or login says more.
+fn account_name(display_name: &str, external_id: &str, user: &ObservedUser) -> String {
+    let given = display_name.trim();
+    if !given.is_empty() && given != external_id {
+        return given.to_string();
+    }
+    user.primary_email
+        .as_deref()
+        .or(user.login.as_deref())
+        .or_else(|| user.emails.first().map(String::as_str))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(given)
+        .to_string()
+}
+
 impl Ingest<'_> {
     async fn resource_type(&mut self, rt: &ObservedResourceType) -> Result<Uuid, IngestError> {
         let id: Uuid = sqlx::query_scalar(
@@ -339,7 +356,8 @@ impl Ingest<'_> {
 
         if is_user {
             let user = r.user.clone().unwrap_or_default();
-            self.account(&r.r#ref, id, &r.display_name, &user).await?;
+            let name = account_name(&r.display_name, &r.r#ref.external_id, &user);
+            self.account(&r.r#ref, id, &name, &user).await?;
         }
         Ok(id)
     }
@@ -681,6 +699,24 @@ fn compact(value: Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nameless_accounts_take_their_email() {
+        let user = ObservedUser {
+            primary_email: Some("jane+admin@x.io".into()),
+            login: Some("jane.admin".into()),
+            ..Default::default()
+        };
+        assert_eq!(account_name("Jane Admin", "abc", &user), "Jane Admin");
+        assert_eq!(account_name("abc", "abc", &user), "jane+admin@x.io");
+        assert_eq!(account_name("", "abc", &user), "jane+admin@x.io");
+        let login_only = ObservedUser {
+            login: Some("svc".into()),
+            ..Default::default()
+        };
+        assert_eq!(account_name("abc", "abc", &login_only), "svc");
+        assert_eq!(account_name("abc", "abc", &ObservedUser::default()), "abc");
+    }
 
     #[test]
     fn compact_drops_nulls_and_empty_lists() {

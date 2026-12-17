@@ -6,6 +6,13 @@ import { StatusPill } from "../components/StatusPill";
 import { TimeAgo, absolute } from "../components/TimeAgo";
 import { EmptyRow, ErrorNotice, Loading, TableWrap } from "../components/Table";
 
+/** The human-readable handle of an account: email, else login. */
+export function identifier(attrs: unknown): string {
+  const a = (attrs ?? {}) as Record<string, unknown>;
+  const str = (k: string) => (typeof a[k] === "string" && (a[k] as string).trim() ? (a[k] as string) : "");
+  return str("primary_email") || str("login") || "—";
+}
+
 export function PersonPage({ user }: { user: UserRow }) {
   const { id = "" } = useParams();
   const q = usePerson(id);
@@ -58,7 +65,7 @@ export function PersonPage({ user }: { user: UserRow }) {
       </p>
       <TableWrap>
         <thead>
-          <tr><th>System</th><th>Account</th><th>Kind</th><th>Identifier</th><th className="num">Grants</th><th className="when">Since</th></tr>
+          <tr><th>System</th><th>Account</th><th>Kind</th><th>Email or login</th><th className="num">Grants</th><th className="when">Since</th></tr>
         </thead>
         <tbody>
           {accounts.length === 0 && <EmptyRow cols={6}>No current accounts.</EmptyRow>}
@@ -67,7 +74,7 @@ export function PersonPage({ user }: { user: UserRow }) {
               <td><Link to={`/systems/${a.system.slug}`}>{a.system.name}</Link></td>
               <td><Link to={`/accounts/${a.id}`}>{a.display_name}</Link></td>
               <td>{a.classification === "privileged" ? <span className="pill warn">Privileged</span> : a.classification === "service" ? <span className="pill">Service</span> : <span className="muted">Regular</span>}</td>
-              <td className="muted">{a.external_id}</td>
+              <td className="muted">{identifier(a.attrs)}</td>
               <td className="num">{a.grants}</td>
               <td className="when"><TimeAgo at={a.since} /></td>
             </tr>

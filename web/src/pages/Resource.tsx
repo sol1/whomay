@@ -31,11 +31,14 @@ export function ResourcePage({ user }: { user: UserRow }) {
           </div>
           <h1>{resource.display_name}</h1>
           <p className="subtitle">
-            {resource.resource_type_name} <b>{resource.external_id}</b> in <Link to={`/systems/${system.slug}`}>{system.name}</Link>,
+            {resource.resource_type_name} in <Link to={`/systems/${system.slug}`}>{system.name}</Link>,
             observed since <TimeAgo at={resource.since} />.
             {" "}{entitlements.length} {entitlements.length === 1 ? "entitlement" : "entitlements"}, {holders} {holders === 1 ? "holder" : "holders"} in all.
           </p>
           <Owners kind="resource" id={resource.id} admin={user.role === "admin"} />
+          <dl className="facts">
+            <dt>Identifier in {system.name}</dt><dd className="muted">{resource.external_id}</dd>
+          </dl>
         </div>
       </div>
 
