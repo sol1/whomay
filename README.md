@@ -72,7 +72,9 @@ open http://127.0.0.1:8080
 ```
 
 `--identity-source` makes JumpCloud the source of people; `--every 3600`
-syncs it hourly. Both can be changed later under Admin. More users:
+syncs it hourly; `--provisioning` would let whomay grant and revoke there
+(off by default). All three can be changed later under Admin, where the
+privileged account pattern for the system is set too. More users:
 `docker compose run --rm server user create --username alice --role viewer --password …`.
 
 To see the console with data before you have a JumpCloud key, sync the
