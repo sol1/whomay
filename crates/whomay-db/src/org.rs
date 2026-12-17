@@ -465,8 +465,8 @@ pub async fn merge_people(pool: &PgPool, duplicate: Uuid, into: Uuid) -> sqlx::R
         .bind(into)
         .execute(&mut *tx)
         .await?;
-    for table in crate::MERGE_FOLLOWERS {
-        let sql = format!("update {table} set identity_id = $2 where identity_id = $1");
+    for (table, column) in crate::MERGE_FOLLOWERS {
+        let sql = format!("update {table} set {column} = $2 where {column} = $1");
         sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(duplicate)
             .bind(into)

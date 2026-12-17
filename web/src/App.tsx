@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { NavLink, Route, Routes, Link, useLocation } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { UNAUTHORIZED_EVENT, useLogout, useMe } from "./api/client";
+import { UNAUTHORIZED_EVENT, useLogout, useMe, useMyReviews } from "./api/client";
 import { SearchForm } from "./components/SearchForm";
 import { HomePage } from "./pages/Home";
 import { SystemPage } from "./pages/System";
@@ -12,6 +12,8 @@ import { LoginPage } from "./pages/Login";
 import { PeoplePage } from "./pages/People";
 import { PersonPage } from "./pages/Person";
 import { AdminPage } from "./pages/Admin";
+import { ReviewsPage } from "./pages/Reviews";
+import { CampaignPage } from "./pages/Campaign";
 
 export default function App() {
   const { pathname } = useLocation();
@@ -44,6 +46,7 @@ export default function App() {
           <nav>
             <NavLink to="/" end>Systems</NavLink>
             <NavLink to="/people">People</NavLink>
+            <ReviewsLink />
             {user.role === "admin" && <NavLink to="/admin">Admin</NavLink>}
           </nav>
           {pathname !== "/" && <SearchForm key={pathname} />}
@@ -61,12 +64,24 @@ export default function App() {
           <Route path="/resources/:id" element={<ResourcePage user={user} />} />
           <Route path="/people" element={<PeoplePage user={user} />} />
           <Route path="/people/:id" element={<PersonPage user={user} />} />
+          <Route path="/reviews" element={<ReviewsPage user={user} />} />
+          <Route path="/reviews/:id" element={<CampaignPage user={user} />} />
           <Route path="/search" element={<SearchPage />} />
           <Route path="/admin" element={<AdminPage user={user} />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
     </>
+  );
+}
+
+function ReviewsLink() {
+  const mine = useMyReviews();
+  const n = mine.data?.length ?? 0;
+  return (
+    <NavLink to="/reviews">
+      Reviews{n > 0 && <span className="badge" title={`${n} waiting on you`}>{n}</span>}
+    </NavLink>
   );
 }
 

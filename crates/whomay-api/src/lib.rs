@@ -8,6 +8,7 @@
 pub mod auth;
 pub mod owners;
 pub mod people;
+pub mod reviews;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path as FsPath;
@@ -120,7 +121,7 @@ pub(crate) fn org(state: &AppState) -> Result<Uuid, ApiError> {
     state.org_id.ok_or(ApiError::NoDatabase)
 }
 
-async fn system(pool: &PgPool, slug: &str) -> Result<SystemRow, ApiError> {
+pub(crate) async fn system(pool: &PgPool, slug: &str) -> Result<SystemRow, ApiError> {
     queries::system_by_slug(pool, slug)
         .await?
         .ok_or_else(|| ApiError::NotFound(format!("system {slug}")))
@@ -749,6 +750,12 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         owners::get_owners,
         owners::add_owner,
         owners::remove_owner,
+        reviews::list,
+        reviews::create,
+        reviews::detail,
+        reviews::mine,
+        reviews::close,
+        reviews::decide,
         orphans,
         link_identity
     ),
@@ -799,6 +806,14 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         whomay_db::owners::Owned,
         owners::OwnerSet,
         owners::OwnerChange,
+        whomay_db::reviews::Campaign,
+        whomay_db::reviews::ReviewKind,
+        whomay_db::reviews::Decision,
+        whomay_db::reviews::ReviewItem,
+        reviews::CreateCampaign,
+        reviews::CampaignDetail,
+        reviews::Decide,
+        reviews::Decided,
         AccountWithSystem,
         LinkIdentity,
         Overview
@@ -853,6 +868,11 @@ pub fn router(state: AppState, web_dir: Option<&FsPath>) -> Router {
         .route("/api/v1/people/{id}/manager", put(people::set_manager))
         .route("/api/v1/people/{id}/merge", post(people::merge))
         .route("/api/v1/org-chart", get(people::org_chart))
+        .route("/api/v1/reviews", get(reviews::list).post(reviews::create))
+        .route("/api/v1/reviews/mine", get(reviews::mine))
+        .route("/api/v1/reviews/decide", post(reviews::decide))
+        .route("/api/v1/reviews/{id}", get(reviews::detail))
+        .route("/api/v1/reviews/{id}/close", post(reviews::close))
         .route(
             "/api/v1/owners",
             get(owners::get_owners)

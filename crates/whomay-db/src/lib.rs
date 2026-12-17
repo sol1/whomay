@@ -60,9 +60,14 @@ pub mod auth;
 pub mod org;
 pub mod owners;
 pub mod queries;
+pub mod reviews;
 
-/// Tables with an `identity_id` column that must follow a person when a
-/// duplicate is merged into them. Each later feature that points at a
-/// person adds itself here.
-pub const MERGE_FOLLOWERS: &[&str] = &["owner"];
+/// (table, column) pairs that point at a person and must follow them when
+/// a duplicate is merged. Each later feature that points at a person adds
+/// itself here.
+pub const MERGE_FOLLOWERS: &[(&str, &str)] = &[
+    ("owner", "identity_id"),
+    ("review_item", "identity_id"),
+    ("review_item", "reviewer_id"),
+];
 pub mod users;

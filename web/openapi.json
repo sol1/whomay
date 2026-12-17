@@ -688,6 +688,245 @@
         }
       }
     },
+    "/api/v1/reviews": {
+      "get": {
+        "tags": [
+          "reviews"
+        ],
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "description": "Review campaigns, open first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Campaign"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "reviews"
+        ],
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCampaign"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Campaign opened with an item per current grant in scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campaign"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Empty name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown system",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reviews/decide": {
+      "post": {
+        "tags": [
+          "reviews"
+        ],
+        "operationId": "decide",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Decide"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Decisions recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Decided"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Pending is not a decision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reviews/mine": {
+      "get": {
+        "tags": [
+          "reviews"
+        ],
+        "operationId": "mine",
+        "responses": {
+          "200": {
+            "description": "Pending items waiting on the signed-in user, across open campaigns",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReviewItem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reviews/{id}": {
+      "get": {
+        "tags": [
+          "reviews"
+        ],
+        "operationId": "detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Campaign id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "reviewer",
+            "in": "query",
+            "description": "Only items for this reviewer; `none` for the unassigned ones.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "pending",
+            "in": "query",
+            "description": "Only items still pending.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The campaign and its items",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown campaign",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reviews/{id}/close": {
+      "post": {
+        "tags": [
+          "reviews"
+        ],
+        "operationId": "close",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Campaign id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Campaign closed; pending items stay pending",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campaign"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown or already closed campaign",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/search": {
       "get": {
         "tags": [],
@@ -1414,6 +1653,111 @@
         ],
         "description": "An account with the system it lives in, for cross-system views."
       },
+      "Campaign": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "status",
+          "created_at",
+          "items",
+          "pending",
+          "keep",
+          "remove",
+          "unassigned",
+          "still_held"
+        ],
+        "properties": {
+          "closed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "due_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "keep": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ReviewKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pending": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "remove": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string",
+            "description": "`open` or `closed`."
+          },
+          "still_held": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Decided \"remove\" but the grant is still current."
+          },
+          "system": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SystemRef",
+                "description": "The system reviewed, or every system."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unassigned": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Items with no reviewer: nobody manages the holder, or nobody owns\nthe thing. Admins decide these."
+          }
+        }
+      },
+      "CampaignDetail": {
+        "type": "object",
+        "required": [
+          "campaign",
+          "items"
+        ],
+        "properties": {
+          "campaign": {
+            "$ref": "#/components/schemas/Campaign"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewItem"
+            }
+          }
+        }
+      },
       "ChangePassword": {
         "type": "object",
         "required": [
@@ -1426,6 +1770,36 @@
           },
           "new_password": {
             "type": "string"
+          }
+        }
+      },
+      "CreateCampaign": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind"
+        ],
+        "properties": {
+          "due_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When decisions are wanted by (RFC 3339)."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ReviewKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "system": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Slug of the one system to review; omit for every system."
           }
         }
       },
@@ -1451,6 +1825,53 @@
             "type": "string"
           }
         }
+      },
+      "Decide": {
+        "type": "object",
+        "required": [
+          "ids",
+          "decision"
+        ],
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/Decision",
+            "description": "`keep` or `remove`."
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Decided": {
+        "type": "object",
+        "required": [
+          "changed"
+        ],
+        "properties": {
+          "changed": {
+            "type": "integer",
+            "description": "Items that changed. Fewer than asked means some were not yours to\ndecide, or their campaign is closed.",
+            "minimum": 0
+          }
+        }
+      },
+      "Decision": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "keep",
+          "remove"
+        ]
       },
       "Duplicate": {
         "type": "object",
@@ -2319,6 +2740,107 @@
             "description": "The resource type's traits: `user`, `group`, `role`, `app`, …"
           }
         }
+      },
+      "ReviewItem": {
+        "type": "object",
+        "description": "One grant under review.",
+        "required": [
+          "id",
+          "campaign_id",
+          "grant_id",
+          "account_id",
+          "account_name",
+          "system",
+          "entitlement",
+          "decision",
+          "held",
+          "since"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "account_name": {
+            "type": "string"
+          },
+          "campaign_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decided_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decision": {
+            "$ref": "#/components/schemas/Decision"
+          },
+          "entitlement": {
+            "$ref": "#/components/schemas/EntitlementSummary"
+          },
+          "grant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "held": {
+            "type": "boolean",
+            "description": "Whether the grant is still current."
+          },
+          "holder": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reviewer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the grant was first observed."
+          },
+          "system": {
+            "$ref": "#/components/schemas/SystemRef"
+          }
+        }
+      },
+      "ReviewKind": {
+        "type": "string",
+        "enum": [
+          "manager",
+          "owner"
+        ]
       },
       "Role": {
         "type": "string",

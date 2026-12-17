@@ -844,3 +844,75 @@ label.inline {
 .owners .picker {
   margin-top: 0.75rem;
 }
+
+/* Reviews */
+
+.badge {
+  display: inline-block;
+  min-width: 1.3rem;
+  margin-left: 0.35rem;
+  padding: 0 0.4rem;
+  font-size: 0.8rem;
+  line-height: 1.3rem;
+  text-align: center;
+  border-radius: 999px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.review-group {
+  margin-top: 1.25rem;
+}
+
+.review-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.25rem;
+}
+
+.review-head h3 {
+  font-size: 1.05rem;
+}
+
+.review-head button {
+  margin-left: auto;
+}
+
+tr.decided td {
+  color: var(--muted);
+}
+
+tr.decided td a {
+  color: var(--muted);
+}
+
+button.danger {
+  color: var(--bad);
+  border-color: var(--bad);
+}
+
+.progress .bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+  margin: 0.25rem 0;
+}
+
+.progress .bar span {
+  display: block;
+  height: 100%;
+  background: var(--may);
+}
+
+.actions-inline input[type="text"] {
+  padding: 0.3rem 0.5rem;
+  width: 14rem;
+}
+
+label.inline.check input {
+  margin: 0;
+}

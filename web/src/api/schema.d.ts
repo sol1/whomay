@@ -260,6 +260,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list"];
+        put?: never;
+        post: operations["create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reviews/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["decide"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reviews/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["mine"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reviews/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reviews/{id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["close"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/search": {
         parameters: {
             query?: never;
@@ -508,9 +588,58 @@ export interface components {
             grants: number;
             system: components["schemas"]["SystemRef"];
         };
+        Campaign: {
+            /** Format: date-time */
+            closed_at?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            due_at?: string | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            items: number;
+            /** Format: int64 */
+            keep: number;
+            kind: components["schemas"]["ReviewKind"];
+            name: string;
+            /** Format: int64 */
+            pending: number;
+            /** Format: int64 */
+            remove: number;
+            /** @description `open` or `closed`. */
+            status: string;
+            /**
+             * Format: int64
+             * @description Decided "remove" but the grant is still current.
+             */
+            still_held: number;
+            system?: components["schemas"]["SystemRef"] | null;
+            /**
+             * Format: int64
+             * @description Items with no reviewer: nobody manages the holder, or nobody owns
+             *     the thing. Admins decide these.
+             */
+            unassigned: number;
+        };
+        CampaignDetail: {
+            campaign: components["schemas"]["Campaign"];
+            items: components["schemas"]["ReviewItem"][];
+        };
         ChangePassword: {
             current_password: string;
             new_password: string;
+        };
+        CreateCampaign: {
+            /**
+             * Format: date-time
+             * @description When decisions are wanted by (RFC 3339).
+             */
+            due_at?: string | null;
+            kind: components["schemas"]["ReviewKind"];
+            name: string;
+            /** @description Slug of the one system to review; omit for every system. */
+            system?: string | null;
         };
         CreateUser: {
             display_name: string;
@@ -518,6 +647,21 @@ export interface components {
             role: components["schemas"]["Role"];
             username: string;
         };
+        Decide: {
+            /** @description `keep` or `remove`. */
+            decision: components["schemas"]["Decision"];
+            ids: string[];
+            note?: string | null;
+        };
+        Decided: {
+            /**
+             * @description Items that changed. Fewer than asked means some were not yours to
+             *     decide, or their campaign is closed.
+             */
+            changed: number;
+        };
+        /** @enum {string} */
+        Decision: "pending" | "keep" | "remove";
         /**
          * @description Pairs of current people who look like the same human: the same name
          *     ignoring case and spacing, or the same email local part before a `+`.
@@ -819,6 +963,36 @@ export interface components {
             /** @description The resource type's traits: `user`, `group`, `role`, `app`, … */
             traits: string[];
         };
+        /** @description One grant under review. */
+        ReviewItem: {
+            /** Format: uuid */
+            account_id: string;
+            account_name: string;
+            /** Format: uuid */
+            campaign_id: string;
+            /** Format: date-time */
+            decided_at?: string | null;
+            decided_by?: string | null;
+            decision: components["schemas"]["Decision"];
+            entitlement: components["schemas"]["EntitlementSummary"];
+            /** Format: uuid */
+            grant_id: string;
+            /** @description Whether the grant is still current. */
+            held: boolean;
+            holder?: components["schemas"]["PersonRef"] | null;
+            /** Format: uuid */
+            id: string;
+            note?: string | null;
+            reviewer?: components["schemas"]["PersonRef"] | null;
+            /**
+             * Format: date-time
+             * @description When the grant was first observed.
+             */
+            since: string;
+            system: components["schemas"]["SystemRef"];
+        };
+        /** @enum {string} */
+        ReviewKind: "manager" | "owner";
         /** @enum {string} */
         Role: "admin" | "viewer";
         /** @description One search result: an account or a resource somewhere. */
@@ -1494,6 +1668,190 @@ export interface operations {
                 };
             };
             /** @description Unknown resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Review campaigns, open first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Campaign"][];
+                };
+            };
+        };
+    };
+    create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCampaign"];
+            };
+        };
+        responses: {
+            /** @description Campaign opened with an item per current grant in scope */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Campaign"];
+                };
+            };
+            /** @description Empty name */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown system */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    decide: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Decide"];
+            };
+        };
+        responses: {
+            /** @description Decisions recorded */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Decided"];
+                };
+            };
+            /** @description Pending is not a decision */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    mine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pending items waiting on the signed-in user, across open campaigns */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewItem"][];
+                };
+            };
+        };
+    };
+    detail: {
+        parameters: {
+            query?: {
+                /** @description Only items for this reviewer; `none` for the unassigned ones. */
+                reviewer?: string | null;
+                /** @description Only items still pending. */
+                pending?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description Campaign id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The campaign and its items */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CampaignDetail"];
+                };
+            };
+            /** @description Unknown campaign */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    close: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Campaign id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Campaign closed; pending items stay pending */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Campaign"];
+                };
+            };
+            /** @description Unknown or already closed campaign */
             404: {
                 headers: {
                     [name: string]: unknown;

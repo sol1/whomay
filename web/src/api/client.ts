@@ -23,6 +23,10 @@ export type Duplicate = Schemas["Duplicate"];
 export type OwnerRow = Schemas["OwnerRow"];
 export type OwnerSubject = Schemas["OwnerSubject"];
 export type Owned = Schemas["Owned"];
+export type Campaign = Schemas["Campaign"];
+export type ReviewItem = Schemas["ReviewItem"];
+export type ReviewKind = Schemas["ReviewKind"];
+export type Decision = Schemas["Decision"];
 export type UserRow = Schemas["UserRow"];
 export type Role = Schemas["Role"];
 export type Overview = Schemas["Overview"];
@@ -324,6 +328,61 @@ export function useChangeOwner(kind: OwnerSubject, id: string) {
       void client.invalidateQueries({ queryKey: ["people"] });
       void client.invalidateQueries({ queryKey: ["overview"] });
     },
+  });
+}
+
+// ---- reviews ----
+
+export function useCampaigns() {
+  return useQuery({
+    queryKey: ["reviews"],
+    queryFn: () => unwrap(api.GET("/api/v1/reviews")),
+  });
+}
+
+export function useCampaign(id: string, reviewer: string | null, pending: boolean) {
+  return useQuery({
+    queryKey: ["reviews", id, reviewer, pending],
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/v1/reviews/{id}", {
+          params: { path: { id }, query: { ...(reviewer ? { reviewer } : {}), pending } },
+        }),
+      ),
+  });
+}
+
+export function useMyReviews() {
+  return useQuery({
+    queryKey: ["reviews", "mine"],
+    queryFn: () => unwrap(api.GET("/api/v1/reviews/mine")),
+    staleTime: 30_000,
+  });
+}
+
+export function useCreateCampaign() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { name: string; kind: ReviewKind; system?: string | null; due_at?: string | null }) =>
+      unwrap(api.POST("/api/v1/reviews", { body })),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["reviews"] }),
+  });
+}
+
+export function useCloseCampaign() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => unwrap(api.POST("/api/v1/reviews/{id}/close", { params: { path: { id } } })),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["reviews"] }),
+  });
+}
+
+export function useDecide() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { ids: string[]; decision: Decision; note?: string | null }) =>
+      unwrap(api.POST("/api/v1/reviews/decide", { body })),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["reviews"] }),
   });
 }
 
