@@ -181,6 +181,26 @@
         }
       }
     },
+    "/api/v1/auth/config": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "auth_config",
+        "responses": {
+          "200": {
+            "description": "How people sign in here",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
         "tags": [
@@ -253,6 +273,44 @@
           },
           "401": {
             "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/oidc/callback": {
+      "get": {
+        "tags": [
+          "oidc"
+        ],
+        "summary": "Completes a sign-in: checks the state, exchanges the code, verifies\nthe token, finds or creates the user, and sets the session cookie.",
+        "operationId": "oidc_callback",
+        "responses": {
+          "302": {
+            "description": "Redirects to the console, or to the login page with a reason"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/oidc/start": {
+      "get": {
+        "tags": [
+          "oidc"
+        ],
+        "summary": "Begins a sign-in: remembers the state, nonce and PKCE verifier, and\nsends the browser to the provider.",
+        "operationId": "oidc_start",
+        "responses": {
+          "302": {
+            "description": "Redirects to the identity provider"
+          },
+          "404": {
+            "description": "Single sign-on is not configured",
             "content": {
               "application/json": {
                 "schema": {
@@ -630,6 +688,42 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notifications": {
+      "get": {
+        "tags": [],
+        "operationId": "list_notifications",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Most recent rows to return. Default 50, at most 500.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recent notifications and whether each went out (admin)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Notification"
+                  }
                 }
               }
             }
@@ -2601,6 +2695,30 @@
           }
         }
       },
+      "AuthInfo": {
+        "type": "object",
+        "required": [
+          "users_exist",
+          "mail"
+        ],
+        "properties": {
+          "mail": {
+            "type": "boolean",
+            "description": "Notifications go out by email."
+          },
+          "sso": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Single sign-on is configured: the provider's name for the button."
+          },
+          "users_exist": {
+            "type": "boolean",
+            "description": "Whether any user exists yet; the console shows setup help when not."
+          }
+        }
+      },
       "Campaign": {
         "type": "object",
         "required": [
@@ -3453,6 +3571,81 @@
             "type": "string",
             "format": "uuid",
             "description": "The person who stays."
+          }
+        }
+      },
+      "Notification": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "to_email",
+          "subject",
+          "body",
+          "status",
+          "attempts",
+          "created_at"
+        ],
+        "properties": {
+          "attempts": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "body": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ref_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "sent_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string",
+            "description": "`pending`, `sent`, `failed` or `skipped`."
+          },
+          "subject": {
+            "type": "string"
+          },
+          "to_email": {
+            "type": "string"
+          },
+          "to_name": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -4642,6 +4835,13 @@
               "null"
             ]
           },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where their notifications go; empty clears it, so their person's\nemail is used."
+          },
           "password": {
             "type": [
               "string",
@@ -4684,7 +4884,8 @@
           "display_name",
           "role",
           "disabled",
-          "created_at"
+          "created_at",
+          "sso"
         ],
         "properties": {
           "created_at": {
@@ -4696,6 +4897,13 @@
           },
           "display_name": {
             "type": "string"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where notifications go; their person's email when blank."
           },
           "id": {
             "type": "string",
@@ -4728,6 +4936,10 @@
           },
           "role": {
             "$ref": "#/components/schemas/Role"
+          },
+          "sso": {
+            "type": "boolean",
+            "description": "Signs in through the identity provider."
           },
           "username": {
             "type": "string"

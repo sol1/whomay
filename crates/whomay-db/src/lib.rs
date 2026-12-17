@@ -58,6 +58,7 @@ pub mod audit {
 
 pub mod auth;
 pub mod leavers;
+pub mod notify;
 pub mod org;
 pub mod owners;
 pub mod queries;
@@ -75,5 +76,6 @@ pub const MERGE_FOLLOWERS: &[(&str, &str)] = &[
     ("request_approval", "approver_id"),
     ("leaver_case", "identity_id"),
     ("leaver_item", "assignee_id"),
+    ("notification", "to_identity_id"),
 ];
 pub mod users;

@@ -334,6 +334,12 @@ async fn cleanup(pool: &sqlx::PgPool, system_id: Uuid, admin: Uuid) {
         .execute(pool)
         .await
         .unwrap();
+    sqlx::query("delete from notification where to_identity_id in (select id from identity where source_system_id = $1) or to_user_id = $2")
+        .bind(system_id).bind(admin).execute(pool).await.unwrap();
+    sqlx::query("delete from leaver_item where case_id in (select id from leaver_case where identity_id in (select id from identity where source_system_id = $1))")
+        .bind(system_id).execute(pool).await.unwrap();
+    sqlx::query("delete from leaver_case where identity_id in (select id from identity where source_system_id = $1)")
+        .bind(system_id).execute(pool).await.unwrap();
     sqlx::query("delete from identity where source_system_id = $1")
         .bind(system_id)
         .execute(pool)

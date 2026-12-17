@@ -392,6 +392,11 @@ pub async fn create(
         .await?;
     }
     tx.commit().await?;
+    if all_approved {
+        crate::notify::request_settled(pool, id).await?;
+    } else {
+        crate::notify::request_opened(pool, id).await?;
+    }
     request(pool, id).await.map(|r| r.expect("just created"))
 }
 
@@ -445,7 +450,16 @@ pub async fn decide(
     .bind(request_id)
     .execute(&mut *tx)
     .await?;
+    let settled: bool = sqlx::query_scalar(
+        "select status in ('approved', 'denied') from access_request where id = $1",
+    )
+    .bind(request_id)
+    .fetch_one(&mut *tx)
+    .await?;
     tx.commit().await?;
+    if settled {
+        crate::notify::request_settled(pool, request_id).await?;
+    }
     Ok(true)
 }
 
@@ -462,6 +476,9 @@ pub async fn fulfilled(pool: &PgPool, request_id: Uuid, by: Uuid, how: &str) -> 
     .execute(pool)
     .await?
     .rows_affected();
+    if n > 0 {
+        crate::notify::request_settled(pool, request_id).await?;
+    }
     Ok(n > 0)
 }
 

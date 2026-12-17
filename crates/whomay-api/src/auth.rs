@@ -23,7 +23,7 @@ use whomay_db::users::{self, Role, UserRow};
 use crate::{ApiError, AppState};
 
 pub const COOKIE: &str = "whomay_session";
-const SESSION_TTL: time::Duration = time::Duration::days(7);
+pub(crate) const SESSION_TTL: time::Duration = time::Duration::days(7);
 
 /// The signed-in user, put on the request by [`require_session`].
 #[derive(Debug, Clone)]
@@ -70,7 +70,7 @@ pub fn cookie_token(headers: &HeaderMap) -> Option<String> {
         .next()
 }
 
-fn set_cookie(token: &str, secure: bool) -> HeaderValue {
+pub(crate) fn set_cookie(token: &str, secure: bool) -> HeaderValue {
     let secure = if secure { "; Secure" } else { "" };
     HeaderValue::from_str(&format!(
         "{COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}{secure}",
@@ -217,7 +217,7 @@ pub async fn change_password(
     }
     let new_hash =
         hash_password(&body.new_password).map_err(|e| ApiError::BadRequest(e.to_string()))?;
-    users::update_user(pool, user.0.id, None, None, Some(&new_hash), None).await?;
+    users::update_user(pool, user.0.id, None, None, Some(&new_hash), None, None).await?;
     // update_user dropped every session; give this one back.
     let (token, token_h) = new_session_token();
     users::create_session(pool, user.0.id, &token_h, SESSION_TTL).await?;
@@ -253,6 +253,9 @@ pub struct UpdateUser {
     /// Setting a password signs the user out everywhere.
     pub password: Option<String>,
     pub disabled: Option<bool>,
+    /// Where their notifications go; empty clears it, so their person's
+    /// email is used.
+    pub email: Option<String>,
 }
 
 #[utoipa::path(
@@ -345,6 +348,12 @@ pub async fn update_user(
         }
         None => None,
     };
+    let email = match body.email.as_deref().map(str::trim) {
+        None => None,
+        Some("") => Some(None),
+        Some(e) if e.contains('@') => Some(Some(e)),
+        Some(_) => return Err(ApiError::BadRequest("that is not an email address".into())),
+    };
     users::update_user(
         pool,
         id,
@@ -352,6 +361,7 @@ pub async fn update_user(
         body.role,
         hash.as_deref(),
         body.disabled,
+        email,
     )
     .await?
     .map(Json)
@@ -362,4 +372,25 @@ pub async fn update_user(
 pub struct AuthInfo {
     /// Whether any user exists yet; the console shows setup help when not.
     pub users_exist: bool,
+    /// Single sign-on is configured: the provider's name for the button.
+    pub sso: Option<String>,
+    /// Notifications go out by email.
+    pub mail: bool,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/auth/config",
+    responses((status = 200, description = "How people sign in here", body = AuthInfo))
+)]
+pub async fn auth_config(State(state): State<AppState>) -> Result<Json<AuthInfo>, ApiError> {
+    let users_exist = match &state.pool {
+        Some(pool) => users::count_users(pool).await? > 0,
+        None => false,
+    };
+    Ok(Json(AuthInfo {
+        users_exist,
+        sso: state.oidc.as_ref().map(|o| o.config.name.clone()),
+        mail: state.mail_enabled,
+    }))
 }

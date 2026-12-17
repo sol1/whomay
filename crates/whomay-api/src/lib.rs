@@ -7,6 +7,7 @@
 
 pub mod auth;
 pub mod leavers;
+pub mod oidc;
 pub mod owners;
 pub mod people;
 pub mod requests;
@@ -48,6 +49,10 @@ pub struct AppState {
     pub org_id: Option<Uuid>,
     /// Mark the session cookie `Secure` (set when served over HTTPS).
     pub cookie_secure: bool,
+    /// The identity provider people may sign in through, when configured.
+    pub oidc: Option<std::sync::Arc<oidc::Oidc>>,
+    /// Notifications are delivered by email.
+    pub mail_enabled: bool,
 }
 
 impl AppState {
@@ -56,6 +61,8 @@ impl AppState {
             pool: None,
             org_id: None,
             cookie_secure: false,
+            oidc: None,
+            mail_enabled: false,
         }
     }
 }
@@ -758,6 +765,30 @@ async fn classify_account(
         .ok_or_else(|| ApiError::NotFound(format!("account {id}")))
 }
 
+#[derive(Deserialize, IntoParams)]
+pub struct NotificationsQuery {
+    /// Most recent rows to return. Default 50, at most 500.
+    pub limit: Option<i64>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/notifications",
+    params(NotificationsQuery),
+    responses((status = 200, description = "Recent notifications and whether each went out (admin)", body = Vec<whomay_db::notify::Notification>))
+)]
+async fn list_notifications(
+    State(state): State<AppState>,
+    _admin: Admin,
+    Query(q): Query<NotificationsQuery>,
+) -> Result<Json<Vec<whomay_db::notify::Notification>>, ApiError> {
+    let pool = pool(&state)?;
+    let limit = q.limit.unwrap_or(50).clamp(1, 500);
+    Ok(Json(
+        whomay_db::notify::recent(pool, org(&state)?, limit).await?,
+    ))
+}
+
 #[utoipa::path(
     get,
     path = "/api/v1/overview",
@@ -775,6 +806,9 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         healthz,
         version,
         auth::login,
+        auth::auth_config,
+        oidc::oidc_start,
+        oidc::oidc_callback,
         auth::logout,
         auth::me,
         auth::change_password,
@@ -782,6 +816,7 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         auth::create_user,
         auth::update_user,
         overview,
+        list_notifications,
         systems,
         create_system,
         update_system,
@@ -854,6 +889,8 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         UserRow,
         Role,
         auth::LoginRequest,
+        auth::AuthInfo,
+        whomay_db::notify::Notification,
         auth::ChangePassword,
         auth::CreateUser,
         auth::UpdateUser,
@@ -929,7 +966,10 @@ pub fn router(state: AppState, web_dir: Option<&FsPath>) -> Router {
         .route("/healthz", get(healthz))
         .route("/api/v1/version", get(version))
         .route("/api/v1/openapi.json", get(openapi))
-        .route("/api/v1/auth/login", post(auth::login));
+        .route("/api/v1/auth/login", post(auth::login))
+        .route("/api/v1/auth/config", get(auth::auth_config))
+        .route("/api/v1/auth/oidc/start", get(oidc::oidc_start))
+        .route("/api/v1/auth/oidc/callback", get(oidc::oidc_callback));
     let protected = Router::new()
         .route("/api/v1/auth/logout", post(auth::logout))
         .route("/api/v1/auth/me", get(auth::me))
@@ -940,6 +980,7 @@ pub fn router(state: AppState, web_dir: Option<&FsPath>) -> Router {
         )
         .route("/api/v1/users/{id}", put(auth::update_user))
         .route("/api/v1/overview", get(overview))
+        .route("/api/v1/notifications", get(list_notifications))
         .route("/api/v1/systems", get(systems).post(create_system))
         .route("/api/v1/systems/{slug}", put(update_system))
         .route("/api/v1/systems/{slug}/syncs", get(system_syncs))

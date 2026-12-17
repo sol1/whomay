@@ -40,6 +40,12 @@ requests, approvals, certification campaigns, policy and simulation.
   owner that answers for it. Whomay revokes where it may, people report
   what they removed by hand or keep on purpose, and each sync confirms
   what is gone until the case closes itself.
+- Notifications: reviewers, approvers and owners are told by email when
+  something waits on them, requesters how it went; without mail configured
+  the messages are still recorded under Admin.
+- Single sign-on through the organisation's OpenID Connect provider
+  (JumpCloud, Entra ID, Okta and the like), creating a viewer login for
+  anyone the people source knows. Roles stay whomay's to give.
 - Scheduled syncs per system, with stale warnings, plus manual runs.
 - A web console with local login and two roles (admin, viewer): systems and
   their syncs, people, accounts, resources, grants, and for any account or
@@ -113,6 +119,28 @@ cd web && npm install && npm run dev             # console on http://127.0.0.1:5
 Any Baton connector binary works in place of `baton-demo`; release tarballs
 are on each `ConductorOne/baton-*` GitHub repo. Without `DATABASE_URL` the
 server still starts and serves `/healthz` and the OpenAPI document.
+
+## Notifications and sign-in
+
+Both are configured in the server's environment (see `.env.example`).
+
+Mail: `WHOMAY_SMTP_URL` (such as `smtps://user:pass@mail.example.com:465`,
+or `smtp://host:587` which upgrades with STARTTLS), `WHOMAY_MAIL_FROM`, and
+`WHOMAY_BASE_URL` so each message can link to the right page. A person is
+written to at their primary email; a console user at their own email if
+one is set under Admin, else their person's. Without an SMTP URL nothing
+is sent; the messages are recorded and shown under Admin, Notifications.
+
+Single sign-on: register whomay as an OpenID Connect application at your
+identity provider with redirect URI `<WHOMAY_BASE_URL>/api/v1/auth/oidc/callback`
+and scopes `openid email profile`, then set `WHOMAY_OIDC_ISSUER` (the
+provider's issuer URL, which must serve `.well-known/openid-configuration`),
+`WHOMAY_OIDC_CLIENT_ID`, `WHOMAY_OIDC_CLIENT_SECRET` and, for the button,
+`WHOMAY_OIDC_NAME`. Who gets in: a user already tied to the provider, else
+one whose email (or whose person's) matches, else anyone the people source
+knows by that email, who becomes a viewer linked to their person. Set
+`WHOMAY_OIDC_AUTO_CREATE=false` to admit existing users only. Password
+sign-in stays as a fallback.
 
 ## API
 

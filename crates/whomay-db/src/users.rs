@@ -47,12 +47,16 @@ pub struct UserRow {
     /// approvals find them.
     pub identity_id: Option<Uuid>,
     pub identity_name: Option<String>,
+    /// Where notifications go; their person's email when blank.
+    pub email: Option<String>,
+    /// Signs in through the identity provider.
+    pub sso: bool,
 }
 
 /// Selected from `app_user u`.
 const USER_COLUMNS: &str =
     "u.id, u.org_id, u.username, u.display_name, u.role::text as role, u.disabled_at,
-    u.last_login_at, u.created_at, u.identity_id,
+    u.last_login_at, u.created_at, u.identity_id, u.email, (u.oidc_subject is not null) as sso,
     (select i.display_name from identity i where i.id = u.identity_id) as identity_name";
 
 fn user_from(r: &sqlx::postgres::PgRow) -> UserRow {
@@ -67,6 +71,8 @@ fn user_from(r: &sqlx::postgres::PgRow) -> UserRow {
         created_at: r.get("created_at"),
         identity_id: r.get("identity_id"),
         identity_name: r.get("identity_name"),
+        email: r.get("email"),
+        sso: r.get("sso"),
     }
 }
 
@@ -157,7 +163,7 @@ pub async fn create_user(
     Ok(user_from(&row))
 }
 
-/// Changes only the fields given.
+/// Changes only the fields given. `email` as `Some(None)` clears it.
 pub async fn update_user(
     pool: &PgPool,
     id: Uuid,
@@ -165,6 +171,7 @@ pub async fn update_user(
     role: Option<Role>,
     password_hash: Option<&str>,
     disabled: Option<bool>,
+    email: Option<Option<&str>>,
 ) -> sqlx::Result<Option<UserRow>> {
     let sql = format!(
         "update app_user as u set
@@ -173,7 +180,8 @@ pub async fn update_user(
             password_hash = coalesce($4, password_hash),
             disabled_at = case when $5::bool is null then disabled_at
                                when $5 then coalesce(disabled_at, now())
-                               else null end
+                               else null end,
+            email = case when $6 then $7 else email end
           where id = $1 returning {USER_COLUMNS}"
     );
     let row = sqlx::query(sqlx::AssertSqlSafe(sql))
@@ -182,6 +190,8 @@ pub async fn update_user(
         .bind(role.map(Role::as_str))
         .bind(password_hash)
         .bind(disabled)
+        .bind(email.is_some())
+        .bind(email.flatten())
         .fetch_optional(pool)
         .await?;
     if disabled == Some(true) || password_hash.is_some() {
@@ -191,6 +201,87 @@ pub async fn update_user(
             .await?;
     }
     Ok(row.as_ref().map(user_from))
+}
+
+/// The user tied to an identity provider's subject.
+pub async fn user_by_oidc_subject(
+    pool: &PgPool,
+    org_id: Uuid,
+    subject: &str,
+) -> sqlx::Result<Option<UserRow>> {
+    let sql = format!(
+        "select {USER_COLUMNS} from app_user u where u.org_id = $1 and u.oidc_subject = $2"
+    );
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(org_id)
+        .bind(subject)
+        .fetch_optional(pool)
+        .await?;
+    Ok(row.as_ref().map(user_from))
+}
+
+/// A user by their own email, else by their person's primary email.
+pub async fn user_by_email(
+    pool: &PgPool,
+    org_id: Uuid,
+    email: &str,
+) -> sqlx::Result<Option<UserRow>> {
+    let sql = format!(
+        "select {USER_COLUMNS} from app_user u
+           left join identity i on i.id = u.identity_id
+          where u.org_id = $1 and (lower(u.email) = lower($2) or lower(i.primary_email) = lower($2))
+          order by (lower(u.email) = lower($2)) desc, u.created_at limit 1"
+    );
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(org_id)
+        .bind(email)
+        .fetch_optional(pool)
+        .await?;
+    Ok(row.as_ref().map(user_from))
+}
+
+/// Ties a user to the identity provider's subject and records the email
+/// it gave.
+pub async fn link_oidc(
+    pool: &PgPool,
+    id: Uuid,
+    subject: &str,
+    email: Option<&str>,
+) -> sqlx::Result<()> {
+    sqlx::query("update app_user set oidc_subject = $2, email = coalesce(email, $3) where id = $1")
+        .bind(id)
+        .bind(subject)
+        .bind(email)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// A user who signs in only through the identity provider: no usable
+/// password, linked to the person the provider's email names.
+pub async fn create_sso_user(
+    pool: &PgPool,
+    org_id: Uuid,
+    username: &str,
+    display_name: &str,
+    email: &str,
+    subject: &str,
+    identity_id: Option<Uuid>,
+) -> sqlx::Result<UserRow> {
+    let sql = format!(
+        "insert into app_user as u (org_id, username, display_name, password_hash, role, email, oidc_subject, identity_id)
+         values ($1, $2, $3, '!sso', 'viewer', $4, $5, $6) returning {USER_COLUMNS}"
+    );
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(org_id)
+        .bind(username)
+        .bind(display_name)
+        .bind(email)
+        .bind(subject)
+        .bind(identity_id)
+        .fetch_one(pool)
+        .await?;
+    Ok(user_from(&row))
 }
 
 pub async fn create_session(

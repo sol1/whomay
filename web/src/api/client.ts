@@ -34,6 +34,8 @@ export type LeaverCase = Schemas["LeaverCase"];
 export type LeaverItem = Schemas["LeaverItem"];
 export type ItemAction = Schemas["ItemAction"];
 export type UserRow = Schemas["UserRow"];
+export type AuthInfo = Schemas["AuthInfo"];
+export type Notification = Schemas["Notification"];
 export type Role = Schemas["Role"];
 export type Overview = Schemas["Overview"];
 
@@ -74,6 +76,21 @@ export function useMe() {
     queryFn: () => unwrap(api.GET("/api/v1/auth/me")),
     retry: false,
     staleTime: 60_000,
+  });
+}
+
+export function useAuthConfig() {
+  return useQuery({
+    queryKey: ["auth", "config"],
+    queryFn: () => unwrap(api.GET("/api/v1/auth/config")),
+    staleTime: 300_000,
+  });
+}
+
+export function useNotifications(limit = 50) {
+  return useQuery({
+    queryKey: ["notifications", limit],
+    queryFn: () => unwrap(api.GET("/api/v1/notifications", { params: { query: { limit } } })),
   });
 }
 
@@ -519,6 +536,7 @@ export function useUpdateUser() {
       role?: Role;
       password?: string;
       disabled?: boolean;
+      email?: string;
     }) => unwrap(api.PUT("/api/v1/users/{id}", { params: { path: { id } }, body })),
     onSuccess: () => client.invalidateQueries({ queryKey: ["users"] }),
   });

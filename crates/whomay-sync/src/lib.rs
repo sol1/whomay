@@ -15,6 +15,7 @@
 
 pub mod classify;
 pub mod ingest;
+pub mod mail;
 pub mod people;
 pub mod provision;
 pub mod scheduler;

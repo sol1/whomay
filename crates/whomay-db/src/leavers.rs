@@ -558,6 +558,7 @@ pub async fn reconcile(pool: &PgPool, org_id: Uuid) -> sqlx::Result<ReconcileRep
     .rows_affected() as usize;
 
     tx.commit().await?;
+    crate::notify::leaver_items(pool, org_id).await?;
     Ok(report)
 }
 

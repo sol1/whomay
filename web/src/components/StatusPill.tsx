@@ -22,6 +22,8 @@ const TONE: Record<string, "ok" | "warn" | "bad" | ""> = {
   cleared: "ok",
   kept: "",
   waiting: "warn",
+  sent: "ok",
+  skipped: "",
 };
 
 const LABEL: Record<string, string> = {
@@ -48,6 +50,8 @@ const LABEL: Record<string, string> = {
   cleared: "Gone",
   kept: "Kept",
   waiting: "Waiting for sync",
+  sent: "Sent",
+  skipped: "Not sent",
 };
 
 export function StatusPill({ status }: { status: string | null | undefined }) {

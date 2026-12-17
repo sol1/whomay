@@ -215,6 +215,7 @@ pub async fn create_campaign(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    crate::notify::campaign_opened(pool, id).await?;
     campaign(pool, id).await.map(|c| c.expect("just created"))
 }
 

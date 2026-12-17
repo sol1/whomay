@@ -159,6 +159,9 @@ struct UserPasswordArgs {
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     dotenvy::dotenv().ok();
+    // Several dependencies bring rustls; one provider for all of them.
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
@@ -202,6 +205,39 @@ async fn require_pool(serve: &ServeArgs) -> anyhow::Result<whomay_db::PgPool> {
 
 async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     let pool = connect(&args).await?;
+    let mail = whomay_sync::mail::MailConfig::from_env();
+    let mailer = match whomay_sync::mail::Mailer::new(&mail) {
+        Ok(Some(m)) => {
+            tracing::info!("notifications go out by email");
+            Some(m)
+        }
+        Ok(None) => {
+            tracing::warn!("WHOMAY_SMTP_URL not set; notifications are recorded but not sent");
+            None
+        }
+        Err(error) => {
+            tracing::error!(%error, "mail is misconfigured; notifications are recorded but not sent");
+            None
+        }
+    };
+    let mail_enabled = mailer.is_some();
+    let oidc = match whomay_api::oidc::OidcConfig::from_env() {
+        Ok(Some(config)) => match whomay_api::oidc::Oidc::new(config) {
+            Ok(o) => {
+                tracing::info!(issuer = %o.config.issuer, name = %o.config.name, "single sign-on enabled");
+                Some(std::sync::Arc::new(o))
+            }
+            Err(error) => {
+                tracing::error!(%error, "single sign-on disabled");
+                None
+            }
+        },
+        Ok(None) => None,
+        Err(error) => {
+            tracing::error!(%error, "single sign-on disabled");
+            None
+        }
+    };
     let mut org_id = None;
     if let Some(pool) = &pool {
         org_id = Some(whomay_db::queries::default_org_id(pool).await?);
@@ -224,6 +260,7 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
         } else {
             tokio::spawn(whomay_sync::scheduler::run(pool.clone()));
         }
+        tokio::spawn(whomay_sync::mail::run(pool.clone(), mailer));
     } else {
         tracing::warn!("DATABASE_URL not set; running without a database");
     }
@@ -238,6 +275,8 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
         pool,
         org_id,
         cookie_secure: args.cookie_secure,
+        oidc,
+        mail_enabled,
     };
     let app = whomay_api::router(state, args.web_dir.as_deref());
     let listener = tokio::net::TcpListener::bind(args.listen).await?;
@@ -357,7 +396,8 @@ async fn user(serve: ServeArgs, cmd: UserCommand) -> anyhow::Result<()> {
                 .ok_or_else(|| anyhow::anyhow!("no user {username}"))?;
             let hash = whomay_db::auth::hash_password(&args.password)
                 .map_err(|e| anyhow::anyhow!("{e}"))?;
-            whomay_db::users::update_user(&pool, user.id, None, None, Some(&hash), None).await?;
+            whomay_db::users::update_user(&pool, user.id, None, None, Some(&hash), None, None)
+                .await?;
             println!("password set for {username}; existing sessions signed out");
         }
         UserCommand::List => {

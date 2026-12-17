@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from "react";
 import { Link, NavLink, useSearchParams } from "react-router";
 import {
+  useAuthConfig,
   useChangePassword,
   useCreateUser,
+  useNotifications,
   useSaveSystem,
   useSetUserIdentity,
   useSystems,
@@ -22,6 +24,7 @@ import { schedule } from "./Home";
 const TABS = [
   ["systems", "Systems"],
   ["users", "Users"],
+  ["mail", "Notifications"],
   ["account", "Your account"],
 ] as const;
 
@@ -46,6 +49,7 @@ export function AdminPage({ user }: { user: UserRow }) {
       )}
       {admin && tab === "systems" && <Systems />}
       {admin && tab === "users" && <Users me={user} />}
+      {admin && tab === "mail" && <Notifications />}
       {(tab === "account" || !admin) && <OwnAccount user={user} />}
     </>
   );
@@ -220,7 +224,7 @@ function Users({ me }: { me: UserRow }) {
       </div>
       <TableWrap>
         <thead>
-          <tr><th>Username</th><th>Name</th><th>Is</th><th>Role</th><th>Status</th><th>Last sign-in</th><th></th></tr>
+          <tr><th>Username</th><th>Name</th><th>Is</th><th>Email</th><th>Role</th><th>Status</th><th>Last sign-in</th><th></th></tr>
         </thead>
         <tbody>
           {q.data.map((u) => (
@@ -229,6 +233,9 @@ function Users({ me }: { me: UserRow }) {
               <td>{u.display_name}</td>
               <td>
                 {u.identity_id ? <Link to={`/people/${u.identity_id}`}>{u.identity_name ?? "a person"}</Link> : <span className="muted">Nobody yet</span>}
+              </td>
+              <td className="muted small">
+                <EmailCell user={u} />
               </td>
               <td>
                 <select
@@ -240,7 +247,7 @@ function Users({ me }: { me: UserRow }) {
                   <option value="viewer">Viewer</option>
                 </select>
               </td>
-              <td>{u.disabled ? <StatusPill status="disabled" /> : <StatusPill status="enabled" />}</td>
+              <td>{u.disabled ? <StatusPill status="disabled" /> : <StatusPill status="enabled" />}{u.sso && <> <span className="pill" title="Signs in through the identity provider">SSO</span></>}</td>
               <td className="muted"><TimeAgo at={u.last_login_at} /></td>
               <td className="num actions-inline">
                 <button className="quiet" onClick={() => setLinking(u)}>{u.identity_id ? "Change person" : "Link person"}</button>
@@ -274,6 +281,70 @@ function Users({ me }: { me: UserRow }) {
     </>
   );
 }
+
+function EmailCell({ user }: { user: UserRow }) {
+  const update = useUpdateUser();
+  const [editing, setEditing] = useState<string | null>(null);
+  if (editing !== null) {
+    return (
+      <form className="actions-inline" onSubmit={(e) => { e.preventDefault(); update.mutate({ id: user.id, email: editing }, { onSuccess: () => setEditing(null) }); }}>
+        <input type="email" value={editing} onChange={(e) => setEditing(e.target.value)} placeholder="name@example.com" autoFocus />
+        <button type="submit" className="small-button" disabled={update.isPending}>Save</button>
+        <button type="button" className="quiet small-button" onClick={() => setEditing(null)}>Back</button>
+      </form>
+    );
+  }
+  return (
+    <>
+      {user.email ?? (user.identity_id ? <span title="Their person's email is used">via their person</span> : "—")}{" "}
+      <button type="button" className="quiet small-button" onClick={() => setEditing(user.email ?? "")}>Edit</button>
+    </>
+  );
+}
+
+function Notifications() {
+  const config = useAuthConfig();
+  const q = useNotifications(100);
+  if (q.isPending) return <Loading what="notifications" />;
+  if (q.isError) return <ErrorNotice error={q.error} />;
+  return (
+    <>
+      <p className="muted" style={{ maxWidth: "var(--measure)" }}>
+        Whomay tells reviewers, approvers and owners when something waits on them, and requesters how it went.
+        {config.data?.mail
+          ? " Mail is configured, so these go out by email."
+          : <> Mail is <b>not configured</b>: set <code>WHOMAY_SMTP_URL</code>, <code>WHOMAY_MAIL_FROM</code> and <code>WHOMAY_BASE_URL</code> for the server and these will be sent. Until then they are recorded here and marked skipped.</>}
+      </p>
+      <TableWrap>
+        <thead>
+          <tr><th>To</th><th>Subject</th><th>About</th><th>Status</th><th className="when">When</th></tr>
+        </thead>
+        <tbody>
+          {q.data.length === 0 && <EmptyRow cols={5}>Nothing has needed telling anyone yet.</EmptyRow>}
+          {q.data.map((n) => (
+            <tr key={n.id}>
+              <td>{n.to_name ?? n.to_email}<div className="muted small">{n.to_email}</div></td>
+              <td>{n.path ? <Link to={n.path}>{n.subject}</Link> : n.subject}<div className="muted small" style={{ maxWidth: "36rem" }}>{n.body}</div></td>
+              <td className="muted small">{KIND[n.kind] ?? n.kind}</td>
+              <td>
+                <StatusPill status={n.status} />
+                {n.error && <div className="muted small">{n.error}</div>}
+              </td>
+              <td className="when"><TimeAgo at={n.sent_at ?? n.created_at} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </TableWrap>
+    </>
+  );
+}
+
+const KIND: Record<string, string> = {
+  review_assigned: "Review to do",
+  request_awaiting: "Approval wanted",
+  request_decided: "Request settled",
+  leaver_assigned: "Leaver's access",
+};
 
 function UserForm({ onDone }: { onDone: () => void }) {
   const [username, setUsername] = useState("");
@@ -343,6 +414,7 @@ function OwnAccount({ user }: { user: UserRow }) {
       <p className="muted">
         Signed in as <b>{user.username}</b> ({user.role}).
         {user.identity_id ? <> You are <Link to={`/people/${user.identity_id}`}>{user.identity_name}</Link>.</> : " Not linked to a person yet; an admin can do that under Users."}
+        {user.sso && " You sign in through the identity provider; a password here is only a fallback."}
       </p>
       <label>Current password<input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} required autoComplete="current-password" /></label>
       <label>New password<input type="password" value={next} onChange={(e) => setNext(e.target.value)} required minLength={10} autoComplete="new-password" /></label>

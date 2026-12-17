@@ -68,6 +68,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["auth_config"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/login": {
         parameters: {
             query?: never;
@@ -108,6 +124,46 @@ export interface paths {
             cookie?: never;
         };
         get: operations["me"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/oidc/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Completes a sign-in: checks the state, exchanges the code, verifies
+         *     the token, finds or creates the user, and sets the session cookie.
+         */
+        get: operations["oidc_callback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/oidc/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Begins a sign-in: remembers the state, nonce and PKCE verifier, and
+         *     sends the browser to the provider.
+         */
+        get: operations["oidc_start"];
         put?: never;
         post?: never;
         delete?: never;
@@ -238,6 +294,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["revoke_case"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_notifications"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -878,6 +950,14 @@ export interface components {
             person: components["schemas"]["PersonRef"];
             role: string;
         };
+        AuthInfo: {
+            /** @description Notifications go out by email. */
+            mail: boolean;
+            /** @description Single sign-on is configured: the provider's name for the button. */
+            sso?: string | null;
+            /** @description Whether any user exists yet; the console shows setup help when not. */
+            users_exist: boolean;
+        };
         Campaign: {
             /** Format: date-time */
             closed_at?: string | null;
@@ -1185,6 +1265,27 @@ export interface components {
              * @description The person who stays.
              */
             into: string;
+        };
+        Notification: {
+            /** Format: int32 */
+            attempts: number;
+            body: string;
+            /** Format: date-time */
+            created_at: string;
+            error?: string | null;
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            path?: string | null;
+            /** Format: uuid */
+            ref_id?: string | null;
+            /** Format: date-time */
+            sent_at?: string | null;
+            /** @description `pending`, `sent`, `failed` or `skipped`. */
+            status: string;
+            subject: string;
+            to_email: string;
+            to_name?: string | null;
         };
         OrgChart: {
             /**
@@ -1591,6 +1692,11 @@ export interface components {
         UpdateUser: {
             disabled?: boolean | null;
             display_name?: string | null;
+            /**
+             * @description Where their notifications go; empty clears it, so their person's
+             *     email is used.
+             */
+            email?: string | null;
             /** @description Setting a password signs the user out everywhere. */
             password?: string | null;
             role?: components["schemas"]["Role"] | null;
@@ -1608,6 +1714,8 @@ export interface components {
             created_at: string;
             disabled: boolean;
             display_name: string;
+            /** @description Where notifications go; their person's email when blank. */
+            email?: string | null;
             /** Format: uuid */
             id: string;
             /**
@@ -1622,6 +1730,8 @@ export interface components {
             /** Format: uuid */
             org_id: string;
             role: components["schemas"]["Role"];
+            /** @description Signs in through the identity provider. */
+            sso: boolean;
             username: string;
         };
         Version: {
@@ -1770,6 +1880,26 @@ export interface operations {
             };
         };
     };
+    auth_config: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How people sign in here */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthInfo"];
+                };
+            };
+        };
+    };
     login: {
         parameters: {
             query?: never;
@@ -1841,6 +1971,51 @@ export interface operations {
             };
             /** @description Not signed in */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    oidc_callback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirects to the console, or to the login page with a reason */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    oidc_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirects to the identity provider */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Single sign-on is not configured */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2133,6 +2308,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_notifications: {
+        parameters: {
+            query?: {
+                /** @description Most recent rows to return. Default 50, at most 500. */
+                limit?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recent notifications and whether each went out (admin) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notification"][];
                 };
             };
         };

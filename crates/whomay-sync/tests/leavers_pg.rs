@@ -372,12 +372,25 @@ async fn scenario(
 
     // Bob comes back: a new source account, the person is active again.
     sync(people_sys, people(&domain, true)).await;
-    // Whether the person row is reused or not, nobody is left in a case.
-    assert_eq!(leavers::open_cases(&pool, org_id).await.unwrap(), 0);
+    // Whether the person row is reused or not, nobody of ours is left in
+    // an open case.
+    let open = leavers::list_cases(&pool, org_id, Some("open"))
+        .await
+        .unwrap();
+    assert!(
+        open.iter().all(|c| !c
+            .person
+            .primary_email
+            .as_deref()
+            .is_some_and(|e| e.ends_with(&domain))),
+        "{open:?}"
+    );
 }
 
 async fn cleanup(pool: &sqlx::PgPool, systems: &[Uuid], user: Uuid) {
     for stmt in [
+        "delete from notification where to_identity_id in (select id from identity where source_system_id = any($1)
+            or id in (select identity_id from account where system_id = any($1)))",
         "delete from leaver_item li using leaver_case c where c.id = li.case_id
             and c.identity_id in (select id from identity where source_system_id = any($1)
                                   or id in (select identity_id from account where system_id = any($1)))",
@@ -395,6 +408,11 @@ async fn cleanup(pool: &sqlx::PgPool, systems: &[Uuid], user: Uuid) {
     ] {
         sqlx::query(stmt).bind(systems).execute(pool).await.unwrap();
     }
+    sqlx::query("delete from notification where to_user_id = $1")
+        .bind(user)
+        .execute(pool)
+        .await
+        .unwrap();
     sqlx::query("delete from app_user where id = $1")
         .bind(user)
         .execute(pool)

@@ -26,6 +26,11 @@ workspace, PostgreSQL, web frontend. Pre-alpha.
 - Leaver cases are reconciled at the end of every correlation
   (`leavers::reconcile`): items are never cleared by hand, only by a sync
   showing the account or grant gone. Read ADR-0009.
+- Notifications are rows in `notification` written by `whomay_db::notify`
+  where the event happens (campaign opened, request opened or settled,
+  leaver items added); `whomay_sync::mail` delivers them. Never send mail
+  from a request handler. Single sign-on lives in `whomay_api::oidc`; SSO
+  users have the password hash `!sso`, which never verifies. ADR-0010.
 - API handler functions need unique names across modules: utoipa keys
   operations by function name, so `reviews::list` and `requests::list`
   would overwrite each other in the document.
