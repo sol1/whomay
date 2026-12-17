@@ -828,6 +828,9 @@ pub struct Overview {
     /// Systems with a schedule whose last successful sync is older than
     /// twice their interval, or that have never synced.
     pub stale_systems: i64,
+    /// Resources somebody holds access on that nobody owns, directly or
+    /// through a system default.
+    pub unowned_resources: i64,
 }
 
 pub async fn overview(pool: &PgPool, org_id: Uuid) -> sqlx::Result<Overview> {
@@ -856,6 +859,7 @@ pub async fn overview(pool: &PgPool, org_id: Uuid) -> sqlx::Result<Overview> {
     .fetch_one(pool)
     .await?;
     Ok(Overview {
+        unowned_resources: crate::owners::unowned_resources(pool, org_id).await?,
         systems: row.get("systems"),
         accounts: row.get("accounts"),
         grants: row.get("grants"),

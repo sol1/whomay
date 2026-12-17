@@ -165,6 +165,12 @@ pub async fn sync_system(pool: &PgPool, system: &SystemRow) -> Result<IngestRepo
         }
         Err(error) => tracing::error!(system = %system.slug, %error, "correlation failed"),
     }
+    match whomay_db::owners::derive_from_grants(pool, system.org_id).await {
+        Ok((opened, closed)) => {
+            tracing::info!(system = %system.slug, opened, closed, "owners derived from ownership grants");
+        }
+        Err(error) => tracing::error!(system = %system.slug, %error, "owner derivation failed"),
+    }
     Ok(report)
 }
 

@@ -829,3 +829,18 @@ label.inline {
     columns: 1;
   }
 }
+
+/* Owners */
+
+.owners {
+  margin-top: 0.75rem;
+}
+
+.owners p {
+  margin-bottom: 0.4rem;
+  max-width: none;
+}
+
+.owners .picker {
+  margin-top: 0.75rem;
+}

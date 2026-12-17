@@ -58,10 +58,11 @@ pub mod audit {
 
 pub mod auth;
 pub mod org;
+pub mod owners;
 pub mod queries;
 
 /// Tables with an `identity_id` column that must follow a person when a
 /// duplicate is merged into them. Each later feature that points at a
 /// person adds itself here.
-pub const MERGE_FOLLOWERS: &[&str] = &[];
+pub const MERGE_FOLLOWERS: &[&str] = &["owner"];
 pub mod users;

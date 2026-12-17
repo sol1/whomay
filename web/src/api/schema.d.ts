@@ -148,6 +148,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/owners": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_owners"];
+        put: operations["add_owner"];
+        post?: never;
+        delete: operations["remove_owner"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/people": {
         parameters: {
             query?: never;
@@ -642,7 +658,56 @@ export interface components {
             stale_systems: number;
             /** Format: int64 */
             systems: number;
+            /**
+             * Format: int64
+             * @description Resources somebody holds access on that nobody owns, directly or
+             *     through a system default.
+             */
+            unowned_resources: number;
         };
+        /** @description Something a person owns. */
+        Owned: {
+            /**
+             * @description The resource type for a resource; the entitlement's resource for
+             *     an entitlement; empty for a system.
+             */
+            detail: string;
+            display_name: string;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["OwnerSubject"];
+            source: components["schemas"]["OwnerSource"];
+            system: components["schemas"]["SystemRef"];
+        };
+        OwnerChange: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            identity_id: string;
+            kind: components["schemas"]["OwnerSubject"];
+        };
+        /** @description One owner of something, and how whomay knows. */
+        OwnerRow: {
+            /**
+             * @description Where the row sits: on the thing itself, or inherited from its
+             *     resource or system.
+             */
+            level: components["schemas"]["OwnerSubject"];
+            person: components["schemas"]["PersonRef"];
+            source: components["schemas"]["OwnerSource"];
+        };
+        /**
+         * @description Who owns something: the rows on it, and the ones that answer for it
+         *     after walking up to its resource and system.
+         */
+        OwnerSet: {
+            direct: components["schemas"]["OwnerRow"][];
+            resolved: components["schemas"]["OwnerRow"][];
+        };
+        /** @enum {string} */
+        OwnerSource: "connector" | "manual";
+        /** @enum {string} */
+        OwnerSubject: "system" | "resource" | "entitlement";
         PersonDetail: {
             accounts: components["schemas"]["AccountWithSystem"][];
             /** @description Managers above this person, nearest first. */
@@ -650,6 +715,8 @@ export interface components {
             /** @description Past and present reporting lines, newest first. */
             lines: components["schemas"]["LineRow"][];
             merged_into?: components["schemas"]["PersonRef"] | null;
+            /** @description Systems, resources and entitlements this person owns. */
+            owns: components["schemas"]["Owned"][];
             person: components["schemas"]["PersonRow"];
             /** @description People reporting to this person now. */
             reports: components["schemas"]["PersonRef"][];
@@ -718,6 +785,8 @@ export interface components {
         };
         ResourceDetail: {
             entitlements: components["schemas"]["EntitlementHolders"][];
+            /** @description Who answers for this resource: its own owners, else the system's. */
+            owners: components["schemas"]["OwnerRow"][];
             resource: components["schemas"]["ResourceRow"];
             system: components["schemas"]["SystemRef"];
         };
@@ -1134,6 +1203,104 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Overview"];
+                };
+            };
+        };
+    };
+    get_owners: {
+        parameters: {
+            query: {
+                kind: components["schemas"]["OwnerSubject"];
+                id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Owners on the subject and the ones that answer for it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerSet"];
+                };
+            };
+            /** @description Unknown subject */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    add_owner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnerChange"];
+            };
+        };
+        responses: {
+            /** @description Owner recorded */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerSet"];
+                };
+            };
+            /** @description Unknown subject or person */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    remove_owner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnerChange"];
+            };
+        };
+        responses: {
+            /** @description Owner removed; connector-derived owners cannot be, they come back on the next sync */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerSet"];
+                };
+            };
+            /** @description No such owner set by hand */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

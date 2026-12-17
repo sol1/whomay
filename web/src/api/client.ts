@@ -20,6 +20,9 @@ export type PersonDetail = Schemas["PersonDetail"];
 export type OrgNode = Schemas["OrgNode"];
 export type LineSource = Schemas["LineSource"];
 export type Duplicate = Schemas["Duplicate"];
+export type OwnerRow = Schemas["OwnerRow"];
+export type OwnerSubject = Schemas["OwnerSubject"];
+export type Owned = Schemas["Owned"];
 export type UserRow = Schemas["UserRow"];
 export type Role = Schemas["Role"];
 export type Overview = Schemas["Overview"];
@@ -295,6 +298,32 @@ export function useOrphans() {
   return useQuery({
     queryKey: ["orphans"],
     queryFn: () => unwrap(api.GET("/api/v1/accounts/orphans")),
+  });
+}
+
+// ---- owners ----
+
+export function useOwners(kind: OwnerSubject, id: string) {
+  return useQuery({
+    queryKey: ["owners", kind, id],
+    queryFn: () => unwrap(api.GET("/api/v1/owners", { params: { query: { kind, id } } })),
+    enabled: id !== "",
+  });
+}
+
+export function useChangeOwner(kind: OwnerSubject, id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ identity_id, remove = false }: { identity_id: string; remove?: boolean }) =>
+      remove
+        ? unwrap(api.DELETE("/api/v1/owners", { body: { kind, id, identity_id } }))
+        : unwrap(api.PUT("/api/v1/owners", { body: { kind, id, identity_id } })),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["owners"] });
+      void client.invalidateQueries({ queryKey: ["resources", id] });
+      void client.invalidateQueries({ queryKey: ["people"] });
+      void client.invalidateQueries({ queryKey: ["overview"] });
+    },
   });
 }
 

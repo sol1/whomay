@@ -7,7 +7,9 @@ import {
   useSyncRuns,
   useSystems,
   type SyncRunRow,
+  type UserRow,
 } from "../api/client";
+import { Owners } from "../components/Owners";
 import { StatusPill } from "../components/StatusPill";
 import { TimeAgo, absolute } from "../components/TimeAgo";
 import { EmptyRow, ErrorNotice, Loading, TableWrap } from "../components/Table";
@@ -15,7 +17,7 @@ import { EmptyRow, ErrorNotice, Loading, TableWrap } from "../components/Table";
 const TABS = ["accounts", "resources", "grants", "syncs"] as const;
 type Tab = (typeof TABS)[number];
 
-export function SystemPage() {
+export function SystemPage({ user }: { user: UserRow }) {
   const { slug = "" } = useParams();
   const [params] = useSearchParams();
   const tab = (TABS as readonly string[]).includes(params.get("tab") ?? "")
@@ -42,6 +44,7 @@ export function SystemPage() {
             {system.connector ? <>Observed by <b>{system.connector}</b>. </> : "No connector configured. "}
             {system.accounts.toLocaleString()} accounts, {system.grants.toLocaleString()} current grants.
           </p>
+          <Owners kind="system" id={system.id} admin={user.role === "admin"} />
         </div>
         <div>
           <StatusPill status={system.last_sync?.status} />{" "}

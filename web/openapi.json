@@ -285,6 +285,131 @@
         }
       }
     },
+    "/api/v1/owners": {
+      "get": {
+        "tags": [
+          "owners"
+        ],
+        "operationId": "get_owners",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/OwnerSubject"
+            }
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Owners on the subject and the ones that answer for it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerSet"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown subject",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "owners"
+        ],
+        "operationId": "add_owner",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnerChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Owner recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerSet"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown subject or person",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "owners"
+        ],
+        "operationId": "remove_owner",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnerChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Owner removed; connector-derived owners cannot be, they come back on the next sync",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerSet"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such owner set by hand",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/people": {
       "get": {
         "tags": [
@@ -1669,7 +1794,8 @@
           "people",
           "orphans",
           "leavers_with_access",
-          "stale_systems"
+          "stale_systems",
+          "unowned_resources"
         ],
         "properties": {
           "accounts": {
@@ -1702,8 +1828,126 @@
           "systems": {
             "type": "integer",
             "format": "int64"
+          },
+          "unowned_resources": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Resources somebody holds access on that nobody owns, directly or\nthrough a system default."
           }
         }
+      },
+      "Owned": {
+        "type": "object",
+        "description": "Something a person owns.",
+        "required": [
+          "kind",
+          "id",
+          "display_name",
+          "detail",
+          "system",
+          "source"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string",
+            "description": "The resource type for a resource; the entitlement's resource for\nan entitlement; empty for a system."
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/OwnerSubject"
+          },
+          "source": {
+            "$ref": "#/components/schemas/OwnerSource"
+          },
+          "system": {
+            "$ref": "#/components/schemas/SystemRef"
+          }
+        }
+      },
+      "OwnerChange": {
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "identity_id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "identity_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/OwnerSubject"
+          }
+        }
+      },
+      "OwnerRow": {
+        "type": "object",
+        "description": "One owner of something, and how whomay knows.",
+        "required": [
+          "person",
+          "source",
+          "level"
+        ],
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/OwnerSubject",
+            "description": "Where the row sits: on the thing itself, or inherited from its\nresource or system."
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonRef"
+          },
+          "source": {
+            "$ref": "#/components/schemas/OwnerSource"
+          }
+        }
+      },
+      "OwnerSet": {
+        "type": "object",
+        "description": "Who owns something: the rows on it, and the ones that answer for it\nafter walking up to its resource and system.",
+        "required": [
+          "direct",
+          "resolved"
+        ],
+        "properties": {
+          "direct": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OwnerRow"
+            }
+          },
+          "resolved": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OwnerRow"
+            }
+          }
+        }
+      },
+      "OwnerSource": {
+        "type": "string",
+        "enum": [
+          "connector",
+          "manual"
+        ]
+      },
+      "OwnerSubject": {
+        "type": "string",
+        "enum": [
+          "system",
+          "resource",
+          "entitlement"
+        ]
       },
       "PersonDetail": {
         "type": "object",
@@ -1712,7 +1956,8 @@
           "accounts",
           "chain",
           "reports",
-          "lines"
+          "lines",
+          "owns"
         ],
         "properties": {
           "accounts": {
@@ -1745,6 +1990,13 @@
                 "type": "null"
               }
             ]
+          },
+          "owns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Owned"
+            },
+            "description": "Systems, resources and entitlements this person owns."
           },
           "person": {
             "$ref": "#/components/schemas/PersonRow"
@@ -1958,6 +2210,7 @@
         "required": [
           "system",
           "resource",
+          "owners",
           "entitlements"
         ],
         "properties": {
@@ -1966,6 +2219,13 @@
             "items": {
               "$ref": "#/components/schemas/EntitlementHolders"
             }
+          },
+          "owners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OwnerRow"
+            },
+            "description": "Who answers for this resource: its own owners, else the system's."
           },
           "resource": {
             "$ref": "#/components/schemas/ResourceRow"

@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 pub mod auth;
+pub mod owners;
 pub mod people;
 
 use std::collections::{HashMap, HashSet};
@@ -481,6 +482,8 @@ pub struct EntitlementHolders {
 pub struct ResourceDetail {
     pub system: SystemRef,
     pub resource: ResourceRow,
+    /// Who answers for this resource: its own owners, else the system's.
+    pub owners: Vec<whomay_db::owners::OwnerRow>,
     pub entitlements: Vec<EntitlementHolders>,
 }
 
@@ -545,6 +548,7 @@ async fn resource_detail(
         .collect();
     Ok(Json(ResourceDetail {
         system: system_ref(&system),
+        owners: whomay_db::owners::resource_owners(pool, resource.id).await?,
         resource,
         entitlements,
     }))
@@ -742,6 +746,9 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         people::duplicates,
         people::merge,
         people::set_user_identity,
+        owners::get_owners,
+        owners::add_owner,
+        owners::remove_owner,
         orphans,
         link_identity
     ),
@@ -786,6 +793,12 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         whomay_db::org::LineRow,
         whomay_db::org::OrgNode,
         whomay_db::org::Duplicate,
+        whomay_db::owners::OwnerRow,
+        whomay_db::owners::OwnerSource,
+        whomay_db::owners::OwnerSubject,
+        whomay_db::owners::Owned,
+        owners::OwnerSet,
+        owners::OwnerChange,
         AccountWithSystem,
         LinkIdentity,
         Overview
@@ -840,6 +853,12 @@ pub fn router(state: AppState, web_dir: Option<&FsPath>) -> Router {
         .route("/api/v1/people/{id}/manager", put(people::set_manager))
         .route("/api/v1/people/{id}/merge", post(people::merge))
         .route("/api/v1/org-chart", get(people::org_chart))
+        .route(
+            "/api/v1/owners",
+            get(owners::get_owners)
+                .put(owners::add_owner)
+                .delete(owners::remove_owner),
+        )
         .route(
             "/api/v1/users/{id}/identity",
             put(people::set_user_identity),

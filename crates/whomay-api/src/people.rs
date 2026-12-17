@@ -60,6 +60,8 @@ pub struct PersonDetail {
     pub lines: Vec<LineRow>,
     /// The person this one was merged into, when it was.
     pub merged_into: Option<PersonRef>,
+    /// Systems, resources and entitlements this person owns.
+    pub owns: Vec<whomay_db::owners::Owned>,
 }
 
 #[utoipa::path(
@@ -88,6 +90,7 @@ pub async fn person_detail(
         chain: org::chain_above(pool, id).await?,
         reports: org::direct_reports(pool, id).await?,
         lines: org::line_history(pool, id).await?,
+        owns: whomay_db::owners::owned_by(pool, id).await?,
         merged_into,
         person,
     }))

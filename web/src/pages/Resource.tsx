@@ -1,5 +1,6 @@
 import { Link, useParams } from "react-router";
-import { useResource } from "../api/client";
+import { useResource, type UserRow } from "../api/client";
+import { Owners } from "../components/Owners";
 import { PathChain } from "../components/PathChain";
 import { TimeAgo } from "../components/TimeAgo";
 import { EmptyRow, ErrorNotice, Loading, TableWrap } from "../components/Table";
@@ -10,7 +11,7 @@ const PURPOSE: Record<string, string> = {
   ownership: "Ownership",
 };
 
-export function ResourcePage() {
+export function ResourcePage({ user }: { user: UserRow }) {
   const { id = "" } = useParams();
   const q = useResource(id);
   if (q.isPending) return <Loading what="resource" />;
@@ -34,6 +35,7 @@ export function ResourcePage() {
             observed since <TimeAgo at={resource.since} />.
             {" "}{entitlements.length} {entitlements.length === 1 ? "entitlement" : "entitlements"}, {holders} {holders === 1 ? "holder" : "holders"} in all.
           </p>
+          <Owners kind="resource" id={resource.id} admin={user.role === "admin"} />
         </div>
       </div>
 

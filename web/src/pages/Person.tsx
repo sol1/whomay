@@ -11,7 +11,7 @@ export function PersonPage({ user }: { user: UserRow }) {
   const q = usePerson(id);
   if (q.isPending) return <Loading what="person" />;
   if (q.isError) return <ErrorNotice error={q.error} />;
-  const { person, accounts, lines, merged_into } = q.data;
+  const { person, accounts, lines, merged_into, owns } = q.data;
   const elsewhere = accounts.filter((a) => a.system.slug !== person.source_system?.slug);
   const admin = user.role === "admin";
   return (
@@ -70,6 +70,30 @@ export function PersonPage({ user }: { user: UserRow }) {
           ))}
         </tbody>
       </TableWrap>
+
+      {owns.length > 0 && (
+        <>
+          <h2>Owns</h2>
+          <p>What this person answers for. Owners approve requests and review who holds access to what they own.</p>
+          <TableWrap>
+            <thead><tr><th>What</th><th>Kind</th><th>System</th><th>How</th></tr></thead>
+            <tbody>
+              {owns.map((o) => (
+                <tr key={`${o.kind}-${o.id}`}>
+                  <td>
+                    {o.kind === "system" ? <Link to={`/systems/${o.system.slug}`}>{o.display_name}</Link>
+                      : o.kind === "resource" ? <Link to={`/resources/${o.id}`}>{o.display_name}</Link>
+                      : o.display_name}
+                  </td>
+                  <td className="muted">{o.kind === "system" ? "Whole system (default)" : o.kind === "resource" ? o.detail : `Entitlement on ${o.detail}`}</td>
+                  <td>{o.kind === "system" ? <span className="muted">—</span> : <Link to={`/systems/${o.system.slug}`}>{o.system.name}</Link>}</td>
+                  <td className="muted">{o.source === "connector" ? "The system says so" : "Set in whomay"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </TableWrap>
+        </>
+      )}
 
       {lines.length > 0 && (
         <>
