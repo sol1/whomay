@@ -30,6 +30,9 @@ export type Decision = Schemas["Decision"];
 export type AccessRequest = Schemas["Request"];
 export type RequestPreview = Schemas["RequestPreview"];
 export type RequestStatus = Schemas["RequestStatus"];
+export type LeaverCase = Schemas["LeaverCase"];
+export type LeaverItem = Schemas["LeaverItem"];
+export type ItemAction = Schemas["ItemAction"];
 export type UserRow = Schemas["UserRow"];
 export type Role = Schemas["Role"];
 export type Overview = Schemas["Overview"];
@@ -526,4 +529,69 @@ export function isStale(s: SystemSummary): boolean {
   if (!s.sync_interval_secs) return false;
   if (!s.last_success_at) return true;
   return Date.now() - new Date(s.last_success_at).getTime() > 2 * s.sync_interval_secs * 1000;
+}
+
+// ---- leavers ----
+
+export function useLeaverCases(status: "open" | "closed" | null) {
+  return useQuery({
+    queryKey: ["leavers", status],
+    queryFn: () => unwrap(api.GET("/api/v1/leavers", { params: { query: status ? { status } : {} } })),
+  });
+}
+
+export function useLeaverCase(id: string) {
+  return useQuery({
+    queryKey: ["leavers", "detail", id],
+    queryFn: () => unwrap(api.GET("/api/v1/leavers/{id}", { params: { path: { id } } })),
+    enabled: id !== "",
+  });
+}
+
+export function useMyLeaverItems() {
+  return useQuery({
+    queryKey: ["leavers", "mine"],
+    queryFn: () => unwrap(api.GET("/api/v1/leavers/mine")),
+    staleTime: 30_000,
+  });
+}
+
+function invalidateLeavers(client: ReturnType<typeof useQueryClient>) {
+  void client.invalidateQueries({ queryKey: ["leavers"] });
+  void client.invalidateQueries({ queryKey: ["people"] });
+  void client.invalidateQueries({ queryKey: ["overview"] });
+}
+
+export function useActOnLeaverItem() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, action, note }: { id: string; action: ItemAction; note?: string | null }) =>
+      unwrap(api.POST("/api/v1/leavers/items/{id}/act", { params: { path: { id } }, body: { action, note } })),
+    onSuccess: () => invalidateLeavers(client),
+  });
+}
+
+export function useRevokeLeaverItem() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => unwrap(api.POST("/api/v1/leavers/items/{id}/revoke", { params: { path: { id } } })),
+    onSettled: () => invalidateLeavers(client),
+  });
+}
+
+export function useRevokeLeaverCase(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => unwrap(api.POST("/api/v1/leavers/{id}/revoke-all", { params: { path: { id } } })),
+    onSettled: () => invalidateLeavers(client),
+  });
+}
+
+export function useCloseLeaverCase(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (note: string | null) =>
+      unwrap(api.POST("/api/v1/leavers/{id}/close", { params: { path: { id } }, body: { note } })),
+    onSuccess: () => invalidateLeavers(client),
+  });
 }

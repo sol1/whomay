@@ -945,3 +945,17 @@ ul.choices button.selected {
 .form textarea {
   resize: vertical;
 }
+
+/* Leavers */
+
+tr.group td {
+  border-top: 2px solid var(--line-strong);
+}
+
+tr.sub td:first-child {
+  padding-left: 2rem;
+}
+
+td.actions-col {
+  white-space: nowrap;
+}

@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 pub mod auth;
+pub mod leavers;
 pub mod owners;
 pub mod people;
 pub mod requests;
@@ -817,6 +818,13 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         requests::approve_request,
         requests::fulfil_request,
         requests::cancel_request,
+        leavers::list_cases,
+        leavers::my_leaver_items,
+        leavers::case_detail,
+        leavers::close_case,
+        leavers::act_on_item,
+        leavers::revoke_leaver_item,
+        leavers::revoke_case,
         orphans,
         link_identity,
         classify_account
@@ -886,6 +894,14 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         requests::Approver,
         requests::Approve,
         requests::Fulfil,
+        whomay_db::leavers::LeaverCase,
+        whomay_db::leavers::LeaverItem,
+        whomay_db::leavers::ItemKind,
+        whomay_db::leavers::ItemAction,
+        leavers::CaseDetail,
+        leavers::CloseCase,
+        leavers::Act,
+        leavers::RevokedAll,
         Classify,
         AccountWithSystem,
         LinkIdentity,
@@ -941,6 +957,19 @@ pub fn router(state: AppState, web_dir: Option<&FsPath>) -> Router {
         .route("/api/v1/people/{id}/manager", put(people::set_manager))
         .route("/api/v1/people/{id}/merge", post(people::merge))
         .route("/api/v1/org-chart", get(people::org_chart))
+        .route("/api/v1/leavers", get(leavers::list_cases))
+        .route("/api/v1/leavers/mine", get(leavers::my_leaver_items))
+        .route("/api/v1/leavers/{id}", get(leavers::case_detail))
+        .route("/api/v1/leavers/{id}/close", post(leavers::close_case))
+        .route(
+            "/api/v1/leavers/{id}/revoke-all",
+            post(leavers::revoke_case),
+        )
+        .route("/api/v1/leavers/items/{id}/act", post(leavers::act_on_item))
+        .route(
+            "/api/v1/leavers/items/{id}/revoke",
+            post(leavers::revoke_leaver_item),
+        )
         .route(
             "/api/v1/reviews",
             get(reviews::list_campaigns).post(reviews::create_campaign),

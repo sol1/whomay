@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { NavLink, Route, Routes, Link, useLocation } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { UNAUTHORIZED_EVENT, useAwaiting, useLogout, useMe, useMyReviews } from "./api/client";
+import { UNAUTHORIZED_EVENT, useAwaiting, useLogout, useMe, useMyLeaverItems, useMyReviews } from "./api/client";
 import { SearchForm } from "./components/SearchForm";
 import { HomePage } from "./pages/Home";
 import { SystemPage } from "./pages/System";
@@ -16,6 +16,8 @@ import { ReviewsPage } from "./pages/Reviews";
 import { CampaignPage } from "./pages/Campaign";
 import { RequestsPage } from "./pages/Requests";
 import { RequestPage } from "./pages/Request";
+import { LeaversPage } from "./pages/Leavers";
+import { LeaverCasePage } from "./pages/LeaverCase";
 
 export default function App() {
   const { pathname } = useLocation();
@@ -50,6 +52,7 @@ export default function App() {
             <NavLink to="/people">People</NavLink>
             <ReviewsLink />
             <RequestsLink />
+            <LeaversLink />
             {user.role === "admin" && <NavLink to="/admin">Admin</NavLink>}
           </nav>
           {pathname !== "/" && <SearchForm key={pathname} />}
@@ -71,6 +74,8 @@ export default function App() {
           <Route path="/reviews/:id" element={<CampaignPage user={user} />} />
           <Route path="/requests" element={<RequestsPage user={user} />} />
           <Route path="/requests/:id" element={<RequestPage user={user} />} />
+          <Route path="/leavers" element={<LeaversPage user={user} />} />
+          <Route path="/leavers/:id" element={<LeaverCasePage user={user} />} />
           <Route path="/search" element={<SearchPage />} />
           <Route path="/admin" element={<AdminPage user={user} />} />
           <Route path="*" element={<NotFound />} />
@@ -96,6 +101,16 @@ function RequestsLink() {
   return (
     <NavLink to="/requests">
       Requests{n > 0 && <span className="badge" title={`${n} waiting on you`}>{n}</span>}
+    </NavLink>
+  );
+}
+
+function LeaversLink() {
+  const mine = useMyLeaverItems();
+  const n = mine.data?.length ?? 0;
+  return (
+    <NavLink to="/leavers">
+      Leavers{n > 0 && <span className="badge" title={`${n} waiting on you`}>{n}</span>}
     </NavLink>
   );
 }

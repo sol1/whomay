@@ -84,7 +84,7 @@ function PeopleTable({ status, department, onDepartment }: { status: string | nu
           {q.data.length === 0 && (
             <EmptyRow cols={7}>
               {status === "deprovisioned"
-                ? "Nobody has left. A person counts as a leaver when their people-source account is gone."
+                ? <>Nobody has left. A person counts as a leaver when their people-source account is gone; what they still hold is then tracked under <Link to="/leavers">Leavers</Link>.</>
                 : <>No people yet. Mark a system as the people source under <Link to="/admin">Admin</Link> and sync it.</>}
             </EmptyRow>
           )}

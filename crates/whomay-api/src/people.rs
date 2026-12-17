@@ -62,6 +62,8 @@ pub struct PersonDetail {
     pub merged_into: Option<PersonRef>,
     /// Systems, resources and entitlements this person owns.
     pub owns: Vec<whomay_db::owners::Owned>,
+    /// For a leaver: the case tracking what they still hold.
+    pub leaver_case: Option<whomay_db::leavers::LeaverCase>,
 }
 
 #[utoipa::path(
@@ -91,6 +93,7 @@ pub async fn person_detail(
         reports: org::direct_reports(pool, id).await?,
         lines: org::line_history(pool, id).await?,
         owns: whomay_db::owners::owned_by(pool, id).await?,
+        leaver_case: whomay_db::leavers::case_for_person(pool, id).await?,
         merged_into,
         person,
     }))

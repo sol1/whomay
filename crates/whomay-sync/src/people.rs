@@ -39,6 +39,12 @@ pub struct CorrelationReport {
     /// People created from a privileged account and now folded into the
     /// person behind the regular one.
     pub people_folded: usize,
+    /// Leaver cases opened for people who still hold something.
+    pub leaver_cases_opened: usize,
+    /// Accounts and grants newly listed in open leaver cases.
+    pub leaver_items_added: usize,
+    /// Leaver cases closed: nothing left, or the person is back.
+    pub leaver_cases_closed: usize,
 }
 
 struct SourceAccount {
@@ -262,6 +268,12 @@ pub async fn correlate(pool: &PgPool, org_id: Uuid) -> sqlx::Result<CorrelationR
     .execute(pool)
     .await?
     .rows_affected() as usize;
+
+    // What leavers still hold becomes work to do.
+    let leavers = whomay_db::leavers::reconcile(pool, org_id).await?;
+    report.leaver_cases_opened = leavers.cases_opened;
+    report.leaver_items_added = leavers.items_added;
+    report.leaver_cases_closed = leavers.cases_closed;
 
     Ok(report)
 }

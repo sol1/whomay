@@ -875,6 +875,8 @@ pub struct Overview {
     pub unowned_resources: i64,
     /// Current accounts classified privileged.
     pub privileged_accounts: i64,
+    /// Leavers whose accounts and grants are still being removed.
+    pub open_leaver_cases: i64,
 }
 
 pub async fn overview(pool: &PgPool, org_id: Uuid) -> sqlx::Result<Overview> {
@@ -892,8 +894,7 @@ pub async fn overview(pool: &PgPool, org_id: Uuid) -> sqlx::Result<Overview> {
               where s.org_id = $1 and a.identity_id is null and upper_inf(a.validity)) as orphans,
             (select count(*) from identity i where i.org_id = $1 and upper_inf(i.validity)
                 and i.status = 'deprovisioned'
-                and exists (select 1 from account a where a.identity_id = i.id and upper_inf(a.validity)
-                             and (i.source_system_id is null or a.system_id <> i.source_system_id))) as leavers_with_access,
+                and exists (select 1 from account a where a.identity_id = i.id and upper_inf(a.validity))) as leavers_with_access,
             (select count(*) from account a join system s on s.id = a.system_id
               where s.org_id = $1 and upper_inf(a.validity) and a.classification = 'privileged') as privileged_accounts,
             (select count(*) from system s where s.org_id = $1 and s.sync_interval_secs is not null
@@ -906,6 +907,7 @@ pub async fn overview(pool: &PgPool, org_id: Uuid) -> sqlx::Result<Overview> {
     .await?;
     Ok(Overview {
         unowned_resources: crate::owners::unowned_resources(pool, org_id).await?,
+        open_leaver_cases: crate::leavers::open_cases(pool, org_id).await?,
         systems: row.get("systems"),
         accounts: row.get("accounts"),
         grants: row.get("grants"),

@@ -35,6 +35,11 @@ requests, approvals, certification campaigns, policy and simulation.
 - Access requests: the target's manager and the owners approve; fulfilment
   through the connector where a system allows whomay to make changes, or
   by hand with the next sync as proof.
+- Leaver cases: when the people source drops someone, every account and
+  grant they still hold anywhere becomes a case, each item handed to the
+  owner that answers for it. Whomay revokes where it may, people report
+  what they removed by hand or keep on purpose, and each sync confirms
+  what is gone until the case closes itself.
 - Scheduled syncs per system, with stale warnings, plus manual runs.
 - A web console with local login and two roles (admin, viewer): systems and
   their syncs, people, accounts, resources, grants, and for any account or
@@ -126,6 +131,8 @@ server still starts and serves `/healthz` and the OpenAPI document.
 | `GET /api/v1/search?q=` | people, accounts and resources by name, identifier, login or email |
 | `GET /api/v1/people`, `/people/{id}` | people and their accounts across systems; `?status=deprovisioned` for leavers |
 | `GET /api/v1/accounts/orphans` | accounts linked to nobody |
+| `GET /api/v1/leavers`, `/leavers/{id}`, `/leavers/mine` | leaver cases, their items, and the items waiting on the signed-in user |
+| `POST /api/v1/leavers/items/{id}/act`, `…/revoke`, `/leavers/{id}/revoke-all`, `/leavers/{id}/close` | report a hand removal or keep an item; revoke through the connector; close a case (admin) |
 | `PUT /api/v1/accounts/{id}/identity` | link or unlink an account by hand (admin) |
 | `GET /api/v1/overview` | headline numbers |
 | `POST/PUT /api/v1/systems…`, `/users…`, `/auth/…` | registration, schedules, users, login |

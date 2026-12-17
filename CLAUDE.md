@@ -21,8 +21,11 @@ workspace, PostgreSQL, web frontend. Pre-alpha.
   scheduler, and provisioning through the connector (`provision.rs`,
   only for systems with `provisioning` on).
 - `crates/whomay-db` modules: `org` (reporting lines, merge), `owners`,
-  `reviews`, `requests`, `users`, `queries`. Anything that points at a
-  person by column must be listed in `MERGE_FOLLOWERS`.
+  `reviews`, `requests`, `leavers`, `users`, `queries`. Anything that
+  points at a person by column must be listed in `MERGE_FOLLOWERS`.
+- Leaver cases are reconciled at the end of every correlation
+  (`leavers::reconcile`): items are never cleared by hand, only by a sync
+  showing the account or grant gone. Read ADR-0009.
 - API handler functions need unique names across modules: utoipa keys
   operations by function name, so `reviews::list` and `requests::list`
   would overwrite each other in the document.

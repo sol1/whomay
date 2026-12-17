@@ -17,6 +17,11 @@ const TONE: Record<string, "ok" | "warn" | "bad" | ""> = {
   cancelled: "",
   keep: "ok",
   remove: "bad",
+  open: "warn",
+  closed: "",
+  cleared: "ok",
+  kept: "",
+  waiting: "warn",
 };
 
 const LABEL: Record<string, string> = {
@@ -38,6 +43,11 @@ const LABEL: Record<string, string> = {
   cancelled: "Withdrawn",
   keep: "Keep",
   remove: "Remove",
+  open: "Open",
+  closed: "Closed",
+  cleared: "Gone",
+  kept: "Kept",
+  waiting: "Waiting for sync",
 };
 
 export function StatusPill({ status }: { status: string | null | undefined }) {

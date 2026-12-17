@@ -18,8 +18,7 @@ export function PersonPage({ user }: { user: UserRow }) {
   const q = usePerson(id);
   if (q.isPending) return <Loading what="person" />;
   if (q.isError) return <ErrorNotice error={q.error} />;
-  const { person, accounts, lines, merged_into, owns } = q.data;
-  const elsewhere = accounts.filter((a) => a.system.slug !== person.source_system?.slug);
+  const { person, accounts, lines, merged_into, owns, leaver_case } = q.data;
   const admin = user.role === "admin";
   return (
     <>
@@ -43,9 +42,15 @@ export function PersonPage({ user }: { user: UserRow }) {
               This person was merged into <Link to={`/people/${merged_into.id}`}>{merged_into.display_name}</Link>. Everything they had is there now.
             </div>
           )}
-          {person.status === "deprovisioned" && elsewhere.length > 0 && (
+          {leaver_case && leaver_case.status === "open" && (
             <div className="notice bad" style={{ marginTop: "0.75rem" }}>
-              This person has left but still holds {elsewhere.length} {elsewhere.length === 1 ? "account" : "accounts"} elsewhere.
+              This person has left but still holds {leaver_case.open + leaver_case.waiting} of {leaver_case.items} things whomay knows about.{" "}
+              <Link to={`/leavers/${leaver_case.id}`}>Open the leaver case</Link>.
+            </div>
+          )}
+          {leaver_case && leaver_case.status === "closed" && (
+            <div className="notice" style={{ marginTop: "0.75rem" }}>
+              Left; the <Link to={`/leavers/${leaver_case.id}`}>leaver case</Link> is closed{leaver_case.kept > 0 && <>, with {leaver_case.kept} {leaver_case.kept === 1 ? "thing" : "things"} kept on purpose</>}.
             </div>
           )}
           <dl className="facts">

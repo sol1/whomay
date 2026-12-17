@@ -132,6 +132,118 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/leavers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_cases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/leavers/items/{id}/act": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["act_on_item"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/leavers/items/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["revoke_leaver_item"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/leavers/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["my_leaver_items"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/leavers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["case_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/leavers/{id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["close_case"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/leavers/{id}/revoke-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["revoke_case"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/org-chart": {
         parameters: {
             query?: never;
@@ -736,6 +848,14 @@ export interface components {
             grants: number;
             system: components["schemas"]["SystemRef"];
         };
+        Act: {
+            /**
+             * @description `manual`: removed by hand, the next sync confirms. `kept`: it stays
+             *     on purpose.
+             */
+            action: components["schemas"]["ItemAction"];
+            note?: string | null;
+        };
         Approval: {
             approver?: components["schemas"]["PersonRef"] | null;
             /** Format: date-time */
@@ -804,6 +924,10 @@ export interface components {
             /** Format: uuid */
             id: string;
         };
+        CaseDetail: {
+            case: components["schemas"]["LeaverCase"];
+            items: components["schemas"]["LeaverItem"][];
+        };
         ChangePassword: {
             current_password: string;
             new_password: string;
@@ -814,6 +938,10 @@ export interface components {
              *     to the system's rule.
              */
             classification?: string | null;
+        };
+        CloseCase: {
+            /** @description Why it is closed with things still in it. */
+            note?: string | null;
         };
         CreateCampaign: {
             /**
@@ -932,6 +1060,98 @@ export interface components {
             account: components["schemas"]["PrincipalSummary"];
             paths: components["schemas"]["EntitlementBrief"][][];
         };
+        /**
+         * @description What somebody did about an item. Clearing is observed, not declared.
+         * @enum {string}
+         */
+        ItemAction: "revoked" | "manual" | "kept";
+        /** @enum {string} */
+        ItemKind: "account" | "grant";
+        LeaverCase: {
+            /**
+             * Format: int64
+             * @description Items a sync has shown gone.
+             */
+            cleared: number;
+            close_note?: string | null;
+            /** Format: date-time */
+            closed_at?: string | null;
+            /** @description Who closed it; none means whomay did, because nothing was left. */
+            closed_by?: string | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            items: number;
+            /**
+             * Format: int64
+             * @description Items kept on purpose.
+             */
+            kept: number;
+            /**
+             * Format: date-time
+             * @description When the people source stopped listing them.
+             */
+            left_at?: string | null;
+            /**
+             * Format: int64
+             * @description Items nobody has acted on yet.
+             */
+            open: number;
+            /** Format: date-time */
+            opened_at: string;
+            person: components["schemas"]["PersonRef"];
+            /** @description `open` or `closed`. */
+            status: string;
+            /** @description Systems the leaver still has something in. */
+            systems: string[];
+            /**
+             * Format: int64
+             * @description Items revoked or done by hand, not yet confirmed by a sync.
+             */
+            waiting: number;
+        };
+        LeaverItem: {
+            /** @description `regular`, `privileged` or `service`. */
+            account_classification?: string | null;
+            /** Format: uuid */
+            account_id: string;
+            /** @description The account's email or login. */
+            account_identifier?: string | null;
+            account_name: string;
+            /** Format: date-time */
+            acted_at?: string | null;
+            acted_by?: string | null;
+            action?: components["schemas"]["ItemAction"] | null;
+            assignee?: components["schemas"]["PersonRef"] | null;
+            /** Format: uuid */
+            case_id: string;
+            /** @description A sync has shown it gone. */
+            cleared: boolean;
+            /** Format: date-time */
+            cleared_at?: string | null;
+            entitlement?: components["schemas"]["EntitlementSummary"] | null;
+            /** @description The last failed revoke. */
+            error?: string | null;
+            /** Format: uuid */
+            grant_id?: string | null;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["ItemKind"];
+            note?: string | null;
+            /** @description The leaver. */
+            person: components["schemas"]["PersonRef"];
+            /**
+             * @description Whomay may revoke this itself: a grant in a system with
+             *     provisioning on.
+             */
+            provisionable: boolean;
+            /**
+             * Format: date-time
+             * @description When the account or grant was first seen.
+             */
+            since: string;
+            system: components["schemas"]["SystemRef"];
+        };
         /** @description One past or present reporting line. */
         LineRow: {
             /** Format: date-time */
@@ -996,6 +1216,11 @@ export interface components {
              * @description Deprovisioned people who still have current accounts somewhere.
              */
             leavers_with_access: number;
+            /**
+             * Format: int64
+             * @description Leavers whose accounts and grants are still being removed.
+             */
+            open_leaver_cases: number;
             /**
              * Format: int64
              * @description Current accounts with no person.
@@ -1070,6 +1295,7 @@ export interface components {
             accounts: components["schemas"]["AccountWithSystem"][];
             /** @description Managers above this person, nearest first. */
             chain: components["schemas"]["PersonRef"][];
+            leaver_case?: components["schemas"]["LeaverCase"] | null;
             /** @description Past and present reporting lines, newest first. */
             lines: components["schemas"]["LineRow"][];
             merged_into?: components["schemas"]["PersonRef"] | null;
@@ -1257,6 +1483,17 @@ export interface components {
         };
         /** @enum {string} */
         ReviewKind: "manager" | "owner";
+        RevokedAll: {
+            /** @description Grants whose revoke failed; each item carries its error. */
+            failed: number;
+            /**
+             * @description Open items whomay cannot touch: accounts, and grants in systems
+             *     without provisioning.
+             */
+            left: number;
+            /** @description Grants the connectors were asked to take away. */
+            sent: number;
+        };
         /** @enum {string} */
         Role: "admin" | "viewer";
         /** @description One search result: an account or a resource somewhere. */
@@ -1644,6 +1881,253 @@ export interface operations {
             };
             /** @description Current password wrong */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_cases: {
+        parameters: {
+            query?: {
+                /** @description `open` or `closed`; omit for both. */
+                status?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Leaver cases, open first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaverCase"][];
+                };
+            };
+        };
+    };
+    act_on_item: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Item id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Act"];
+            };
+        };
+        responses: {
+            /** @description Recorded */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaverItem"];
+                };
+            };
+            /** @description Revoking is done through the revoke route */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not yours to decide */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown item, or its case is closed */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    revoke_leaver_item: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Item id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The connector was asked to take the grant away; the next sync confirms */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaverItem"];
+                };
+            };
+            /** @description An account item, already gone, or provisioning off */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown item */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The connector refused or failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    my_leaver_items: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Open items waiting on the signed-in user; for admins, also the ones nobody owns */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaverItem"][];
+                };
+            };
+        };
+    };
+    case_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Case id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The case and every account and grant in it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseDetail"];
+                };
+            };
+            /** @description Unknown case */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    close_case: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Case id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloseCase"];
+            };
+        };
+        responses: {
+            /** @description Case closed; what is left stays as it is */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaverCase"];
+                };
+            };
+            /** @description Unknown or already closed case */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    revoke_case: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Case id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every open grant whomay may revoke was sent to its connector */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevokedAll"];
+                };
+            };
+            /** @description Unknown case */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
