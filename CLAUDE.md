@@ -18,8 +18,10 @@ workspace, PostgreSQL, web frontend. Pre-alpha.
   into the bitemporal tables; owns the sync_run lifecycle, correlation of
   accounts into people and reporting lines (`people.rs`), account
   classification (`classify.rs`: regular, privileged, service), the
-  scheduler, and provisioning through the connector (`provision.rs`,
-  only for systems with `provisioning` on).
+  scheduler, provisioning through the connector (`provision.rs`,
+  only for systems with `provisioning` on), mail delivery (`mail.rs`),
+  and Entra profile enrichment from Microsoft Graph (`entra.rs`, after
+  every `baton-ms365` sync, because that connector omits the manager).
 - `crates/whomay-db` modules: `org` (reporting lines, merge), `owners`,
   `reviews`, `requests`, `leavers`, `users`, `queries`. Anything that
   points at a person by column must be listed in `MERGE_FOLLOWERS`.

@@ -1,4 +1,5 @@
-# whomay-server with the Baton connectors it is tested against.
+# whomay-server with the Baton connectors it ships: JumpCloud, Entra ID
+# (baton-ms365) and the demo.
 #
 #   docker compose up --build          # UI and API on http://127.0.0.1:8080
 #   docker compose run --rm server sync --system jumpcloud --connector baton-jumpcloud
@@ -22,6 +23,11 @@ ARG BATON_JUMPCLOUD_VERSION=v0.2.1
 # (baton-jumpcloud_0.2.1_checksums.txt on the GitHub release).
 ARG BATON_JUMPCLOUD_SHA256_AMD64=a1ffca8d22e22442c61540330abee6e36f4369fe2b3dc81eccd5969e554788b8
 ARG BATON_JUMPCLOUD_SHA256_ARM64=07ee0e155ee795d6fd8f5c04cc4e685dac1dcca1c5617f2ed0edb067d802be37
+# baton-ms365 reads Microsoft Entra ID (users, groups, directory roles)
+# through Microsoft Graph.
+ARG BATON_MS365_VERSION=v0.4.0
+ARG BATON_MS365_SHA256_AMD64=9c3f743eb5a62966a93cfcfd3f7940e53d46c2ffaff255803ef182b54bac8137
+ARG BATON_MS365_SHA256_ARM64=b88ca8e1856063bfa87c20f9d1440464a7e2194b7600f873bbd5c7a6a579d58a
 # baton-demo needs no credentials: it fabricates a small tenant, which is
 # handy for trying the console and for the connector host test.
 ARG BATON_DEMO_VERSION=v0.13.0
@@ -40,8 +46,10 @@ RUN set -eu; \
     }; \
     case "$arch" in \
       amd64) fetch baton-jumpcloud "$BATON_JUMPCLOUD_VERSION" "$BATON_JUMPCLOUD_SHA256_AMD64"; \
+             fetch baton-ms365 "$BATON_MS365_VERSION" "$BATON_MS365_SHA256_AMD64"; \
              fetch baton-demo "$BATON_DEMO_VERSION" "$BATON_DEMO_SHA256_AMD64" ;; \
       arm64) fetch baton-jumpcloud "$BATON_JUMPCLOUD_VERSION" "$BATON_JUMPCLOUD_SHA256_ARM64"; \
+             fetch baton-ms365 "$BATON_MS365_VERSION" "$BATON_MS365_SHA256_ARM64"; \
              fetch baton-demo "$BATON_DEMO_VERSION" "$BATON_DEMO_SHA256_ARM64" ;; \
       *) echo "unsupported TARGETARCH ${arch}" >&2; exit 1 ;; \
     esac

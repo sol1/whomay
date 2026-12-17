@@ -14,6 +14,7 @@
 #![forbid(unsafe_code)]
 
 pub mod classify;
+pub mod entra;
 pub mod ingest;
 pub mod mail;
 pub mod people;
@@ -155,6 +156,30 @@ pub async fn sync_system(pool: &PgPool, system: &SystemRow) -> Result<IngestRepo
     tracing::info!(system = %system.slug, ?summary, "connector finished; ingesting");
     let report = ingest::ingest_into(pool, system.id, run_id, &sink.0).await?;
     tracing::info!(system = %system.slug, ?report, "sync recorded");
+    // Entra's connector leaves the manager and the rest of the profile
+    // out; read them from Graph before people are correlated.
+    if entra::applies(system) {
+        match entra::enrich(pool, system).await {
+            Ok(enriched) => {
+                tracing::info!(system = %system.slug, ?enriched, "profiles read from Microsoft Graph");
+                sqlx::query("update sync_run set stats = stats || jsonb_build_object('graph_profile', $2::jsonb) where id = $1")
+                    .bind(run_id)
+                    .bind(entra::report_json(&enriched))
+                    .execute(pool)
+                    .await
+                    .map_err(ingest::IngestError::from)?;
+            }
+            Err(error) => {
+                tracing::warn!(system = %system.slug, %error, "profiles not read from Microsoft Graph");
+                sqlx::query("update sync_run set stats = stats || jsonb_build_object('graph_profile_error', $2::text) where id = $1")
+                    .bind(run_id)
+                    .bind(error.to_string())
+                    .execute(pool)
+                    .await
+                    .map_err(ingest::IngestError::from)?;
+            }
+        }
+    }
     // A sync just happened, scheduled or not: the next one is an interval away.
     sqlx::query(
         "update system set next_sync_at = now() + make_interval(secs => sync_interval_secs)

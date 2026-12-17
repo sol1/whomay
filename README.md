@@ -43,6 +43,10 @@ requests, approvals, certification campaigns, policy and simulation.
 - Notifications: reviewers, approvers and owners are told by email when
   something waits on them, requesters how it went; without mail configured
   the messages are still recorded under Admin.
+- Connectors in the image: JumpCloud, Microsoft Entra ID (`baton-ms365`,
+  with managers, titles and departments read from Microsoft Graph, which
+  the connector leaves out) and the Baton demo. Any other Baton connector
+  binary works too.
 - Single sign-on through the organisation's OpenID Connect provider
   (JumpCloud, Entra ID, Okta and the like), creating a viewer login for
   anyone the people source knows. Roles stay whomay's to give.
@@ -105,6 +109,33 @@ printing a report of what was new, changed and closed. After that,
 Connector secrets never go in the database. A system's `BATON_*` settings
 are read from the server's environment with the upper-cased slug as prefix:
 `JUMPCLOUD_BATON_API_KEY` reaches `baton-jumpcloud` as `BATON_API_KEY`.
+
+## Microsoft Entra ID
+
+Register an application in Entra (App registrations, New registration,
+no redirect URI), add a client secret, and under API permissions grant
+these **application** permissions for Microsoft Graph, then press "Grant
+admin consent": `User.Read.All`, `Group.Read.All`, and
+`RoleManagement.Read.Directory`. To let whomay add and remove members
+(provisioning), use `Group.ReadWrite.All` and `RoleManagement.ReadWrite.Directory`
+instead. Then:
+
+```sh
+# in .env
+ENTRA_BATON_MS365_TENANT_ID=<directory (tenant) id>
+ENTRA_BATON_MS365_CLIENT_ID=<application (client) id>
+ENTRA_BATON_MS365_CLIENT_SECRET=<the secret's value>
+
+docker compose run --rm server sync --system entra --name "Entra ID" --connector baton-ms365 --identity-source --every 3600
+```
+
+The connector syncs users, groups and directory roles. It does not
+report who manages whom, or titles and departments, so after each sync
+whomay reads those from Graph with the same credentials (`User.Read.All`
+covers it) and the org chart fills in from Entra's manager field. Set
+`"graph_profile": false` in the system's config to turn that off. Drop
+`--identity-source` when JumpCloud or another directory remains the
+source of people; Entra accounts are then matched to them by email.
 
 ## Quick start: from source
 
