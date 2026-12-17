@@ -19,7 +19,9 @@ use crate::{ApiError, AppState, ErrorBody, org, pool};
     path = "/api/v1/reviews",
     responses((status = 200, description = "Review campaigns, open first", body = Vec<Campaign>))
 )]
-pub async fn list(State(state): State<AppState>) -> Result<Json<Vec<Campaign>>, ApiError> {
+pub async fn list_campaigns(
+    State(state): State<AppState>,
+) -> Result<Json<Vec<Campaign>>, ApiError> {
     let pool = pool(&state)?;
     Ok(Json(reviews::list_campaigns(pool, org(&state)?).await?))
 }
@@ -30,6 +32,9 @@ pub struct CreateCampaign {
     pub kind: ReviewKind,
     /// Slug of the one system to review; omit for every system.
     pub system: Option<String>,
+    /// Only grants held by privileged accounts.
+    #[serde(default)]
+    pub privileged_only: bool,
     /// When decisions are wanted by (RFC 3339).
     #[serde(default, with = "time::serde::rfc3339::option")]
     pub due_at: Option<time::OffsetDateTime>,
@@ -45,7 +50,7 @@ pub struct CreateCampaign {
         (status = 404, description = "Unknown system", body = ErrorBody),
     )
 )]
-pub async fn create(
+pub async fn create_campaign(
     State(state): State<AppState>,
     admin: Admin,
     Json(body): Json<CreateCampaign>,
@@ -71,6 +76,7 @@ pub async fn create(
         name,
         body.kind,
         system_id,
+        body.privileged_only,
         body.due_at,
         admin.0.id,
     )
@@ -102,7 +108,7 @@ pub struct CampaignDetail {
         (status = 404, description = "Unknown campaign", body = ErrorBody),
     )
 )]
-pub async fn detail(
+pub async fn campaign_detail(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
     Query(q): Query<ItemsQuery>,
@@ -127,7 +133,7 @@ pub async fn detail(
     path = "/api/v1/reviews/mine",
     responses((status = 200, description = "Pending items waiting on the signed-in user, across open campaigns", body = Vec<ReviewItem>))
 )]
-pub async fn mine(
+pub async fn my_reviews(
     State(state): State<AppState>,
     user: CurrentUser,
 ) -> Result<Json<Vec<ReviewItem>>, ApiError> {
@@ -147,7 +153,7 @@ pub async fn mine(
         (status = 404, description = "Unknown or already closed campaign", body = ErrorBody),
     )
 )]
-pub async fn close(
+pub async fn close_campaign(
     State(state): State<AppState>,
     admin: Admin,
     Path(id): Path<Uuid>,
@@ -186,7 +192,7 @@ pub struct Decided {
         (status = 400, description = "Pending is not a decision", body = ErrorBody),
     )
 )]
-pub async fn decide(
+pub async fn decide_items(
     State(state): State<AppState>,
     user: CurrentUser,
     Json(body): Json<Decide>,
@@ -216,4 +222,50 @@ pub async fn decide(
         .filter(|n| !n.is_empty());
     let changed = reviews::decide(pool, &body.ids, body.decision, note, user.0.id, only).await?;
     Ok(Json(Decided { changed }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/reviews/items/{id}/revoke",
+    params(("id" = Uuid, Path, description = "Review item id")),
+    responses(
+        (status = 200, description = "The connector was asked to take the grant away; the next sync confirms", body = ReviewItem),
+        (status = 400, description = "Not decided as remove, already gone, or provisioning off", body = ErrorBody),
+        (status = 404, description = "Unknown item", body = ErrorBody),
+        (status = 502, description = "The connector refused or failed", body = ErrorBody),
+    )
+)]
+pub async fn revoke_item(
+    State(state): State<AppState>,
+    admin: Admin,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ReviewItem>, ApiError> {
+    let pool = pool(&state)?;
+    let item = reviews::item(pool, id)
+        .await?
+        .ok_or_else(|| ApiError::NotFound(format!("review item {id}")))?;
+    if item.decision != Decision::Remove {
+        return Err(ApiError::BadRequest(
+            "only a grant decided as remove can be revoked".into(),
+        ));
+    }
+    if !item.held {
+        return Err(ApiError::BadRequest("the grant is already gone".into()));
+    }
+    let system = crate::system(pool, &item.system.slug).await?;
+    if !system.provisioning {
+        return Err(ApiError::BadRequest(format!(
+            "whomay may not make changes in {}; turn provisioning on for the system, or remove it there by hand",
+            system.name
+        )));
+    }
+    whomay_sync::provision::revoke(pool, &system, item.grant_id)
+        .await
+        .map_err(|e| ApiError::Upstream(e.to_string()))?;
+    let note = format!("revoke sent by {}", admin.0.username);
+    reviews::decide(pool, &[id], Decision::Remove, Some(&note), admin.0.id, None).await?;
+    reviews::item(pool, id)
+        .await?
+        .map(Json)
+        .ok_or_else(|| ApiError::NotFound(format!("review item {id}")))
 }

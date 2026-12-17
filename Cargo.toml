@@ -10,6 +10,7 @@ repository = "https://github.com/whomay-project/whomay"
 rust-version = "1.85"
 
 [workspace.dependencies]
+regex = "1"
 whomay-core = { path = "crates/whomay-core" }
 whomay-db = { path = "crates/whomay-db" }
 whomay-api = { path = "crates/whomay-api" }

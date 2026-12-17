@@ -27,6 +27,9 @@ export type Campaign = Schemas["Campaign"];
 export type ReviewItem = Schemas["ReviewItem"];
 export type ReviewKind = Schemas["ReviewKind"];
 export type Decision = Schemas["Decision"];
+export type AccessRequest = Schemas["Request"];
+export type RequestPreview = Schemas["RequestPreview"];
+export type RequestStatus = Schemas["RequestStatus"];
 export type UserRow = Schemas["UserRow"];
 export type Role = Schemas["Role"];
 export type Overview = Schemas["Overview"];
@@ -363,7 +366,7 @@ export function useMyReviews() {
 export function useCreateCampaign() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (body: { name: string; kind: ReviewKind; system?: string | null; due_at?: string | null }) =>
+    mutationFn: (body: { name: string; kind: ReviewKind; system?: string | null; privileged_only?: boolean; due_at?: string | null }) =>
       unwrap(api.POST("/api/v1/reviews", { body })),
     onSuccess: () => client.invalidateQueries({ queryKey: ["reviews"] }),
   });
@@ -383,6 +386,103 @@ export function useDecide() {
     mutationFn: (body: { ids: string[]; decision: Decision; note?: string | null }) =>
       unwrap(api.POST("/api/v1/reviews/decide", { body })),
     onSuccess: () => client.invalidateQueries({ queryKey: ["reviews"] }),
+  });
+}
+
+export function useRevokeItem() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => unwrap(api.POST("/api/v1/reviews/items/{id}/revoke", { params: { path: { id } } })),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["reviews"] }),
+  });
+}
+
+// ---- requests ----
+
+export function useRequests(all: boolean) {
+  return useQuery({
+    queryKey: ["requests", all],
+    queryFn: () => unwrap(api.GET("/api/v1/requests", { params: { query: { all } } })),
+  });
+}
+
+export function useAwaiting() {
+  return useQuery({
+    queryKey: ["requests", "awaiting"],
+    queryFn: () => unwrap(api.GET("/api/v1/requests/awaiting")),
+    staleTime: 30_000,
+  });
+}
+
+export function useRequest(id: string) {
+  return useQuery({
+    queryKey: ["requests", "detail", id],
+    queryFn: () => unwrap(api.GET("/api/v1/requests/{id}", { params: { path: { id } } })),
+  });
+}
+
+export function useRequestPreview(identity_id: string | null, entitlement_id: string | null) {
+  return useQuery({
+    queryKey: ["requests", "preview", identity_id, entitlement_id],
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/v1/requests/preview", {
+          params: { query: { identity_id: identity_id ?? "", entitlement_id: entitlement_id ?? "" } },
+        }),
+      ),
+    enabled: !!identity_id && !!entitlement_id,
+  });
+}
+
+function invalidateRequests(client: ReturnType<typeof useQueryClient>) {
+  void client.invalidateQueries({ queryKey: ["requests"] });
+}
+
+export function useCreateRequest() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { identity_id?: string | null; account_id?: string | null; entitlement_id: string; justification: string }) =>
+      unwrap(api.POST("/api/v1/requests", { body })),
+    onSuccess: () => invalidateRequests(client),
+  });
+}
+
+export function useApproveRequest(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { approve: boolean; note?: string | null }) =>
+      unwrap(api.POST("/api/v1/requests/{id}/approve", { params: { path: { id } }, body })),
+    onSuccess: () => invalidateRequests(client),
+  });
+}
+
+export function useFulfilRequest(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (manual: boolean) =>
+      unwrap(api.POST("/api/v1/requests/{id}/fulfil", { params: { path: { id } }, body: { manual } })),
+    onSuccess: () => invalidateRequests(client),
+  });
+}
+
+export function useCancelRequest(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => unwrap(api.POST("/api/v1/requests/{id}/cancel", { params: { path: { id } } })),
+    onSuccess: () => invalidateRequests(client),
+  });
+}
+
+export function useClassifyAccount(accountId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (classification: string | null) =>
+      unwrap(api.PUT("/api/v1/accounts/{id}/classification", { params: { path: { id: accountId } }, body: { classification } })),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["accounts", accountId] });
+      void client.invalidateQueries({ queryKey: ["people"] });
+      void client.invalidateQueries({ queryKey: ["overview"] });
+    },
   });
 }
 

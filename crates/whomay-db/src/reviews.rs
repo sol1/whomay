@@ -67,6 +67,8 @@ pub struct Campaign {
     pub kind: ReviewKind,
     /// The system reviewed, or every system.
     pub system: Option<SystemRef>,
+    /// Only grants held by privileged accounts.
+    pub privileged_only: bool,
     /// `open` or `closed`.
     pub status: String,
     #[serde(with = "time::serde::rfc3339::option")]
@@ -88,6 +90,7 @@ pub struct Campaign {
 
 const CAMPAIGN_SELECT: &str = "
     select c.id, c.name, c.kind::text as kind, c.status::text as status, c.due_at, c.created_at, c.closed_at,
+           c.privileged_only,
            s.slug as system_slug, s.name as system_name,
            (select count(*) from review_item i where i.campaign_id = c.id) as items,
            (select count(*) from review_item i where i.campaign_id = c.id and i.decision = 'pending') as pending,
@@ -109,6 +112,7 @@ fn campaign_from(r: &sqlx::postgres::PgRow) -> Campaign {
             slug,
             name: r.get("system_name"),
         }),
+        privileged_only: r.get("privileged_only"),
         status: r.get("status"),
         due_at: r.get("due_at"),
         created_at: r.get("created_at"),
@@ -144,19 +148,21 @@ pub async fn campaign(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<Campaign>>
 
 /// Opens a campaign and builds its items from every current account grant
 /// in scope. Returns the campaign.
+#[allow(clippy::too_many_arguments)]
 pub async fn create_campaign(
     pool: &PgPool,
     org_id: Uuid,
     name: &str,
     kind: ReviewKind,
     system_id: Option<Uuid>,
+    privileged_only: bool,
     due_at: Option<OffsetDateTime>,
     created_by: Uuid,
 ) -> sqlx::Result<Campaign> {
     let mut tx = pool.begin().await?;
     let id: Uuid = sqlx::query_scalar(
-        "insert into review_campaign (org_id, name, kind, system_id, due_at, created_by)
-         values ($1, $2, $3::review_kind, $4, $5, $6) returning id",
+        "insert into review_campaign (org_id, name, kind, system_id, privileged_only, due_at, created_by)
+         values ($1, $2, $3::review_kind, $4, $7, $5, $6) returning id",
     )
     .bind(org_id)
     .bind(name)
@@ -164,6 +170,7 @@ pub async fn create_campaign(
     .bind(system_id)
     .bind(due_at)
     .bind(created_by)
+    .bind(privileged_only)
     .fetch_one(&mut *tx)
     .await?;
     // The holder's person and, for manager reviews, their manager. For
@@ -197,12 +204,14 @@ pub async fn create_campaign(
            join account a on g.principal_kind = 'account' and a.id = g.principal_id and upper_inf(a.validity)
            left join identity h on h.id = a.identity_id
           where s.org_id = $2 and upper_inf(g.validity) and g.status = 'observed'
-            and ($3::uuid is null or s.id = $3)"
+            and ($3::uuid is null or s.id = $3)
+            and (not $4 or a.classification = 'privileged')"
     );
     sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(id)
         .bind(org_id)
         .bind(system_id)
+        .bind(privileged_only)
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
@@ -230,6 +239,8 @@ pub struct ReviewItem {
     pub grant_id: Uuid,
     pub account_id: Uuid,
     pub account_name: String,
+    /// The account is a privileged one.
+    pub privileged: bool,
     pub system: SystemRef,
     pub holder: Option<PersonRef>,
     pub reviewer: Option<PersonRef>,
@@ -248,6 +259,7 @@ pub struct ReviewItem {
 
 const ITEM_SELECT: &str = "
     select i.id, i.campaign_id, i.grant_id, i.account_id, a.display_name as account_name,
+           coalesce(a.classification = 'privileged', false) as privileged,
            s.slug as system_slug, s.name as system_name,
            i.decision::text as decision, i.decided_at, i.note, u.username as decided_by,
            upper_inf(g.validity) as held, lower(g.validity) as since,
@@ -278,6 +290,7 @@ fn item_from(r: &sqlx::postgres::PgRow) -> ReviewItem {
         grant_id: r.get("grant_id"),
         account_id: r.get("account_id"),
         account_name: r.get("account_name"),
+        privileged: r.get("privileged"),
         system: SystemRef {
             slug: r.get("system_slug"),
             name: r.get("system_name"),

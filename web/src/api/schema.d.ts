@@ -36,6 +36,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/accounts/{id}/classification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["classify_account"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/accounts/{id}/identity": {
         parameters: {
             query?: never;
@@ -244,6 +260,118 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_requests"];
+        put?: never;
+        post: operations["create_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/requests/awaiting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["awaiting_requests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/requests/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["preview_request"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["request_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/requests/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["approve_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/requests/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["cancel_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/requests/{id}/fulfil": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["fulfil_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/resources/{id}": {
         parameters: {
             query?: never;
@@ -267,9 +395,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list"];
+        get: operations["list_campaigns"];
         put?: never;
-        post: operations["create"];
+        post: operations["create_campaign"];
         delete?: never;
         options?: never;
         head?: never;
@@ -285,7 +413,23 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["decide"];
+        post: operations["decide_items"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reviews/items/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["revoke_item"];
         delete?: never;
         options?: never;
         head?: never;
@@ -299,7 +443,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["mine"];
+        get: operations["my_reviews"];
         put?: never;
         post?: never;
         delete?: never;
@@ -315,7 +459,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["detail"];
+        get: operations["campaign_detail"];
         put?: never;
         post?: never;
         delete?: never;
@@ -333,7 +477,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["close"];
+        post: operations["close_campaign"];
         delete?: never;
         options?: never;
         head?: never;
@@ -560,6 +704,10 @@ export interface components {
         };
         AccountRow: {
             attrs: unknown;
+            /** @description `regular`, `privileged` or `service`; unknown until classified. */
+            classification?: string | null;
+            /** @description `rule` or `manual`. */
+            classification_source?: string | null;
             display_name: string;
             external_id: string;
             /** Format: uuid */
@@ -588,6 +736,28 @@ export interface components {
             grants: number;
             system: components["schemas"]["SystemRef"];
         };
+        Approval: {
+            approver?: components["schemas"]["PersonRef"] | null;
+            /** Format: date-time */
+            decided_at?: string | null;
+            decided_by?: string | null;
+            decision: components["schemas"]["ApprovalDecision"];
+            /** Format: uuid */
+            id: string;
+            note?: string | null;
+            /** @description `manager`, `owner` or `admin`. */
+            role: string;
+        };
+        /** @enum {string} */
+        ApprovalDecision: "pending" | "approved" | "denied";
+        Approve: {
+            approve: boolean;
+            note?: string | null;
+        };
+        Approver: {
+            person: components["schemas"]["PersonRef"];
+            role: string;
+        };
         Campaign: {
             /** Format: date-time */
             closed_at?: string | null;
@@ -605,6 +775,8 @@ export interface components {
             name: string;
             /** Format: int64 */
             pending: number;
+            /** @description Only grants held by privileged accounts. */
+            privileged_only: boolean;
             /** Format: int64 */
             remove: number;
             /** @description `open` or `closed`. */
@@ -626,9 +798,22 @@ export interface components {
             campaign: components["schemas"]["Campaign"];
             items: components["schemas"]["ReviewItem"][];
         };
+        Candidate: {
+            classification?: string | null;
+            display_name: string;
+            /** Format: uuid */
+            id: string;
+        };
         ChangePassword: {
             current_password: string;
             new_password: string;
+        };
+        Classify: {
+            /**
+             * @description `regular`, `privileged` or `service`; null hands the account back
+             *     to the system's rule.
+             */
+            classification?: string | null;
         };
         CreateCampaign: {
             /**
@@ -638,8 +823,25 @@ export interface components {
             due_at?: string | null;
             kind: components["schemas"]["ReviewKind"];
             name: string;
+            /** @description Only grants held by privileged accounts. */
+            privileged_only?: boolean;
             /** @description Slug of the one system to review; omit for every system. */
             system?: string | null;
+        };
+        CreateRequest: {
+            /**
+             * Format: uuid
+             * @description Which of their accounts in that system; defaults to the regular one.
+             */
+            account_id?: string | null;
+            /** Format: uuid */
+            entitlement_id: string;
+            /**
+             * Format: uuid
+             * @description Who the access is for; defaults to the signed-in user's person.
+             */
+            identity_id?: string | null;
+            justification: string;
         };
         CreateUser: {
             display_name: string;
@@ -700,6 +902,13 @@ export interface components {
         };
         ErrorBody: {
             error: string;
+        };
+        Fulfil: {
+            /**
+             * @description It was done by hand in the system; record that rather than asking
+             *     the connector.
+             */
+            manual?: boolean;
         };
         GrantRow: {
             entitlement: components["schemas"]["EntitlementSummary"];
@@ -794,6 +1003,11 @@ export interface components {
             orphans: number;
             /** Format: int64 */
             people: number;
+            /**
+             * Format: int64
+             * @description Current accounts classified privileged.
+             */
+            privileged_accounts: number;
             /**
              * Format: int64
              * @description Systems with a schedule whose last successful sync is older than
@@ -903,6 +1117,11 @@ export interface components {
             primary_email?: string | null;
             /**
              * Format: int64
+             * @description Current accounts classified privileged.
+             */
+            privileged_accounts: number;
+            /**
+             * Format: int64
              * @description People reporting to them now.
              */
             reports: number;
@@ -927,6 +1146,49 @@ export interface components {
             location?: string | null;
             title?: string | null;
         };
+        Request: {
+            /** @description `regular`, `privileged` or `service`. */
+            account_classification?: string | null;
+            /**
+             * Format: uuid
+             * @description Their account in the system, when they have one.
+             */
+            account_id?: string | null;
+            account_name?: string | null;
+            approvals: components["schemas"]["Approval"][];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            decided_at?: string | null;
+            entitlement: components["schemas"]["EntitlementSummary"];
+            error?: string | null;
+            /** Format: date-time */
+            fulfilled_at?: string | null;
+            /** @description `manual` or `connector`. */
+            fulfilment?: string | null;
+            /** @description Whether a sync has seen the account hold the entitlement. */
+            granted: boolean;
+            /** Format: uuid */
+            id: string;
+            justification: string;
+            /** @description Who the access is for. */
+            person: components["schemas"]["PersonRef"];
+            /** @description Whomay may grant this itself: the system allows provisioning. */
+            provisionable: boolean;
+            requested_by: string;
+            /** Format: uuid */
+            requested_by_id: string;
+            status: components["schemas"]["RequestStatus"];
+            system: components["schemas"]["SystemRef"];
+        };
+        /** @description Who would approve, and which accounts could receive the access. */
+        RequestPreview: {
+            accounts: components["schemas"]["Candidate"][];
+            /** @description (role, person) pairs; empty means admins decide. */
+            approvers: components["schemas"]["Approver"][];
+        };
+        /** @enum {string} */
+        RequestStatus: "pending" | "approved" | "denied" | "fulfilled" | "cancelled";
         ResourceDetail: {
             entitlements: components["schemas"]["EntitlementHolders"][];
             /** @description Who answers for this resource: its own owners, else the system's. */
@@ -983,6 +1245,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             note?: string | null;
+            /** @description The account is a privileged one. */
+            privileged: boolean;
             reviewer?: components["schemas"]["PersonRef"] | null;
             /**
              * Format: date-time
@@ -1042,6 +1306,7 @@ export interface components {
             connector?: string | null;
             identity_source?: boolean;
             name: string;
+            provisioning?: boolean;
             slug: string;
             /** Format: int32 */
             sync_interval_secs?: number | null;
@@ -1065,6 +1330,8 @@ export interface components {
             next_sync_at?: string | null;
             /** Format: uuid */
             org_id: string;
+            /** @description Whomay may grant and revoke here through the connector. */
+            provisioning: boolean;
             slug: string;
             /**
              * Format: int32
@@ -1172,6 +1439,51 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccountAccess"];
+                };
+            };
+            /** @description Unknown account */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    classify_account: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Account id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Classify"];
+            };
+        };
+        responses: {
+            /** @description Classification changed; people are correlated again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRow"];
+                };
+            };
+            /** @description Unknown classification */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             /** @description Unknown account */
@@ -1646,6 +1958,286 @@ export interface operations {
             };
         };
     };
+    list_requests: {
+        parameters: {
+            query?: {
+                /** @description Admins: every request in the organisation, not only their own. */
+                all?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Requests for or by the signed-in user; with all, every request (admins) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Request"][];
+                };
+            };
+        };
+    };
+    create_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Request opened, approvers assigned */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Request"];
+                };
+            };
+            /** @description No justification, or no person to ask for */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only for yourself, your reports, or anyone as an admin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown person, account or entitlement */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    awaiting_requests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Requests waiting on the signed-in user's approval; for admins, also those only admins can approve */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Request"][];
+                };
+            };
+        };
+    };
+    preview_request: {
+        parameters: {
+            query: {
+                identity_id: string;
+                entitlement_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accounts that could receive the access, and who would approve */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestPreview"];
+                };
+            };
+        };
+    };
+    request_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Request id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request with its approvals */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Request"];
+                };
+            };
+            /** @description Unknown request */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    approve_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Request id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Approve"];
+            };
+        };
+        responses: {
+            /** @description Decision recorded */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Request"];
+                };
+            };
+            /** @description Not yours to approve */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown request, or nothing pending for you on it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    cancel_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Request id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Withdrawn */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Request"];
+                };
+            };
+            /** @description Unknown request, not yours, or already settled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    fulfil_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Request id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Fulfil"];
+            };
+        };
+        responses: {
+            /** @description Granted through the connector, or recorded as done by hand */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Request"];
+                };
+            };
+            /** @description Not approved, no account to grant to, or provisioning off and not manual */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown request */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The connector refused or failed; the error is kept on the request */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     resource_detail: {
         parameters: {
             query?: never;
@@ -1678,7 +2270,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    list_campaigns: {
         parameters: {
             query?: never;
             header?: never;
@@ -1698,7 +2290,7 @@ export interface operations {
             };
         };
     };
-    create: {
+    create_campaign: {
         parameters: {
             query?: never;
             header?: never;
@@ -1740,7 +2332,7 @@ export interface operations {
             };
         };
     };
-    decide: {
+    decide_items: {
         parameters: {
             query?: never;
             header?: never;
@@ -1773,7 +2365,57 @@ export interface operations {
             };
         };
     };
-    mine: {
+    revoke_item: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Review item id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The connector was asked to take the grant away; the next sync confirms */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewItem"];
+                };
+            };
+            /** @description Not decided as remove, already gone, or provisioning off */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown item */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The connector refused or failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    my_reviews: {
         parameters: {
             query?: never;
             header?: never;
@@ -1793,7 +2435,7 @@ export interface operations {
             };
         };
     };
-    detail: {
+    campaign_detail: {
         parameters: {
             query?: {
                 /** @description Only items for this reviewer; `none` for the unassigned ones. */
@@ -1830,7 +2472,7 @@ export interface operations {
             };
         };
     };
-    close: {
+    close_campaign: {
         parameters: {
             query?: never;
             header?: never;

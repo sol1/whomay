@@ -112,6 +112,7 @@ async fn campaigns_ask_managers_or_owners_and_track_what_is_still_held() {
             connector: None,
             config: json!({}),
             identity_source: true,
+            provisioning: false,
             sync_interval_secs: None,
         },
     )
@@ -160,6 +161,7 @@ async fn scenario(pool: sqlx::PgPool, org_id: Uuid, system_id: Uuid, admin: Uuid
         "Q1 managers",
         ReviewKind::Manager,
         Some(system_id),
+        false,
         None,
         admin,
     )
@@ -194,6 +196,7 @@ async fn scenario(pool: sqlx::PgPool, org_id: Uuid, system_id: Uuid, admin: Uuid
         "Q1 owners",
         ReviewKind::Owner,
         Some(system_id),
+        false,
         None,
         admin,
     )
@@ -221,6 +224,7 @@ async fn scenario(pool: sqlx::PgPool, org_id: Uuid, system_id: Uuid, admin: Uuid
         "Q1 owners again",
         ReviewKind::Owner,
         Some(system_id),
+        false,
         None,
         admin,
     )

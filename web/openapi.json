@@ -71,6 +71,66 @@
         }
       }
     },
+    "/api/v1/accounts/{id}/classification": {
+      "put": {
+        "tags": [],
+        "operationId": "classify_account",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Account id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Classify"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Classification changed; people are correlated again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRow"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown classification",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/accounts/{id}/identity": {
       "put": {
         "tags": [],
@@ -648,6 +708,379 @@
         }
       }
     },
+    "/api/v1/requests": {
+      "get": {
+        "tags": [
+          "requests"
+        ],
+        "operationId": "list_requests",
+        "parameters": [
+          {
+            "name": "all",
+            "in": "query",
+            "description": "Admins: every request in the organisation, not only their own.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Requests for or by the signed-in user; with all, every request (admins)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Request"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "requests"
+        ],
+        "operationId": "create_request",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Request opened, approvers assigned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Request"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No justification, or no person to ask for",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only for yourself, your reports, or anyone as an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown person, account or entitlement",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/requests/awaiting": {
+      "get": {
+        "tags": [
+          "requests"
+        ],
+        "operationId": "awaiting_requests",
+        "responses": {
+          "200": {
+            "description": "Requests waiting on the signed-in user's approval; for admins, also those only admins can approve",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Request"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/requests/preview": {
+      "get": {
+        "tags": [
+          "requests"
+        ],
+        "operationId": "preview_request",
+        "parameters": [
+          {
+            "name": "identity_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "entitlement_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Accounts that could receive the access, and who would approve",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestPreview"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/requests/{id}": {
+      "get": {
+        "tags": [
+          "requests"
+        ],
+        "operationId": "request_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Request id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request with its approvals",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Request"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/requests/{id}/approve": {
+      "post": {
+        "tags": [
+          "requests"
+        ],
+        "operationId": "approve_request",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Request id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Approve"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Decision recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Request"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not yours to approve",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown request, or nothing pending for you on it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/requests/{id}/cancel": {
+      "post": {
+        "tags": [
+          "requests"
+        ],
+        "operationId": "cancel_request",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Request id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Withdrawn",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Request"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown request, not yours, or already settled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/requests/{id}/fulfil": {
+      "post": {
+        "tags": [
+          "requests"
+        ],
+        "operationId": "fulfil_request",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Request id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Fulfil"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Granted through the connector, or recorded as done by hand",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Request"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not approved, no account to grant to, or provisioning off and not manual",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The connector refused or failed; the error is kept on the request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/resources/{id}": {
       "get": {
         "tags": [],
@@ -693,7 +1126,7 @@
         "tags": [
           "reviews"
         ],
-        "operationId": "list",
+        "operationId": "list_campaigns",
         "responses": {
           "200": {
             "description": "Review campaigns, open first",
@@ -714,7 +1147,7 @@
         "tags": [
           "reviews"
         ],
-        "operationId": "create",
+        "operationId": "create_campaign",
         "requestBody": {
           "content": {
             "application/json": {
@@ -764,7 +1197,7 @@
         "tags": [
           "reviews"
         ],
-        "operationId": "decide",
+        "operationId": "decide_items",
         "requestBody": {
           "content": {
             "application/json": {
@@ -799,12 +1232,74 @@
         }
       }
     },
+    "/api/v1/reviews/items/{id}/revoke": {
+      "post": {
+        "tags": [
+          "reviews"
+        ],
+        "operationId": "revoke_item",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Review item id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The connector was asked to take the grant away; the next sync confirms",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewItem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not decided as remove, already gone, or provisioning off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The connector refused or failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/reviews/mine": {
       "get": {
         "tags": [
           "reviews"
         ],
-        "operationId": "mine",
+        "operationId": "my_reviews",
         "responses": {
           "200": {
             "description": "Pending items waiting on the signed-in user, across open campaigns",
@@ -827,7 +1322,7 @@
         "tags": [
           "reviews"
         ],
-        "operationId": "detail",
+        "operationId": "campaign_detail",
         "parameters": [
           {
             "name": "id",
@@ -890,7 +1385,7 @@
         "tags": [
           "reviews"
         ],
-        "operationId": "close",
+        "operationId": "close_campaign",
         "parameters": [
           {
             "name": "id",
@@ -1592,6 +2087,20 @@
         ],
         "properties": {
           "attrs": {},
+          "classification": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`regular`, `privileged` or `service`; unknown until classified."
+          },
+          "classification_source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`rule` or `manual`."
+          },
           "display_name": {
             "type": "string"
           },
@@ -1653,12 +2162,104 @@
         ],
         "description": "An account with the system it lives in, for cross-system views."
       },
+      "Approval": {
+        "type": "object",
+        "required": [
+          "id",
+          "role",
+          "decision"
+        ],
+        "properties": {
+          "approver": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef",
+                "description": "Who must decide; none means any admin."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decided_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decision": {
+            "$ref": "#/components/schemas/ApprovalDecision"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "type": "string",
+            "description": "`manager`, `owner` or `admin`."
+          }
+        }
+      },
+      "ApprovalDecision": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "approved",
+          "denied"
+        ]
+      },
+      "Approve": {
+        "type": "object",
+        "required": [
+          "approve"
+        ],
+        "properties": {
+          "approve": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Approver": {
+        "type": "object",
+        "required": [
+          "role",
+          "person"
+        ],
+        "properties": {
+          "person": {
+            "$ref": "#/components/schemas/PersonRef"
+          },
+          "role": {
+            "type": "string"
+          }
+        }
+      },
       "Campaign": {
         "type": "object",
         "required": [
           "id",
           "name",
           "kind",
+          "privileged_only",
           "status",
           "created_at",
           "items",
@@ -1709,6 +2310,10 @@
             "type": "integer",
             "format": "int64"
           },
+          "privileged_only": {
+            "type": "boolean",
+            "description": "Only grants held by privileged accounts."
+          },
           "remove": {
             "type": "integer",
             "format": "int64"
@@ -1758,6 +2363,28 @@
           }
         }
       },
+      "Candidate": {
+        "type": "object",
+        "required": [
+          "id",
+          "display_name"
+        ],
+        "properties": {
+          "classification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "ChangePassword": {
         "type": "object",
         "required": [
@@ -1770,6 +2397,18 @@
           },
           "new_password": {
             "type": "string"
+          }
+        }
+      },
+      "Classify": {
+        "type": "object",
+        "properties": {
+          "classification": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`regular`, `privileged` or `service`; null hands the account back\nto the system's rule."
           }
         }
       },
@@ -1794,12 +2433,48 @@
           "name": {
             "type": "string"
           },
+          "privileged_only": {
+            "type": "boolean",
+            "description": "Only grants held by privileged accounts."
+          },
           "system": {
             "type": [
               "string",
               "null"
             ],
             "description": "Slug of the one system to review; omit for every system."
+          }
+        }
+      },
+      "CreateRequest": {
+        "type": "object",
+        "required": [
+          "entitlement_id",
+          "justification"
+        ],
+        "properties": {
+          "account_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Which of their accounts in that system; defaults to the regular one."
+          },
+          "entitlement_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "identity_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Who the access is for; defaults to the signed-in user's person."
+          },
+          "justification": {
+            "type": "string"
           }
         }
       },
@@ -1986,6 +2661,15 @@
         "properties": {
           "error": {
             "type": "string"
+          }
+        }
+      },
+      "Fulfil": {
+        "type": "object",
+        "properties": {
+          "manual": {
+            "type": "boolean",
+            "description": "It was done by hand in the system; record that rather than asking\nthe connector."
           }
         }
       },
@@ -2216,7 +2900,8 @@
           "orphans",
           "leavers_with_access",
           "stale_systems",
-          "unowned_resources"
+          "unowned_resources",
+          "privileged_accounts"
         ],
         "properties": {
           "accounts": {
@@ -2240,6 +2925,11 @@
           "people": {
             "type": "integer",
             "format": "int64"
+          },
+          "privileged_accounts": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Current accounts classified privileged."
           },
           "stale_systems": {
             "type": "integer",
@@ -2480,7 +3170,8 @@
               "accounts",
               "other_accounts",
               "since",
-              "reports"
+              "reports",
+              "privileged_accounts"
             ],
             "properties": {
               "accounts": {
@@ -2539,6 +3230,11 @@
                   "string",
                   "null"
                 ]
+              },
+              "privileged_accounts": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Current accounts classified privileged."
               },
               "reports": {
                 "type": "integer",
@@ -2625,6 +3321,151 @@
             ]
           }
         }
+      },
+      "Request": {
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "person",
+          "entitlement",
+          "system",
+          "justification",
+          "requested_by",
+          "requested_by_id",
+          "created_at",
+          "granted",
+          "provisionable",
+          "approvals"
+        ],
+        "properties": {
+          "account_classification": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`regular`, `privileged` or `service`."
+          },
+          "account_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Their account in the system, when they have one."
+          },
+          "account_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approvals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Approval"
+            }
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "entitlement": {
+            "$ref": "#/components/schemas/EntitlementSummary"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fulfilled_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "fulfilment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`manual` or `connector`."
+          },
+          "granted": {
+            "type": "boolean",
+            "description": "Whether a sync has seen the account hold the entitlement."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "justification": {
+            "type": "string"
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonRef",
+            "description": "Who the access is for."
+          },
+          "provisionable": {
+            "type": "boolean",
+            "description": "Whomay may grant this itself: the system allows provisioning."
+          },
+          "requested_by": {
+            "type": "string"
+          },
+          "requested_by_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RequestStatus"
+          },
+          "system": {
+            "$ref": "#/components/schemas/SystemRef"
+          }
+        }
+      },
+      "RequestPreview": {
+        "type": "object",
+        "description": "Who would approve, and which accounts could receive the access.",
+        "required": [
+          "accounts",
+          "approvers"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Candidate"
+            }
+          },
+          "approvers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Approver"
+            },
+            "description": "(role, person) pairs; empty means admins decide."
+          }
+        }
+      },
+      "RequestStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "approved",
+          "denied",
+          "fulfilled",
+          "cancelled"
+        ]
       },
       "ResourceDetail": {
         "type": "object",
@@ -2750,6 +3591,7 @@
           "grant_id",
           "account_id",
           "account_name",
+          "privileged",
           "system",
           "entitlement",
           "decision",
@@ -2814,6 +3656,10 @@
               "string",
               "null"
             ]
+          },
+          "privileged": {
+            "type": "boolean",
+            "description": "The account is a privileged one."
           },
           "reviewer": {
             "oneOf": [
@@ -2979,6 +3825,9 @@
           "name": {
             "type": "string"
           },
+          "provisioning": {
+            "type": "boolean"
+          },
           "slug": {
             "type": "string"
           },
@@ -3015,7 +3864,8 @@
           "slug",
           "name",
           "config",
-          "identity_source"
+          "identity_source",
+          "provisioning"
         ],
         "properties": {
           "config": {
@@ -3049,6 +3899,10 @@
           "org_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "provisioning": {
+            "type": "boolean",
+            "description": "Whomay may grant and revoke here through the connector."
           },
           "slug": {
             "type": "string"

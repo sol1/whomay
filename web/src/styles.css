@@ -916,3 +916,32 @@ button.danger {
 label.inline.check input {
   margin: 0;
 }
+
+/* Requests */
+
+blockquote.why {
+  margin: 0.75rem 0 0;
+  padding: 0.5rem 0.9rem;
+  border-left: 3px solid var(--line-strong);
+  color: var(--ink);
+  max-width: var(--measure);
+}
+
+.label {
+  font-weight: 500;
+}
+
+.small-button {
+  font-size: 0.85rem;
+  padding: 0.15rem 0.6rem;
+}
+
+ul.choices button.selected {
+  border-color: var(--may);
+  color: var(--may);
+  background: var(--may-soft);
+}
+
+.form textarea {
+  resize: vertical;
+}

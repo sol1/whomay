@@ -13,8 +13,10 @@
 
 #![forbid(unsafe_code)]
 
+pub mod classify;
 pub mod ingest;
 pub mod people;
+pub mod provision;
 pub mod scheduler;
 
 use serde::{Deserialize, Serialize};
@@ -117,6 +119,14 @@ pub fn connector_for(system: &SystemRow) -> Result<BatonConnector, SyncError> {
         if !connector.env.iter().any(|(k, _)| k == key) {
             connector.env.push((key.into(), value.into()));
         }
+    }
+    // The system's own setting decides; nothing in the environment can
+    // switch provisioning on behind its back.
+    connector.env.retain(|(k, _)| k != "BATON_PROVISIONING");
+    if system.provisioning {
+        connector
+            .env
+            .push(("BATON_PROVISIONING".into(), "true".into()));
     }
     Ok(connector)
 }

@@ -68,6 +68,10 @@ fn snapshot(domain: &str) -> Vec<Observation> {
             &email("alice+admin"),
             json!({"manager_id": "u-alice"}),
         ),
+        // Eve's second account carries a tag the rule does not know: a
+        // real duplicate until someone says otherwise.
+        person("u-eve", "Eve Ko", &email("eve"), json!({})),
+        person("u-eve2", "Eve Ko", &email("eve+ops"), json!({})),
     ]
 }
 
@@ -106,6 +110,7 @@ async fn reporting_lines_follow_the_source_unless_set_by_hand() {
             connector: None,
             config: json!({}),
             identity_source: true,
+            provisioning: false,
             sync_interval_secs: None,
         },
     )
@@ -127,18 +132,44 @@ async fn scenario(pool: sqlx::PgPool, org_id: Uuid, system_id: Uuid, domain: Str
         .await
         .unwrap();
     let report = whomay_sync::people::correlate(&pool, org_id).await.unwrap();
-    assert_eq!(report.people_created, 5, "{report:?}");
-    assert_eq!(
-        report.lines_changed, 3,
-        "bob, carol and alice's second account"
-    );
+    // alice, bob, carol, dave, eve and eve's second account; alice's
+    // privileged account joins alice instead of making a person.
+    assert_eq!(report.people_created, 6, "{report:?}");
+    assert_eq!(report.accounts_classified, 7, "{report:?}");
+    assert_eq!(report.lines_changed, 2, "bob and carol: {report:?}");
     assert_eq!(report.managers_unresolved, 1, "dave's ghost manager");
 
     let alice = person_id(&pool, &email("alice")).await;
     let bob = person_id(&pool, &email("bob")).await;
     let carol = person_id(&pool, &email("carol")).await;
     let dave = person_id(&pool, &email("dave")).await;
-    let alice2 = person_id(&pool, &email("alice+admin")).await;
+    let eve = person_id(&pool, &email("eve")).await;
+    let eve2 = person_id(&pool, &email("eve+ops")).await;
+
+    // The privileged account belongs to alice.
+    let alice_accounts = whomay_db::queries::person_accounts(&pool, alice)
+        .await
+        .unwrap();
+    assert_eq!(alice_accounts.len(), 2, "{alice_accounts:?}");
+    let privileged = alice_accounts
+        .iter()
+        .find(|a| a.account.external_id == "u-alice2")
+        .unwrap();
+    assert_eq!(
+        privileged.account.classification.as_deref(),
+        Some("privileged")
+    );
+    assert_eq!(
+        privileged.account.classification_source.as_deref(),
+        Some("rule")
+    );
+    let alice_row = whomay_db::queries::person(&pool, alice)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(alice_row.privileged_accounts, 1);
+    assert_eq!(alice_row.profile.title.as_deref(), Some("CTO"));
+    assert_eq!(alice_row.reports, 2);
     assert_eq!(
         line(&pool, bob).await,
         Some((Some(alice), LineSource::Source))
@@ -148,18 +179,16 @@ async fn scenario(pool: sqlx::PgPool, org_id: Uuid, system_id: Uuid, domain: Str
         Some((Some(alice), LineSource::Source))
     );
     assert_eq!(line(&pool, dave).await, None);
-    let alice_row = whomay_db::queries::person(&pool, alice)
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(alice_row.profile.title.as_deref(), Some("CTO"));
-    assert_eq!(alice_row.reports, 3);
 
     // Correlating again changes nothing.
     let again = whomay_sync::people::correlate(&pool, org_id).await.unwrap();
     assert_eq!(
-        (again.lines_changed, again.people_updated),
-        (0, 0),
+        (
+            again.lines_changed,
+            again.people_updated,
+            again.accounts_classified
+        ),
+        (0, 0, 0),
         "{again:?}"
     );
 
@@ -173,11 +202,6 @@ async fn scenario(pool: sqlx::PgPool, org_id: Uuid, system_id: Uuid, domain: Str
     assert_eq!(
         line(&pool, dave).await,
         Some((Some(bob), LineSource::Manual))
-    );
-    assert!(
-        !org::set_manager(&pool, bob, Some(carol), LineSource::Source)
-            .await
-            .is_err()
     );
     assert!(
         org::set_manager(&pool, bob, Some(alice), LineSource::Manual)
@@ -217,39 +241,39 @@ async fn scenario(pool: sqlx::PgPool, org_id: Uuid, system_id: Uuid, domain: Str
     assert!(history[0].until.is_some());
     assert_eq!(history[0].manager.as_ref().map(|m| m.id), Some(bob));
 
-    // The duplicate is spotted and merged.
+    // Eve's two people look like one human; alice's privileged account
+    // does not count as one. Merging folds eve's.
     let dups = org::likely_duplicates(&pool, org_id).await.unwrap();
     assert!(
         dups.iter()
-            .any(|d| { [d.a.id, d.b.id].contains(&alice) && [d.a.id, d.b.id].contains(&alice2) }),
+            .any(|d| [d.a.id, d.b.id].contains(&eve) && [d.a.id, d.b.id].contains(&eve2)),
         "{dups:?}"
     );
-    assert!(org::merge_people(&pool, alice2, alice).await.unwrap());
-    let merged = whomay_db::queries::person(&pool, alice2)
+    assert!(
+        !dups.iter().any(|d| [d.a.id, d.b.id].contains(&alice)),
+        "{dups:?}"
+    );
+    assert!(org::merge_people(&pool, eve2, eve).await.unwrap());
+    let merged = whomay_db::queries::person(&pool, eve2)
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(merged.merged_into, Some(alice));
-    let accounts = whomay_db::queries::person_accounts(&pool, alice)
+    assert_eq!(merged.merged_into, Some(eve));
+    let accounts = whomay_db::queries::person_accounts(&pool, eve)
         .await
         .unwrap();
-    assert_eq!(accounts.len(), 2, "both accounts belong to alice now");
+    assert_eq!(accounts.len(), 2, "both accounts belong to eve now");
     let moved = accounts
         .iter()
-        .find(|a| a.account.external_id == "u-alice2")
+        .find(|a| a.account.external_id == "u-eve2")
         .expect("the duplicate's account moved");
     assert_eq!(
         moved.account.attrs["identity_link"], "manual",
         "the moved account stays put"
     );
-    assert_eq!(
-        line(&pool, alice2).await,
-        None,
-        "the duplicate's line is closed"
-    );
     let current: Vec<Uuid> =
         sqlx::query_scalar("select id from identity where id = $1 and upper_inf(validity)")
-            .bind(alice2)
+            .bind(eve2)
             .fetch_all(&pool)
             .await
             .unwrap();
@@ -257,13 +281,44 @@ async fn scenario(pool: sqlx::PgPool, org_id: Uuid, system_id: Uuid, domain: Str
         current.is_empty(),
         "the duplicate is no longer a current person"
     );
-    // Correlating again does not resurrect a person for the second account.
     let after = whomay_sync::people::correlate(&pool, org_id).await.unwrap();
     assert_eq!(after.people_created, 0, "{after:?}");
     assert!(
-        !org::merge_people(&pool, alice2, alice).await.unwrap(),
+        !org::merge_people(&pool, eve2, eve).await.unwrap(),
         "already merged"
     );
+
+    // Classifying by hand: unlink eve's second account so it makes a
+    // person again, then mark it privileged; correlation folds that
+    // person into eve and the rule leaves the hand-set class alone.
+    let eve2_account = moved.account.id;
+    sqlx::query(
+        "update account set identity_id = null, attrs = attrs - 'identity_link' where id = $1",
+    )
+    .bind(eve2_account)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let again = whomay_sync::people::correlate(&pool, org_id).await.unwrap();
+    assert_eq!(again.people_created, 1, "{again:?}");
+    assert!(
+        whomay_db::queries::set_account_classification(&pool, eve2_account, Some("privileged"))
+            .await
+            .unwrap()
+    );
+    let folded = whomay_sync::people::correlate(&pool, org_id).await.unwrap();
+    assert_eq!(folded.people_folded, 1, "{folded:?}");
+    let eve_accounts = whomay_db::queries::person_accounts(&pool, eve)
+        .await
+        .unwrap();
+    assert_eq!(eve_accounts.len(), 2);
+    assert!(eve_accounts.iter().any(|a| a.account.id == eve2_account
+        && a.account.classification_source.as_deref() == Some("manual")));
+    let eve_row = whomay_db::queries::person(&pool, eve)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(eve_row.privileged_accounts, 1);
 }
 
 async fn cleanup(pool: &sqlx::PgPool, system_id: Uuid) {

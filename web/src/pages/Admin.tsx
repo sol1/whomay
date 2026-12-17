@@ -68,6 +68,11 @@ function batonOf(s: SystemSummary | null): BatonConfig {
   return c.baton ?? {};
 }
 
+function patternOf(s: SystemSummary | null): string {
+  const c = (s?.config ?? {}) as { privileged_pattern?: string };
+  return c.privileged_pattern ?? "";
+}
+
 function Systems() {
   const q = useSystems();
   const [editing, setEditing] = useState<SystemSummary | null | "new">(null);
@@ -81,15 +86,16 @@ function Systems() {
       </div>
       <TableWrap>
         <thead>
-          <tr><th>System</th><th>Connector</th><th>People source</th><th>Schedule</th><th>Next run</th><th></th></tr>
+          <tr><th>System</th><th>Connector</th><th>People source</th><th>May change it</th><th>Schedule</th><th>Next run</th><th></th></tr>
         </thead>
         <tbody>
-          {q.data.length === 0 && <EmptyRow cols={6}>No systems yet. Add one to start syncing.</EmptyRow>}
+          {q.data.length === 0 && <EmptyRow cols={7}>No systems yet. Add one to start syncing.</EmptyRow>}
           {q.data.map((s) => (
             <tr key={s.id}>
               <td><Link to={`/systems/${s.slug}`}>{s.name}</Link> <span className="muted">({s.slug})</span></td>
               <td className="muted">{batonOf(s).binary ?? s.connector ?? "—"}</td>
               <td>{s.identity_source ? "Yes" : <span className="muted">No</span>}</td>
+              <td>{s.provisioning ? "Yes" : <span className="muted">No</span>}</td>
               <td className="muted">{schedule(s.sync_interval_secs)}</td>
               <td className="muted">{s.next_sync_at ? <TimeAgo at={s.next_sync_at} /> : "—"}</td>
               <td className="num"><button className="quiet" onClick={() => setEditing(s)}>Edit</button></td>
@@ -115,6 +121,8 @@ function SystemForm({ existing, onDone }: { existing: SystemSummary | null; onDo
   const [args, setArgs] = useState((baton.args ?? []).join("\n"));
   const [envPrefix, setEnvPrefix] = useState(baton.env_prefix ?? "");
   const [identitySource, setIdentitySource] = useState(existing?.identity_source ?? false);
+  const [provisioning, setProvisioning] = useState(existing?.provisioning ?? false);
+  const [pattern, setPattern] = useState(patternOf(existing));
   const [interval, setInterval] = useState<number | null>(existing?.sync_interval_secs ?? null);
   const save = useSaveSystem();
   const prefix = envPrefix || `${slug.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_`;
@@ -131,8 +139,10 @@ function SystemForm({ existing, onDone }: { existing: SystemSummary | null; onDo
           args: args.split("\n").map((a) => a.trim()).filter(Boolean),
           env_prefix: envPrefix || null,
         },
+        ...(pattern.trim() ? { privileged_pattern: pattern.trim() } : {}),
       },
       identity_source: identitySource,
+      provisioning,
       sync_interval_secs: interval,
     };
     save.mutate({ existing: existing !== null, input }, { onSuccess: onDone });
@@ -166,6 +176,15 @@ function SystemForm({ existing, onDone }: { existing: SystemSummary | null; onDo
       <label className="check">
         <input type="checkbox" checked={identitySource} onChange={(e) => setIdentitySource(e.target.checked)} />
         People source: accounts here create and maintain people
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={provisioning} onChange={(e) => setProvisioning(e.target.checked)} />
+        Whomay may make changes here: grant approved requests and revoke what reviews remove
+      </label>
+      <label>
+        Privileged account pattern
+        <input type="text" value={pattern} onChange={(e) => setPattern(e.target.value)} placeholder={"\\+[^@\\s]*admin[^@\\s]*(@|$)"} />
+        <span className="hint">A regular expression matched against each account's login, email and name. Matching accounts are privileged: they join the person behind the regular account instead of making a person. Empty uses the default, a plus tag containing “admin”.</span>
       </label>
       <label>
         Schedule

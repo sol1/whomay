@@ -100,7 +100,7 @@ function PeopleTable({ status, department, onDepartment }: { status: string | nu
               </td>
               <td>{p.manager ? <Link to={`/people/${p.manager.id}`}>{p.manager.display_name}</Link> : <span className="muted">—</span>}</td>
               <td><StatusPill status={p.status} /></td>
-              <td className="num">{p.accounts}</td>
+              <td className="num">{p.accounts}{p.privileged_accounts > 0 && <span className="muted small" title="Privileged accounts"> ({p.privileged_accounts} privileged)</span>}</td>
               <td className={`num ${p.status === "deprovisioned" && p.other_accounts ? "attention" : ""}`}>{p.other_accounts}</td>
               <td className="when"><TimeAgo at={p.since} /></td>
             </tr>
@@ -134,7 +134,7 @@ function Duplicates({ admin }: { admin: boolean }) {
   return (
     <>
       <p className="muted" style={{ marginBottom: "0.75rem" }}>
-        Two people who look like one human: the same name, or the same email apart from a plus tag. Merging keeps one person and moves the other's accounts, reports and console login to them.
+        Two people who look like one human: the same name, or the same email apart from a plus tag the system's privileged-account rule does not know. Merging keeps one person and moves the other's accounts, reports and console login to them. If the second account is a privileged one, mark it so on the account page instead: it then joins the person and is treated as privileged.
       </p>
       <TableWrap>
         <thead>

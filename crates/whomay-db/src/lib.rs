@@ -60,6 +60,7 @@ pub mod auth;
 pub mod org;
 pub mod owners;
 pub mod queries;
+pub mod requests;
 pub mod reviews;
 
 /// (table, column) pairs that point at a person and must follow them when
@@ -69,5 +70,7 @@ pub const MERGE_FOLLOWERS: &[(&str, &str)] = &[
     ("owner", "identity_id"),
     ("review_item", "identity_id"),
     ("review_item", "reviewer_id"),
+    ("access_request", "identity_id"),
+    ("request_approval", "approver_id"),
 ];
 pub mod users;

@@ -435,7 +435,7 @@ impl Ingest<'_> {
         let resource_id = self.stub_resource(&e.resource).await?;
         let purpose = purpose_name(e.purpose);
         let existing = sqlx::query(
-            "select id, display_name, purpose::text as purpose, attrs from entitlement
+            "select id, display_name, purpose::text as purpose, attrs, external_id from entitlement
               where resource_id = $1 and slug = $2 and upper_inf(validity)",
         )
         .bind(resource_id)
@@ -447,17 +447,20 @@ impl Ingest<'_> {
                 let id: Uuid = row.get("id");
                 let unchanged = row.get::<String, _>("display_name") == e.display_name
                     && row.get::<String, _>("purpose") == purpose
-                    && row.get::<Value, _>("attrs") == e.attrs;
+                    && row.get::<Value, _>("attrs") == e.attrs
+                    && row.get::<Option<String>, _>("external_id").as_deref()
+                        == Some(e.external_id.as_str());
                 if !unchanged {
                     self.report.entitlements_changed += 1;
                     sqlx::query(
                         "update entitlement set display_name = $2, purpose = $3::entitlement_purpose, attrs = $4,
-                                recorded_at = now() where id = $1",
+                                external_id = $5, recorded_at = now() where id = $1",
                     )
                     .bind(id)
                     .bind(&e.display_name)
                     .bind(purpose)
                     .bind(&e.attrs)
+                    .bind(&e.external_id)
                     .execute(&mut **self.tx)
                     .await?;
                 }
@@ -466,14 +469,15 @@ impl Ingest<'_> {
             None => {
                 self.report.entitlements_new += 1;
                 sqlx::query_scalar(
-                    "insert into entitlement (resource_id, slug, display_name, purpose, attrs)
-                     values ($1, $2, $3, $4::entitlement_purpose, $5) returning id",
+                    "insert into entitlement (resource_id, slug, display_name, purpose, attrs, external_id)
+                     values ($1, $2, $3, $4::entitlement_purpose, $5, $6) returning id",
                 )
                 .bind(resource_id)
                 .bind(&e.slug)
                 .bind(&e.display_name)
                 .bind(purpose)
                 .bind(&e.attrs)
+                .bind(&e.external_id)
                 .fetch_one(&mut **self.tx)
                 .await?
             }

@@ -20,6 +20,8 @@ pub struct SystemRow {
     pub config: Value,
     /// Accounts here create and maintain people (identities).
     pub identity_source: bool,
+    /// Whomay may grant and revoke here through the connector.
+    pub provisioning: bool,
     /// Seconds between scheduled syncs; `None` means manual only.
     pub sync_interval_secs: Option<i32>,
     #[serde(with = "time::serde::rfc3339::option")]
@@ -35,6 +37,8 @@ pub struct SystemInput {
     pub config: Value,
     #[serde(default)]
     pub identity_source: bool,
+    #[serde(default)]
+    pub provisioning: bool,
     pub sync_interval_secs: Option<i32>,
 }
 
@@ -74,6 +78,10 @@ pub struct AccountRow {
     pub external_id: String,
     pub display_name: String,
     pub attrs: Value,
+    /// `regular`, `privileged` or `service`; unknown until classified.
+    pub classification: Option<String>,
+    /// `rule` or `manual`.
+    pub classification_source: Option<String>,
     /// When whomay first saw this version of the account.
     #[serde(with = "time::serde::rfc3339")]
     pub since: OffsetDateTime,
@@ -152,8 +160,7 @@ pub struct GrantRow {
     pub since: OffsetDateTime,
 }
 
-const SYSTEM_COLUMNS: &str =
-    "id, org_id, slug, name, connector, config, identity_source, sync_interval_secs, next_sync_at";
+const SYSTEM_COLUMNS: &str = "id, org_id, slug, name, connector, config, identity_source, provisioning, sync_interval_secs, next_sync_at";
 
 fn system_from(row: &sqlx::postgres::PgRow) -> SystemRow {
     SystemRow {
@@ -164,6 +171,7 @@ fn system_from(row: &sqlx::postgres::PgRow) -> SystemRow {
         connector: row.get("connector"),
         config: row.get("config"),
         identity_source: row.get("identity_source"),
+        provisioning: row.get("provisioning"),
         sync_interval_secs: row.get("sync_interval_secs"),
         next_sync_at: row.get("next_sync_at"),
     }
@@ -204,11 +212,11 @@ pub async fn upsert_system(
     input: &SystemInput,
 ) -> sqlx::Result<SystemRow> {
     let sql = format!(
-        "insert into system (org_id, slug, name, connector, config, identity_source, sync_interval_secs, next_sync_at)
-         values ($1, $2, $3, $4, $5, $6, $7, case when $7::int is null then null else now() end)
+        "insert into system (org_id, slug, name, connector, config, identity_source, provisioning, sync_interval_secs, next_sync_at)
+         values ($1, $2, $3, $4, $5, $6, $8, $7, case when $7::int is null then null else now() end)
          on conflict (org_id, slug) do update
              set name = excluded.name, connector = excluded.connector, config = excluded.config,
-                 identity_source = excluded.identity_source,
+                 identity_source = excluded.identity_source, provisioning = excluded.provisioning,
                  sync_interval_secs = excluded.sync_interval_secs,
                  next_sync_at = case
                      when excluded.sync_interval_secs is null then null
@@ -225,6 +233,7 @@ pub async fn upsert_system(
         .bind(&input.config)
         .bind(input.identity_source)
         .bind(input.sync_interval_secs)
+        .bind(input.provisioning)
         .fetch_one(pool)
         .await?;
     Ok(system_from(&row))
@@ -258,7 +267,7 @@ pub async fn identity_source_systems(pool: &PgPool, org_id: Uuid) -> sqlx::Resul
 
 pub async fn list_systems(pool: &PgPool) -> sqlx::Result<Vec<SystemSummary>> {
     let rows = sqlx::query(
-        "select s.id, s.org_id, s.slug, s.name, s.connector, s.config, s.identity_source,
+        "select s.id, s.org_id, s.slug, s.name, s.connector, s.config, s.identity_source, s.provisioning,
                 s.sync_interval_secs, s.next_sync_at,
                 (select max(finished_at) from sync_run r where r.system_id = s.id and r.status = 'succeeded') as last_success_at,
                 (select count(*) from account a where a.system_id = s.id and upper_inf(a.validity)) as accounts,
@@ -304,7 +313,7 @@ pub async fn list_sync_runs(
 pub async fn list_accounts(pool: &PgPool, system_id: Uuid) -> sqlx::Result<Vec<AccountRow>> {
     let rows = sqlx::query(
         "select id, system_id, resource_id, identity_id, external_id, display_name, attrs,
-                lower(validity) as since
+                classification, classification_source, lower(validity) as since
            from account where system_id = $1 and upper_inf(validity)
           order by display_name",
     )
@@ -321,6 +330,8 @@ pub async fn list_accounts(pool: &PgPool, system_id: Uuid) -> sqlx::Result<Vec<A
             external_id: r.get("external_id"),
             display_name: r.get("display_name"),
             attrs: r.get("attrs"),
+            classification: r.get("classification"),
+            classification_source: r.get("classification_source"),
             since: r.get("since"),
         })
         .collect())
@@ -329,7 +340,7 @@ pub async fn list_accounts(pool: &PgPool, system_id: Uuid) -> sqlx::Result<Vec<A
 pub async fn account(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<AccountRow>> {
     let row = sqlx::query(
         "select id, system_id, resource_id, identity_id, external_id, display_name, attrs,
-                lower(validity) as since
+                classification, classification_source, lower(validity) as since
            from account where id = $1",
     )
     .bind(id)
@@ -343,6 +354,8 @@ pub async fn account(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<AccountRow>
         external_id: r.get("external_id"),
         display_name: r.get("display_name"),
         attrs: r.get("attrs"),
+        classification: r.get("classification"),
+        classification_source: r.get("classification_source"),
         since: r.get("since"),
     }))
 }
@@ -639,6 +652,8 @@ pub struct PersonRow {
     pub manager_source: Option<crate::org::LineSource>,
     /// People reporting to them now.
     pub reports: i64,
+    /// Current accounts classified privileged.
+    pub privileged_accounts: i64,
     /// Set when this person was folded into another; the row is closed.
     pub merged_into: Option<Uuid>,
 }
@@ -653,7 +668,9 @@ const PERSON_SELECT: &str = "
            i.manager_source, i.merged_into,
            m.id as m_id, m.display_name as m_display_name, m.primary_email as m_primary_email,
            m.title as m_title, m.status::text as m_status,
-           (select count(*) from identity r where r.manager_id = i.id and upper_inf(r.validity)) as reports
+           (select count(*) from identity r where r.manager_id = i.id and upper_inf(r.validity)) as reports,
+           (select count(*) from account a where a.identity_id = i.id and upper_inf(a.validity)
+               and a.classification = 'privileged') as privileged_accounts
       from identity i
       left join system ss on ss.id = i.source_system_id
       left join identity m on m.id = i.manager_id
@@ -689,6 +706,7 @@ fn person_from(r: &sqlx::postgres::PgRow) -> PersonRow {
             .as_deref()
             .and_then(crate::org::LineSource::parse),
         reports: r.get("reports"),
+        privileged_accounts: r.get("privileged_accounts"),
         merged_into: r.get("merged_into"),
     }
 }
@@ -737,6 +755,7 @@ pub struct AccountWithSystem {
 
 const ACCOUNT_WITH_SYSTEM: &str = "
     select a.id, a.system_id, a.resource_id, a.identity_id, a.external_id, a.display_name, a.attrs,
+           a.classification, a.classification_source,
            lower(a.validity) as since, s.slug as system_slug, s.name as system_name,
            (select count(*) from access_grant g where g.principal_kind = 'account'
                and g.principal_id = a.id and upper_inf(g.validity)) as grants
@@ -753,6 +772,8 @@ fn account_with_system_from(r: &sqlx::postgres::PgRow) -> AccountWithSystem {
             external_id: r.get("external_id"),
             display_name: r.get("display_name"),
             attrs: r.get("attrs"),
+            classification: r.get("classification"),
+            classification_source: r.get("classification_source"),
             since: r.get("since"),
         },
         system: SystemRef {
@@ -814,6 +835,27 @@ pub async fn set_account_identity(
     Ok(result.rows_affected() > 0)
 }
 
+/// Classifies an account by hand (`Some`), or hands it back to the rule
+/// (`None`), which is applied again at the next correlation.
+pub async fn set_account_classification(
+    pool: &PgPool,
+    account_id: Uuid,
+    classification: Option<&str>,
+) -> sqlx::Result<bool> {
+    let n = sqlx::query(
+        "update account set classification = coalesce($2, classification),
+                classification_source = case when $2 is null then null else 'manual' end,
+                recorded_at = now()
+          where id = $1 and upper_inf(validity)",
+    )
+    .bind(account_id)
+    .bind(classification)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(n > 0)
+}
+
 /// The numbers the home page leads with.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct Overview {
@@ -831,6 +873,8 @@ pub struct Overview {
     /// Resources somebody holds access on that nobody owns, directly or
     /// through a system default.
     pub unowned_resources: i64,
+    /// Current accounts classified privileged.
+    pub privileged_accounts: i64,
 }
 
 pub async fn overview(pool: &PgPool, org_id: Uuid) -> sqlx::Result<Overview> {
@@ -850,6 +894,8 @@ pub async fn overview(pool: &PgPool, org_id: Uuid) -> sqlx::Result<Overview> {
                 and i.status = 'deprovisioned'
                 and exists (select 1 from account a where a.identity_id = i.id and upper_inf(a.validity)
                              and (i.source_system_id is null or a.system_id <> i.source_system_id))) as leavers_with_access,
+            (select count(*) from account a join system s on s.id = a.system_id
+              where s.org_id = $1 and upper_inf(a.validity) and a.classification = 'privileged') as privileged_accounts,
             (select count(*) from system s where s.org_id = $1 and s.sync_interval_secs is not null
                 and coalesce((select max(finished_at) from sync_run r where r.system_id = s.id and r.status = 'succeeded'),
                              'epoch'::timestamptz)
@@ -867,5 +913,6 @@ pub async fn overview(pool: &PgPool, org_id: Uuid) -> sqlx::Result<Overview> {
         orphans: row.get("orphans"),
         leavers_with_access: row.get("leavers_with_access"),
         stale_systems: row.get("stale_systems"),
+        privileged_accounts: row.get("privileged_accounts"),
     })
 }

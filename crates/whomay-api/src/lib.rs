@@ -8,6 +8,7 @@
 pub mod auth;
 pub mod owners;
 pub mod people;
+pub mod requests;
 pub mod reviews;
 
 use std::collections::{HashMap, HashSet};
@@ -83,6 +84,8 @@ pub enum ApiError {
     BadRequest(String),
     NotFound(String),
     Conflict(String),
+    /// A connector or target system failed or refused.
+    Upstream(String),
     Db(sqlx::Error),
 }
 
@@ -104,6 +107,7 @@ impl IntoResponse for ApiError {
             ApiError::BadRequest(why) => (StatusCode::BAD_REQUEST, why),
             ApiError::NotFound(what) => (StatusCode::NOT_FOUND, format!("{what} not found")),
             ApiError::Conflict(why) => (StatusCode::CONFLICT, why),
+            ApiError::Upstream(why) => (StatusCode::BAD_GATEWAY, why),
             ApiError::Db(error) => {
                 tracing::error!(%error, "database error");
                 (StatusCode::INTERNAL_SERVER_ERROR, "database error".into())
@@ -652,6 +656,11 @@ fn normalise_system(mut input: SystemInput) -> Result<SystemInput, ApiError> {
             "sync interval must be at least 60 seconds".into(),
         ));
     }
+    if let Err(error) = whomay_sync::classify::pattern_for(&input.config) {
+        return Err(ApiError::BadRequest(format!(
+            "privileged account pattern is not a valid regular expression: {error}"
+        )));
+    }
     Ok(input)
 }
 
@@ -705,6 +714,49 @@ async fn link_identity(
         .ok_or_else(|| ApiError::NotFound(format!("account {id}")))
 }
 
+#[derive(Deserialize, ToSchema)]
+pub struct Classify {
+    /// `regular`, `privileged` or `service`; null hands the account back
+    /// to the system's rule.
+    pub classification: Option<String>,
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/v1/accounts/{id}/classification",
+    params(("id" = Uuid, Path, description = "Account id")),
+    request_body = Classify,
+    responses(
+        (status = 200, description = "Classification changed; people are correlated again", body = AccountRow),
+        (status = 400, description = "Unknown classification", body = ErrorBody),
+        (status = 404, description = "Unknown account", body = ErrorBody),
+    )
+)]
+async fn classify_account(
+    State(state): State<AppState>,
+    _admin: Admin,
+    Path(id): Path<Uuid>,
+    Json(body): Json<Classify>,
+) -> Result<Json<AccountRow>, ApiError> {
+    let pool = pool(&state)?;
+    let class = body.classification.as_deref().map(str::trim);
+    if class.is_some_and(|c| !matches!(c, "regular" | "privileged" | "service")) {
+        return Err(ApiError::BadRequest(
+            "classification must be regular, privileged or service".into(),
+        ));
+    }
+    if !queries::set_account_classification(pool, id, class).await? {
+        return Err(ApiError::NotFound(format!("account {id}")));
+    }
+    // A privileged account joins its twin's person; a regular one may
+    // become a person of its own.
+    whomay_sync::people::correlate(pool, org(&state)?).await?;
+    queries::account(pool, id)
+        .await?
+        .map(Json)
+        .ok_or_else(|| ApiError::NotFound(format!("account {id}")))
+}
+
 #[utoipa::path(
     get,
     path = "/api/v1/overview",
@@ -750,14 +802,24 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         owners::get_owners,
         owners::add_owner,
         owners::remove_owner,
-        reviews::list,
-        reviews::create,
-        reviews::detail,
-        reviews::mine,
-        reviews::close,
-        reviews::decide,
+        reviews::list_campaigns,
+        reviews::create_campaign,
+        reviews::campaign_detail,
+        reviews::my_reviews,
+        reviews::close_campaign,
+        reviews::decide_items,
+        reviews::revoke_item,
+        requests::list_requests,
+        requests::awaiting_requests,
+        requests::create_request,
+        requests::preview_request,
+        requests::request_detail,
+        requests::approve_request,
+        requests::fulfil_request,
+        requests::cancel_request,
         orphans,
-        link_identity
+        link_identity,
+        classify_account
     ),
     components(schemas(
         Health,
@@ -814,6 +876,17 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         reviews::CampaignDetail,
         reviews::Decide,
         reviews::Decided,
+        whomay_db::requests::Request,
+        whomay_db::requests::RequestStatus,
+        whomay_db::requests::Approval,
+        whomay_db::requests::ApprovalDecision,
+        requests::CreateRequest,
+        requests::RequestPreview,
+        requests::Candidate,
+        requests::Approver,
+        requests::Approve,
+        requests::Fulfil,
+        Classify,
         AccountWithSystem,
         LinkIdentity,
         Overview
@@ -868,11 +941,44 @@ pub fn router(state: AppState, web_dir: Option<&FsPath>) -> Router {
         .route("/api/v1/people/{id}/manager", put(people::set_manager))
         .route("/api/v1/people/{id}/merge", post(people::merge))
         .route("/api/v1/org-chart", get(people::org_chart))
-        .route("/api/v1/reviews", get(reviews::list).post(reviews::create))
-        .route("/api/v1/reviews/mine", get(reviews::mine))
-        .route("/api/v1/reviews/decide", post(reviews::decide))
-        .route("/api/v1/reviews/{id}", get(reviews::detail))
-        .route("/api/v1/reviews/{id}/close", post(reviews::close))
+        .route(
+            "/api/v1/reviews",
+            get(reviews::list_campaigns).post(reviews::create_campaign),
+        )
+        .route("/api/v1/reviews/mine", get(reviews::my_reviews))
+        .route("/api/v1/reviews/decide", post(reviews::decide_items))
+        .route("/api/v1/reviews/{id}", get(reviews::campaign_detail))
+        .route("/api/v1/reviews/{id}/close", post(reviews::close_campaign))
+        .route(
+            "/api/v1/reviews/items/{id}/revoke",
+            post(reviews::revoke_item),
+        )
+        .route(
+            "/api/v1/requests",
+            get(requests::list_requests).post(requests::create_request),
+        )
+        .route(
+            "/api/v1/requests/awaiting",
+            get(requests::awaiting_requests),
+        )
+        .route("/api/v1/requests/preview", get(requests::preview_request))
+        .route("/api/v1/requests/{id}", get(requests::request_detail))
+        .route(
+            "/api/v1/requests/{id}/approve",
+            post(requests::approve_request),
+        )
+        .route(
+            "/api/v1/requests/{id}/fulfil",
+            post(requests::fulfil_request),
+        )
+        .route(
+            "/api/v1/requests/{id}/cancel",
+            post(requests::cancel_request),
+        )
+        .route(
+            "/api/v1/accounts/{id}/classification",
+            put(classify_account),
+        )
         .route(
             "/api/v1/owners",
             get(owners::get_owners)

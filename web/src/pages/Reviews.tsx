@@ -99,7 +99,7 @@ export function groupItems(items: ReviewItem[]): Group[] {
   return [...map.values()];
 }
 
-export function ItemGroup({ group, decide, showReviewer = false }: { group: Group; decide: ReturnType<typeof useDecide>; showReviewer?: boolean }) {
+export function ItemGroup({ group, decide, showReviewer = false, revoke }: { group: Group; decide: ReturnType<typeof useDecide>; showReviewer?: boolean; revoke?: (item: ReviewItem) => React.ReactNode }) {
   const pending = group.items.filter((i) => i.decision === "pending");
   return (
     <div className="review-group">
@@ -118,11 +118,14 @@ export function ItemGroup({ group, decide, showReviewer = false }: { group: Grou
             <tr key={i.id} className={i.decision !== "pending" ? "decided" : ""}>
               <td>
                 {describe(i)}
-                <div className="muted small">Held by <Link to={`/accounts/${i.account_id}`}>{i.account_name}</Link> since <TimeAgo at={i.since} />{!i.held && ", no longer held"}</div>
+                <div className="muted small">
+                  Held by <Link to={`/accounts/${i.account_id}`}>{i.account_name}</Link>{i.privileged && <> <span className="pill warn">privileged</span></>} since <TimeAgo at={i.since} />{!i.held && ", no longer held"}
+                </div>
               </td>
               {showReviewer && <td className="muted">{i.reviewer ? <Link to={`/people/${i.reviewer.id}`}>{i.reviewer.display_name}</Link> : <span className="attention">Nobody to ask</span>}</td>}
               <td className="num">
                 <DecisionCell item={i} decide={decide} />
+                {revoke?.(i)}
               </td>
             </tr>
           ))}
@@ -205,7 +208,7 @@ function CampaignRow({ c }: { c: Campaign }) {
         <Link to={`/reviews/${c.id}`}>{c.name}</Link>
         {c.status === "closed" && <span className="pill" style={{ marginLeft: "0.5rem" }}>Closed</span>}
       </td>
-      <td className="muted">{c.kind === "manager" ? "Managers" : "Owners"}</td>
+      <td className="muted">{c.kind === "manager" ? "Managers" : "Owners"}{c.privileged_only && <>, <span className="pill warn">privileged only</span></>}</td>
       <td className="muted">{c.system ? <Link to={`/systems/${c.system.slug}`}>{c.system.name}</Link> : "Every system"}</td>
       <td>
         <Progress c={c} />
@@ -232,12 +235,13 @@ function CampaignForm({ onDone }: { onDone: () => void }) {
   const create = useCreateCampaign();
   const [kind, setKind] = useState<ReviewKind>("manager");
   const [system, setSystem] = useState("");
+  const [privilegedOnly, setPrivilegedOnly] = useState(false);
   const [due, setDue] = useState("");
   const defaultName = useMemo(() => {
     const d = new Date();
     const q = Math.floor(d.getMonth() / 3) + 1;
-    return `Q${q} ${d.getFullYear()} ${kind === "manager" ? "manager" : "owner"} review`;
-  }, [kind]);
+    return `Q${q} ${d.getFullYear()} ${privilegedOnly ? "privileged access " : ""}${kind === "manager" ? "manager" : "owner"} review`;
+  }, [kind, privilegedOnly]);
   const [name, setName] = useState("");
   return (
     <form
@@ -245,7 +249,7 @@ function CampaignForm({ onDone }: { onDone: () => void }) {
       onSubmit={(e) => {
         e.preventDefault();
         create.mutate(
-          { name: name || defaultName, kind, system: system || null, due_at: due ? new Date(due).toISOString() : null },
+          { name: name || defaultName, kind, system: system || null, privileged_only: privilegedOnly, due_at: due ? new Date(due).toISOString() : null },
           { onSuccess: onDone },
         );
       }}
@@ -273,6 +277,10 @@ function CampaignForm({ onDone }: { onDone: () => void }) {
           <option value="">Every system</option>
           {(systems.data ?? []).map((s) => <option key={s.slug} value={s.slug}>{s.name}</option>)}
         </select>
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={privilegedOnly} onChange={(e) => setPrivilegedOnly(e.target.checked)} />
+        Privileged accounts only: review what admin alter egos hold, and nothing else
       </label>
       <label>
         Due

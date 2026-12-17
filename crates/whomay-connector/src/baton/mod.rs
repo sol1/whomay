@@ -22,10 +22,14 @@ use prost::Name;
 use prost_types::Any;
 use tonic::transport::{Certificate, Channel, ClientTlsConfig, Endpoint, Identity};
 
-use crate::{Capability, Connector, Descriptor, Error, Observation, Sink, SyncSummary};
+use crate::{
+    Capability, Connector, Descriptor, EntitlementRef, Error, GrantRef, Observation, ObservedGrant,
+    ResourceRef, Sink, SyncSummary,
+};
 use proto::c1::connector::v2;
 use proto::c1::connector::v2::connector_service_client::ConnectorServiceClient;
 use proto::c1::connector::v2::entitlements_service_client::EntitlementsServiceClient;
+use proto::c1::connector::v2::grant_manager_service_client::GrantManagerServiceClient;
 use proto::c1::connector::v2::grants_service_client::GrantsServiceClient;
 use proto::c1::connector::v2::resource_types_service_client::ResourceTypesServiceClient;
 use proto::c1::connector::v2::resources_service_client::ResourcesServiceClient;
@@ -165,6 +169,52 @@ impl Session {
 
     pub fn grants(&self) -> GrantsServiceClient<Channel> {
         GrantsServiceClient::new(self.channel.clone()).max_decoding_message_size(MAX_MESSAGE_BYTES)
+    }
+
+    pub fn grant_manager(&self) -> GrantManagerServiceClient<Channel> {
+        GrantManagerServiceClient::new(self.channel.clone())
+    }
+
+    /// Asks the connector to grant `entitlement` to `principal` (a user).
+    /// The connector must have been started with provisioning enabled
+    /// (`BATON_PROVISIONING=true`), or it refuses. Returns the grants the
+    /// connector reports as created, when it reports any.
+    pub async fn grant(
+        &self,
+        entitlement: &EntitlementRef,
+        principal: &ResourceRef,
+    ) -> Result<Vec<ObservedGrant>, Error> {
+        let request = v2::GrantManagerServiceGrantRequest {
+            entitlement: Some(proto_entitlement(entitlement)),
+            principal: Some(proto_resource(principal)),
+            annotations: vec![],
+        };
+        let response = self
+            .grant_manager()
+            .grant(request)
+            .await
+            .map_err(|s| provisioning_error("grant", s))?
+            .into_inner();
+        Ok(response.grants.iter().filter_map(convert::grant).collect())
+    }
+
+    /// Asks the connector to take a grant away.
+    pub async fn revoke(&self, grant: &GrantRef) -> Result<(), Error> {
+        let request = v2::GrantManagerServiceRevokeRequest {
+            grant: Some(v2::Grant {
+                entitlement: Some(proto_entitlement(&grant.entitlement)),
+                principal: Some(proto_resource(&grant.principal)),
+                id: grant.external_id.clone(),
+                sources: None,
+                annotations: vec![],
+            }),
+            annotations: vec![],
+        };
+        self.grant_manager()
+            .revoke(request)
+            .await
+            .map_err(|s| provisioning_error("revoke", s))?;
+        Ok(())
     }
 
     /// Asks the connector to check its configuration and credentials.
@@ -458,12 +508,83 @@ fn status_error(status: tonic::Status) -> Error {
     Error::Target(format!("{:?}: {}", status.code(), status.message()))
 }
 
+fn proto_resource(r: &ResourceRef) -> v2::Resource {
+    v2::Resource {
+        id: Some(v2::ResourceId {
+            resource_type: r.resource_type.clone(),
+            resource: r.external_id.clone(),
+            baton_resource: false,
+        }),
+        ..Default::default()
+    }
+}
+
+fn proto_entitlement(e: &EntitlementRef) -> v2::Entitlement {
+    v2::Entitlement {
+        resource: Some(proto_resource(&e.resource)),
+        id: e.external_id.clone(),
+        slug: e.slug.clone(),
+        display_name: e.slug.clone(),
+        ..Default::default()
+    }
+}
+
+fn provisioning_error(what: &str, status: tonic::Status) -> Error {
+    match status.code() {
+        // The connector was not started with provisioning on, or does not
+        // implement it for this resource type.
+        tonic::Code::Unimplemented | tonic::Code::PermissionDenied => Error::Target(format!(
+            "{what}: the connector does not allow it ({}): {}",
+            status.code(),
+            status.message()
+        )),
+        _ => Error::Target(format!(
+            "{what} failed ({}): {}",
+            status.code(),
+            status.message()
+        )),
+    }
+}
+
+impl BatonConnector {
+    /// Whether this connector was configured to provision.
+    pub fn provisioning_enabled(&self) -> bool {
+        self.env
+            .iter()
+            .any(|(k, v)| k == "BATON_PROVISIONING" && matches!(v.as_str(), "true" | "1"))
+    }
+
+    /// Starts the connector, grants, and stops it.
+    pub async fn grant(
+        &self,
+        entitlement: &EntitlementRef,
+        principal: &ResourceRef,
+    ) -> Result<Vec<ObservedGrant>, Error> {
+        let session = self.connect().await?;
+        let result = session.grant(entitlement, principal).await;
+        session.shutdown().await;
+        result
+    }
+
+    /// Starts the connector, revokes, and stops it.
+    pub async fn revoke(&self, grant: &GrantRef) -> Result<(), Error> {
+        let session = self.connect().await?;
+        let result = session.revoke(grant).await;
+        session.shutdown().await;
+        result
+    }
+}
+
 impl Connector for BatonConnector {
     fn descriptor(&self) -> Descriptor {
+        let mut capabilities = vec![Capability::Sync];
+        if self.provisioning_enabled() {
+            capabilities.push(Capability::Provision);
+        }
         Descriptor {
             slug: self.slug.clone(),
             name: self.name.clone(),
-            capabilities: vec![Capability::Sync],
+            capabilities,
         }
     }
 

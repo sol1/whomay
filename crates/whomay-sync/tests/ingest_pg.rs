@@ -90,6 +90,7 @@ async fn facts_are_closed_not_deleted() {
             connector: None,
             config: json!({}),
             identity_source: false,
+            provisioning: false,
             sync_interval_secs: None,
         },
     )

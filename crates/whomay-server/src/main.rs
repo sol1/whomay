@@ -101,6 +101,10 @@ struct SyncArgs {
     #[arg(long)]
     identity_source: bool,
 
+    /// Let whomay grant and revoke here through the connector.
+    #[arg(long)]
+    provisioning: bool,
+
     /// Sync automatically every N seconds (at least 60). Omit for manual.
     #[arg(long)]
     every: Option<i32>,
@@ -293,6 +297,7 @@ async fn sync(serve: ServeArgs, args: SyncArgs) -> anyhow::Result<()> {
                     }
                 }),
                 identity_source: args.identity_source,
+                provisioning: args.provisioning,
                 sync_interval_secs: args.every,
             };
             whomay_db::queries::upsert_system(&pool, org, &input).await?

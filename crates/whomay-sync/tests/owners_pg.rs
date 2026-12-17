@@ -106,6 +106,7 @@ async fn owners_come_from_grants_or_hands_and_fall_back_to_the_system() {
             connector: None,
             config: json!({}),
             identity_source: true,
+            provisioning: false,
             sync_interval_secs: None,
         },
     )

@@ -47,6 +47,9 @@ export function ResourcePage({ user }: { user: UserRow }) {
           <h2>
             {entitlement.display_name}{" "}
             <span className="pill" style={{ verticalAlign: "middle" }}>{PURPOSE[entitlement.purpose] ?? entitlement.purpose}</span>
+            {entitlement.purpose !== "ownership" && (
+              <Link className="button quiet small-button" to={`/requests?entitlement=${entitlement.id}`} style={{ marginLeft: "0.75rem", verticalAlign: "middle" }}>Ask for this</Link>
+            )}
           </h2>
           <TableWrap className="holders">
             <thead>

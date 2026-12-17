@@ -149,6 +149,16 @@ pub struct ObservedGrant {
     pub attrs: serde_json::Value,
 }
 
+/// A grant to revoke: what the target holds, identified as the connector
+/// reported it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GrantRef {
+    /// The target's own id for the grant (`ObservedGrant::external_id`).
+    pub external_id: String,
+    pub entitlement: EntitlementRef,
+    pub principal: ResourceRef,
+}
+
 /// One fact seen in the target system during a sync.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]

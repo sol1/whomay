@@ -21,6 +21,20 @@ requests, approvals, certification campaigns, policy and simulation.
   human account; accounts everywhere else are matched by email. Orphans
   (accounts with nobody) and leavers (people gone from the source who still
   hold accounts) are first-class views.
+- The org chart: reporting lines from the identity source's manager field
+  (set by hand where it is blank), with history, shown as a tree and on
+  every person. Owners of systems, resources and entitlements, from
+  connectors' ownership grants or set by hand, with a system default.
+- Privileged accounts: a per-system pattern (default: a plus tag containing
+  `admin`) marks the admin alter ego of a person; it joins the person behind
+  the regular account rather than becoming a person of its own, and is
+  reviewed and requested on its own terms.
+- Access reviews: campaigns that ask each manager about their reports'
+  grants, or each owner about who holds what they own, optionally for
+  privileged accounts only; removals are tracked against later syncs.
+- Access requests: the target's manager and the owners approve; fulfilment
+  through the connector where a system allows whomay to make changes, or
+  by hand with the next sync as proof.
 - Scheduled syncs per system, with stale warnings, plus manual runs.
 - A web console with local login and two roles (admin, viewer): systems and
   their syncs, people, accounts, resources, grants, and for any account or

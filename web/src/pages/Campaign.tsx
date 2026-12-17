@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
-import { useCampaign, useCloseCampaign, useDecide, type ReviewItem, type UserRow } from "../api/client";
+import { useCampaign, useCloseCampaign, useDecide, useRevokeItem, useSystems, type ReviewItem, type UserRow } from "../api/client";
 import { TimeAgo, absolute } from "../components/TimeAgo";
 import { ErrorNotice, Loading } from "../components/Table";
 import { ItemGroup, Progress, groupItems } from "./Reviews";
@@ -13,7 +13,10 @@ export function CampaignPage({ user }: { user: UserRow }) {
   const q = useCampaign(id, reviewer, pending);
   const decide = useDecide();
   const close = useCloseCampaign();
+  const revoke = useRevokeItem();
+  const systems = useSystems();
   const admin = user.role === "admin";
+  const provisionable = (slug: string) => systems.data?.find((s) => s.slug === slug)?.provisioning ?? false;
   const reviewers = useMemo(() => reviewerList(q.data?.items ?? []), [q.data]);
   if (q.isPending) return <Loading what="campaign" />;
   if (q.isError) return <ErrorNotice error={q.error} />;
@@ -73,9 +76,22 @@ export function CampaignPage({ user }: { user: UserRow }) {
 
       {groups.length === 0 && <div className="empty">Nothing matches.</div>}
       {groups.map((g) => (
-        <ItemGroup key={g.key} group={g} decide={decide} showReviewer />
+        <ItemGroup
+          key={g.key}
+          group={g}
+          decide={decide}
+          showReviewer
+          revoke={(i) =>
+            admin && i.decision === "remove" && i.held && provisionable(i.system.slug) ? (
+              <div style={{ marginTop: "0.35rem" }}>
+                <button className="quiet danger" disabled={revoke.isPending} onClick={() => revoke.mutate(i.id)}>Remove it now</button>
+              </div>
+            ) : null
+          }
+        />
       ))}
       {decide.isError && <div className="notice bad" style={{ marginTop: "0.75rem" }}>{decide.error.message}</div>}
+      {revoke.isError && <div className="notice bad" style={{ marginTop: "0.75rem" }}>{revoke.error.message}</div>}
       {!admin && c.status === "open" && (
         <p className="muted" style={{ marginTop: "1rem" }}>You can decide the items assigned to you; others are shown for context.</p>
       )}

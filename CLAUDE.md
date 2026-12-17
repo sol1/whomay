@@ -16,7 +16,16 @@ workspace, PostgreSQL, web frontend. Pre-alpha.
   never parsed (ADR-0004).
 - `crates/whomay-sync`: runs a system's connector and ingests observations
   into the bitemporal tables; owns the sync_run lifecycle, correlation of
-  accounts into people (`people.rs`) and the scheduler.
+  accounts into people and reporting lines (`people.rs`), account
+  classification (`classify.rs`: regular, privileged, service), the
+  scheduler, and provisioning through the connector (`provision.rs`,
+  only for systems with `provisioning` on).
+- `crates/whomay-db` modules: `org` (reporting lines, merge), `owners`,
+  `reviews`, `requests`, `users`, `queries`. Anything that points at a
+  person by column must be listed in `MERGE_FOLLOWERS`.
+- API handler functions need unique names across modules: utoipa keys
+  operations by function name, so `reviews::list` and `requests::list`
+  would overwrite each other in the document.
 - Auth: local users in `app_user`, argon2id hashes, session cookie
   `whomay_session` (hash stored). Handlers take `CurrentUser` or `Admin`
   extractors; utoipa cannot parse destructured arguments, so bind them as
@@ -43,7 +52,11 @@ workspace, PostgreSQL, web frontend. Pre-alpha.
   the id is stable while the thing is continuously observed and attributes
   are updated in place; a thing that vanishes is closed and one that
   reappears is a new row. Grants are holding periods, one row each. `audit_log` is append-only, enforced by trigger.
-- Secrets never go in `system.config`; that column is non-secret config.
+- Secrets never go in `system.config`; that column is non-secret config
+  (`baton` connector settings, `privileged_pattern`).
+- A privileged account (`account.classification`) belongs to the person
+  behind the matching regular account and never creates a person. Read
+  ADR-0008 before touching correlation, owners, reviews or requests.
 - Name: project and crates are `whomay`, lowercase. "Whomay" in prose.
   Never "WhoMay".
 - UI copy: sentence case, plain verbs, no all-caps labels, no middle-dot

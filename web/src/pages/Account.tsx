@@ -1,6 +1,6 @@
 import { Suspense, lazy, useState } from "react";
 import { Link, useParams } from "react-router";
-import { useAccountAccess, useLinkIdentity, usePerson, type Schemas, type UserRow } from "../api/client";
+import { useAccountAccess, useClassifyAccount, useLinkIdentity, usePerson, type Schemas, type UserRow } from "../api/client";
 import { PersonPicker } from "../components/PersonPicker";
 
 type EffectiveAccess = Schemas["EffectiveAccess"];
@@ -75,6 +75,7 @@ export function AccountPage({ user }: { user: UserRow }) {
             Account <b>{account.external_id}</b> in <Link to={`/systems/${system.slug}`}>{system.name}</Link>.
           </p>
           <PersonLink accountId={account.id} identityId={account.identity_id ?? null} manual={attrs.identity_link === "manual"} admin={user.role === "admin"} />
+          <ClassificationLine account={account} admin={user.role === "admin"} />
           <dl className="facts">
             {str("login") && <><dt>Login</dt><dd>{str("login")}</dd></>}
             {str("primary_email") && <><dt>Email</dt><dd>{str("primary_email")}</dd></>}
@@ -122,6 +123,31 @@ export function AccountPage({ user }: { user: UserRow }) {
         </>
       )}
     </>
+  );
+}
+
+const CLASS_LABEL: Record<string, string> = { regular: "Regular account", privileged: "Privileged account", service: "Service account" };
+
+function ClassificationLine({ account, admin }: { account: Schemas["AccountRow"]; admin: boolean }) {
+  const classify = useClassifyAccount(account.id);
+  const value = account.classification ?? null;
+  return (
+    <div className="person-link">
+      <p>
+        {value ? <span className={`pill ${value === "privileged" ? "warn" : ""}`}>{CLASS_LABEL[value] ?? value}</span> : <span className="muted">Not classified yet</span>}
+        {account.classification_source === "manual" && <span className="muted"> (set by hand)</span>}
+        {account.classification_source === "rule" && <span className="muted"> (by the system's rule)</span>}
+      </p>
+      {admin && (
+        <div className="actions-inline">
+          {(["regular", "privileged", "service"] as const).filter((c) => c !== value).map((c) => (
+            <button key={c} className="quiet" disabled={classify.isPending} onClick={() => classify.mutate(c)}>Mark {c}</button>
+          ))}
+          {account.classification_source === "manual" && <button className="quiet" disabled={classify.isPending} onClick={() => classify.mutate(null)}>Let the rule decide</button>}
+        </div>
+      )}
+      {classify.isError && <div className="notice bad">{classify.error.message}</div>}
+    </div>
   );
 }
 
