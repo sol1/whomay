@@ -59,8 +59,8 @@ export default function App() {
           <Route path="/systems/:slug" element={<SystemPage />} />
           <Route path="/accounts/:id" element={<AccountPage user={user} />} />
           <Route path="/resources/:id" element={<ResourcePage />} />
-          <Route path="/people" element={<PeoplePage />} />
-          <Route path="/people/:id" element={<PersonPage />} />
+          <Route path="/people" element={<PeoplePage user={user} />} />
+          <Route path="/people/:id" element={<PersonPage user={user} />} />
           <Route path="/search" element={<SearchPage />} />
           <Route path="/admin" element={<AdminPage user={user} />} />
           <Route path="*" element={<NotFound />} />

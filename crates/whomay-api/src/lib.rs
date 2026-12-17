@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 pub mod auth;
+pub mod people;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path as FsPath;
@@ -110,11 +111,11 @@ impl IntoResponse for ApiError {
     }
 }
 
-fn pool(state: &AppState) -> Result<&PgPool, ApiError> {
+pub(crate) fn pool(state: &AppState) -> Result<&PgPool, ApiError> {
     state.pool.as_ref().ok_or(ApiError::NoDatabase)
 }
 
-fn org(state: &AppState) -> Result<Uuid, ApiError> {
+pub(crate) fn org(state: &AppState) -> Result<Uuid, ApiError> {
     state.org_id.ok_or(ApiError::NoDatabase)
 }
 
@@ -649,55 +650,6 @@ fn normalise_system(mut input: SystemInput) -> Result<SystemInput, ApiError> {
     Ok(input)
 }
 
-#[derive(Deserialize, IntoParams)]
-pub struct PeopleQuery {
-    /// Only people with this status: `active`, `suspended` or `deprovisioned`.
-    pub status: Option<String>,
-}
-
-#[utoipa::path(
-    get,
-    path = "/api/v1/people",
-    params(PeopleQuery),
-    responses((status = 200, description = "People, with how many accounts each has", body = Vec<PersonRow>))
-)]
-async fn people(
-    State(state): State<AppState>,
-    Query(q): Query<PeopleQuery>,
-) -> Result<Json<Vec<PersonRow>>, ApiError> {
-    let pool = pool(&state)?;
-    Ok(Json(
-        queries::list_people(pool, org(&state)?, q.status.as_deref()).await?,
-    ))
-}
-
-#[derive(Serialize, ToSchema)]
-pub struct PersonDetail {
-    pub person: PersonRow,
-    pub accounts: Vec<AccountWithSystem>,
-}
-
-#[utoipa::path(
-    get,
-    path = "/api/v1/people/{id}",
-    params(("id" = Uuid, Path, description = "Person id")),
-    responses(
-        (status = 200, description = "The person and their accounts in every system", body = PersonDetail),
-        (status = 404, description = "Unknown person", body = ErrorBody),
-    )
-)]
-async fn person_detail(
-    State(state): State<AppState>,
-    Path(id): Path<Uuid>,
-) -> Result<Json<PersonDetail>, ApiError> {
-    let pool = pool(&state)?;
-    let person = queries::person(pool, id)
-        .await?
-        .ok_or_else(|| ApiError::NotFound(format!("person {id}")))?;
-    let accounts = queries::person_accounts(pool, id).await?;
-    Ok(Json(PersonDetail { person, accounts }))
-}
-
 #[utoipa::path(
     get,
     path = "/api/v1/accounts/orphans",
@@ -783,8 +735,13 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         account_access,
         resource_detail,
         search,
-        people,
-        person_detail,
+        people::people,
+        people::person_detail,
+        people::set_manager,
+        people::org_chart,
+        people::duplicates,
+        people::merge,
+        people::set_user_identity,
         orphans,
         link_identity
     ),
@@ -818,7 +775,17 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         auth::UpdateUser,
         SystemInput,
         PersonRow,
-        PersonDetail,
+        people::PersonDetail,
+        people::SetManager,
+        people::OrgChart,
+        people::MergeInto,
+        people::UserIdentity,
+        whomay_db::org::Profile,
+        whomay_db::org::PersonRef,
+        whomay_db::org::LineSource,
+        whomay_db::org::LineRow,
+        whomay_db::org::OrgNode,
+        whomay_db::org::Duplicate,
         AccountWithSystem,
         LinkIdentity,
         Overview
@@ -867,8 +834,16 @@ pub fn router(state: AppState, web_dir: Option<&FsPath>) -> Router {
         .route("/api/v1/accounts/{id}/access", get(account_access))
         .route("/api/v1/accounts/{id}/identity", put(link_identity))
         .route("/api/v1/resources/{id}", get(resource_detail))
-        .route("/api/v1/people", get(people))
-        .route("/api/v1/people/{id}", get(person_detail))
+        .route("/api/v1/people", get(people::people))
+        .route("/api/v1/people/duplicates", get(people::duplicates))
+        .route("/api/v1/people/{id}", get(people::person_detail))
+        .route("/api/v1/people/{id}/manager", put(people::set_manager))
+        .route("/api/v1/people/{id}/merge", post(people::merge))
+        .route("/api/v1/org-chart", get(people::org_chart))
+        .route(
+            "/api/v1/users/{id}/identity",
+            put(people::set_user_identity),
+        )
         .route("/api/v1/search", get(search))
         .layer(middleware::from_fn_with_state(
             state.clone(),

@@ -631,6 +631,16 @@ pub struct PersonRow {
     pub other_accounts: i64,
     #[serde(with = "time::serde::rfc3339")]
     pub since: OffsetDateTime,
+    #[serde(flatten)]
+    pub profile: crate::org::Profile,
+    /// Who they report to now.
+    pub manager: Option<crate::org::PersonRef>,
+    /// Where that line came from: the identity source, or set by hand.
+    pub manager_source: Option<crate::org::LineSource>,
+    /// People reporting to them now.
+    pub reports: i64,
+    /// Set when this person was folded into another; the row is closed.
+    pub merged_into: Option<Uuid>,
 }
 
 const PERSON_SELECT: &str = "
@@ -638,8 +648,15 @@ const PERSON_SELECT: &str = "
            ss.slug as source_slug, ss.name as source_name, lower(i.validity) as since,
            (select count(*) from account a where a.identity_id = i.id and upper_inf(a.validity)) as accounts,
            (select count(*) from account a where a.identity_id = i.id and upper_inf(a.validity)
-               and (i.source_system_id is null or a.system_id <> i.source_system_id)) as other_accounts
-      from identity i left join system ss on ss.id = i.source_system_id
+               and (i.source_system_id is null or a.system_id <> i.source_system_id)) as other_accounts,
+           i.title, i.department, i.employee_type, i.employee_id, i.location,
+           i.manager_source, i.merged_into,
+           m.id as m_id, m.display_name as m_display_name, m.primary_email as m_primary_email,
+           m.title as m_title, m.status::text as m_status,
+           (select count(*) from identity r where r.manager_id = i.id and upper_inf(r.validity)) as reports
+      from identity i
+      left join system ss on ss.id = i.source_system_id
+      left join identity m on m.id = i.manager_id
 ";
 
 fn person_from(r: &sqlx::postgres::PgRow) -> PersonRow {
@@ -657,23 +674,43 @@ fn person_from(r: &sqlx::postgres::PgRow) -> PersonRow {
         accounts: r.get("accounts"),
         other_accounts: r.get("other_accounts"),
         since: r.get("since"),
+        profile: crate::org::Profile {
+            title: r.get("title"),
+            department: r.get("department"),
+            employee_type: r.get("employee_type"),
+            employee_id: r.get("employee_id"),
+            location: r.get("location"),
+        },
+        manager: r
+            .get::<Option<Uuid>, _>("m_id")
+            .map(|_| crate::org::person_ref_from(r, "m_")),
+        manager_source: r
+            .get::<Option<String>, _>("manager_source")
+            .as_deref()
+            .and_then(crate::org::LineSource::parse),
+        reports: r.get("reports"),
+        merged_into: r.get("merged_into"),
     }
 }
 
-/// People in the organisation, optionally only those with a given status.
+/// People in the organisation, optionally only those with a given status
+/// or in a department.
 pub async fn list_people(
     pool: &PgPool,
     org_id: Uuid,
     status: Option<&str>,
+    department: Option<&str>,
 ) -> sqlx::Result<Vec<PersonRow>> {
     let sql = format!(
         "{PERSON_SELECT} where i.org_id = $1 and upper_inf(i.validity)
            and ($2::text is null or i.status::text = $2)
+           and ($3::text is null or lower(i.department) = lower($3))
          order by i.display_name"
     );
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(org_id)
         .bind(status)
+        .bind(department)
         .fetch_all(pool)
         .await?;
     Ok(rows.iter().map(person_from).collect())

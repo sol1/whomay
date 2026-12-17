@@ -1,16 +1,19 @@
-import { Link, useParams } from "react-router";
-import { usePerson } from "../api/client";
+import { useState } from "react";
+import { Link, useNavigate, useParams } from "react-router";
+import { useMergePeople, usePerson, useSetManager, type PersonDetail, type UserRow } from "../api/client";
+import { PersonPicker } from "../components/PersonPicker";
 import { StatusPill } from "../components/StatusPill";
-import { TimeAgo } from "../components/TimeAgo";
+import { TimeAgo, absolute } from "../components/TimeAgo";
 import { EmptyRow, ErrorNotice, Loading, TableWrap } from "../components/Table";
 
-export function PersonPage() {
+export function PersonPage({ user }: { user: UserRow }) {
   const { id = "" } = useParams();
   const q = usePerson(id);
   if (q.isPending) return <Loading what="person" />;
   if (q.isError) return <ErrorNotice error={q.error} />;
-  const { person, accounts } = q.data;
+  const { person, accounts, lines, merged_into } = q.data;
   const elsewhere = accounts.filter((a) => a.system.slug !== person.source_system?.slug);
+  const admin = user.role === "admin";
   return (
     <>
       <div className="page-head">
@@ -19,18 +22,34 @@ export function PersonPage() {
           <h1>{person.display_name}</h1>
           <p className="subtitle">
             <StatusPill status={person.status} />{" "}
+            {person.title && <b>{person.title}</b>}
+            {person.title && person.department && ", "}
+            {person.department && <>{person.department}</>}
+            {(person.title || person.department) && ". "}
             {person.primary_email && <b>{person.primary_email}</b>}
             {person.source_system
               ? <> From <Link to={`/systems/${person.source_system.slug}`}>{person.source_system.name}</Link>, known since <TimeAgo at={person.since} />.</>
-              : <> Not from an identity source.</>}
+              : <> Not from a people source.</>}
           </p>
+          {merged_into && (
+            <div className="notice" style={{ marginTop: "0.75rem" }}>
+              This person was merged into <Link to={`/people/${merged_into.id}`}>{merged_into.display_name}</Link>. Everything they had is there now.
+            </div>
+          )}
           {person.status === "deprovisioned" && elsewhere.length > 0 && (
             <div className="notice bad" style={{ marginTop: "0.75rem" }}>
               This person has left but still holds {elsewhere.length} {elsewhere.length === 1 ? "account" : "accounts"} elsewhere.
             </div>
           )}
+          <dl className="facts">
+            {person.employee_type && <><dt>Employee type</dt><dd>{person.employee_type}</dd></>}
+            {person.employee_id && <><dt>Employee id</dt><dd>{person.employee_id}</dd></>}
+            {person.location && <><dt>Location</dt><dd>{person.location}</dd></>}
+          </dl>
         </div>
       </div>
+
+      {!merged_into && <ReportingLine detail={q.data} admin={admin} />}
 
       <h2>Accounts</h2>
       <p>Every account matched to this person. Open one to see what it may do.</p>
@@ -51,6 +70,118 @@ export function PersonPage() {
           ))}
         </tbody>
       </TableWrap>
+
+      {lines.length > 0 && (
+        <>
+          <h2>Reporting history</h2>
+          <p>Every manager this person has had, as whomay recorded it.</p>
+          <TableWrap>
+            <thead><tr><th>Reported to</th><th>Source</th><th className="when">From</th><th className="when">Until</th></tr></thead>
+            <tbody>
+              {lines.map((l, i) => (
+                <tr key={i}>
+                  <td>{l.manager ? <Link to={`/people/${l.manager.id}`}>{l.manager.display_name}</Link> : <span className="muted">Nobody</span>}</td>
+                  <td className="muted">{l.source === "manual" ? "Set in whomay" : "People source"}</td>
+                  <td className="when" title={absolute(l.from)}><TimeAgo at={l.from} /></td>
+                  <td className="when">{l.until ? <span title={absolute(l.until)}><TimeAgo at={l.until} /></span> : <span className="muted">now</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </TableWrap>
+        </>
+      )}
+
+      {admin && !merged_into && <Merge detail={q.data} />}
     </>
+  );
+}
+
+function ReportingLine({ detail, admin }: { detail: PersonDetail; admin: boolean }) {
+  const { person, chain, reports } = detail;
+  const set = useSetManager(person.id);
+  const [picking, setPicking] = useState(false);
+  return (
+    <section className="reporting">
+      <h2>Reporting line</h2>
+      <div className="line-row">
+        <div>
+          {chain.length === 0 ? (
+            <p>
+              Reports to <b>nobody</b>.
+              {person.manager_source === "manual" && <span className="muted"> Set in whomay.</span>}
+              {!person.manager_source && <span className="muted"> The people source names no manager.</span>}
+            </p>
+          ) : (
+            <p className="chain">
+              Reports to{" "}
+              {chain.map((m, i) => (
+                <span key={m.id}>
+                  {i > 0 && <span className="muted"> who reports to </span>}
+                  <Link to={`/people/${m.id}`}>{m.display_name}</Link>
+                  {m.title && <span className="muted"> ({m.title})</span>}
+                </span>
+              ))}
+              {person.manager_source === "manual" && <span className="muted">. Set in whomay, not by the people source.</span>}
+            </p>
+          )}
+          {admin && (
+            <div className="actions-inline" style={{ marginTop: "0.5rem" }}>
+              <button className="quiet" onClick={() => setPicking((p) => !p)}>{chain.length ? "Change manager" : "Set manager"}</button>
+              {chain.length > 0 && <button className="quiet" onClick={() => set.mutate({ manager_id: null, mode: "manual" })}>Reports to nobody</button>}
+              {person.manager_source === "manual" && (
+                <button className="quiet" onClick={() => set.mutate({ manager_id: null, mode: "source" })}>Let the people source decide</button>
+              )}
+            </div>
+          )}
+          {picking && (
+            <PersonPicker exclude={[person.id]} onPick={(id) => { set.mutate({ manager_id: id, mode: "manual" }); setPicking(false); }} />
+          )}
+          {set.isError && <div className="notice bad" style={{ marginTop: "0.5rem" }}>{set.error.message}</div>}
+        </div>
+      </div>
+      <h3 style={{ marginTop: "1.25rem" }}>Direct reports</h3>
+      {reports.length === 0 ? (
+        <p className="muted">Nobody reports to {person.display_name}.</p>
+      ) : (
+        <ul className="org-loose">
+          {reports.map((r) => (
+            <li key={r.id}>
+              <Link to={`/people/${r.id}`}>{r.display_name}</Link>
+              {r.title && <span className="muted"> {r.title}</span>}
+              {r.status !== "active" && <> <StatusPill status={r.status} /></>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function Merge({ detail }: { detail: PersonDetail }) {
+  const { person } = detail;
+  const merge = useMergePeople();
+  const navigate = useNavigate();
+  const [picking, setPicking] = useState(false);
+  return (
+    <section>
+      <h2>Merge</h2>
+      <p>
+        If {person.display_name} and another person are the same human, fold this one into the other. Their accounts, reports and console login move across, and this record closes.
+      </p>
+      <div className="actions-inline" style={{ marginTop: "0.5rem" }}>
+        <button className="quiet" onClick={() => setPicking((p) => !p)}>Merge into another person</button>
+      </div>
+      {picking && (
+        <PersonPicker
+          exclude={[person.id]}
+          placeholder="Who stays? Type their name or email"
+          onPick={(into) => {
+            merge.mutate({ duplicate: person.id, into }, { onSuccess: () => void navigate(`/people/${into}`) });
+            setPicking(false);
+          }}
+        />
+      )}
+      {merge.isError && <div className="notice bad" style={{ marginTop: "0.5rem" }}>{merge.error.message}</div>}
+    </section>
   );
 }

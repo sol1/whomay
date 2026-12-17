@@ -116,6 +116,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/org-chart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["org_chart"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/overview": {
         parameters: {
             query?: never;
@@ -148,6 +164,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/people/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["duplicates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/people/{id}": {
         parameters: {
             query?: never;
@@ -158,6 +190,38 @@ export interface paths {
         get: operations["person_detail"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/people/{id}/manager": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["set_manager"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/people/{id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["merge"];
         delete?: never;
         options?: never;
         head?: never;
@@ -340,6 +404,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/{id}/identity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["set_user_identity"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/version": {
         parameters: {
             query?: never;
@@ -423,6 +503,16 @@ export interface components {
             username: string;
         };
         /**
+         * @description Pairs of current people who look like the same human: the same name
+         *     ignoring case and spacing, or the same email local part before a `+`.
+         */
+        Duplicate: {
+            a: components["schemas"]["PersonRef"];
+            b: components["schemas"]["PersonRef"];
+            /** @description `name` or `email`. */
+            reason: string;
+        };
+        /**
          * @description An entitlement an account holds, with every chain of memberships that
          *     carries it. An empty chain is a direct grant; chains come shortest
          *     first.
@@ -473,6 +563,20 @@ export interface components {
             account: components["schemas"]["PrincipalSummary"];
             paths: components["schemas"]["EntitlementBrief"][][];
         };
+        /** @description One past or present reporting line. */
+        LineRow: {
+            /** Format: date-time */
+            from: string;
+            manager?: components["schemas"]["PersonRef"] | null;
+            source: components["schemas"]["LineSource"];
+            /** Format: date-time */
+            until?: string | null;
+        };
+        /**
+         * @description Where a reporting line came from.
+         * @enum {string}
+         */
+        LineSource: "source" | "manual";
         LinkIdentity: {
             /** @description Clear the manual mark so correlation may change the link again. */
             automatic?: boolean;
@@ -485,6 +589,32 @@ export interface components {
         LoginRequest: {
             password: string;
             username: string;
+        };
+        MergeInto: {
+            /**
+             * Format: uuid
+             * @description The person who stays.
+             */
+            into: string;
+        };
+        OrgChart: {
+            /**
+             * @description Every current person with their manager; the tree is built from
+             *     `manager_id`. Loops cannot be recorded, so there are none.
+             */
+            nodes: components["schemas"]["OrgNode"][];
+        };
+        /** @description One node of the org chart: a person and their current line. */
+        OrgNode: components["schemas"]["PersonRef"] & {
+            /**
+             * Format: int64
+             * @description Current accounts, across systems.
+             */
+            accounts: number;
+            department?: string | null;
+            /** Format: uuid */
+            manager_id?: string | null;
+            manager_source?: components["schemas"]["LineSource"] | null;
         };
         /** @description The numbers the home page leads with. */
         Overview: {
@@ -515,10 +645,27 @@ export interface components {
         };
         PersonDetail: {
             accounts: components["schemas"]["AccountWithSystem"][];
+            /** @description Managers above this person, nearest first. */
+            chain: components["schemas"]["PersonRef"][];
+            /** @description Past and present reporting lines, newest first. */
+            lines: components["schemas"]["LineRow"][];
+            merged_into?: components["schemas"]["PersonRef"] | null;
             person: components["schemas"]["PersonRow"];
+            /** @description People reporting to this person now. */
+            reports: components["schemas"]["PersonRef"][];
+        };
+        /** @description Enough of a person to name and link them. */
+        PersonRef: {
+            display_name: string;
+            /** Format: uuid */
+            id: string;
+            primary_email?: string | null;
+            /** @description `active`, `suspended` or `deprovisioned`. */
+            status: string;
+            title?: string | null;
         };
         /** @description A person (identity) as the console lists them. */
-        PersonRow: {
+        PersonRow: components["schemas"]["Profile"] & {
             /**
              * Format: int64
              * @description Current accounts linked to this person, across systems.
@@ -529,6 +676,13 @@ export interface components {
             id: string;
             /** @description `person`, `service` or `bot`. */
             kind: string;
+            manager?: components["schemas"]["PersonRef"] | null;
+            manager_source?: components["schemas"]["LineSource"] | null;
+            /**
+             * Format: uuid
+             * @description Set when this person was folded into another; the row is closed.
+             */
+            merged_into?: string | null;
             /**
              * Format: int64
              * @description Current accounts in systems other than the source: what a leaver
@@ -536,6 +690,11 @@ export interface components {
              */
             other_accounts: number;
             primary_email?: string | null;
+            /**
+             * Format: int64
+             * @description People reporting to them now.
+             */
+            reports: number;
             /** Format: date-time */
             since: string;
             source_system?: components["schemas"]["SystemRef"] | null;
@@ -548,6 +707,14 @@ export interface components {
             id: string;
             /** @description `account`, `identity` or `entitlement`. */
             kind: string;
+        };
+        /** @description Profile attributes an identity source may know about a person. */
+        Profile: {
+            department?: string | null;
+            employee_id?: string | null;
+            employee_type?: string | null;
+            location?: string | null;
+            title?: string | null;
         };
         ResourceDetail: {
             entitlements: components["schemas"]["EntitlementHolders"][];
@@ -595,6 +762,18 @@ export interface components {
             /** @description `account` or `resource`. */
             kind: string;
             system: components["schemas"]["SystemRef"];
+        };
+        SetManager: {
+            /**
+             * Format: uuid
+             * @description The manager, or null for nobody.
+             */
+            manager_id?: string | null;
+            /**
+             * @description `manual` fixes the line in whomay; `source` hands it back to the
+             *     identity source, which is consulted again at once.
+             */
+            mode: components["schemas"]["LineSource"];
         };
         SyncRunRow: {
             error?: string | null;
@@ -669,6 +848,13 @@ export interface components {
             password?: string | null;
             role?: components["schemas"]["Role"] | null;
         };
+        UserIdentity: {
+            /**
+             * Format: uuid
+             * @description The person this user is, or null for nobody.
+             */
+            identity_id?: string | null;
+        };
         /** @description A console user, without the password hash. */
         UserRow: {
             /** Format: date-time */
@@ -677,6 +863,13 @@ export interface components {
             display_name: string;
             /** Format: uuid */
             id: string;
+            /**
+             * Format: uuid
+             * @description The person this user is, when known: how their reviews and
+             *     approvals find them.
+             */
+            identity_id?: string | null;
+            identity_name?: string | null;
             /** Format: date-time */
             last_login_at?: string | null;
             /** Format: uuid */
@@ -905,6 +1098,26 @@ export interface operations {
             };
         };
     };
+    org_chart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Everyone and who they report to */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgChart"];
+                };
+            };
+        };
+    };
     overview: {
         parameters: {
             query?: never;
@@ -930,6 +1143,8 @@ export interface operations {
             query?: {
                 /** @description Only people with this status: `active`, `suspended` or `deprovisioned`. */
                 status?: string | null;
+                /** @description Only people in this department. */
+                department?: string | null;
             };
             header?: never;
             path?: never;
@@ -948,6 +1163,26 @@ export interface operations {
             };
         };
     };
+    duplicates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pairs of people who look like the same human */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Duplicate"][];
+                };
+            };
+        };
+    };
     person_detail: {
         parameters: {
             query?: never;
@@ -960,7 +1195,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The person and their accounts in every system */
+            /** @description The person, their accounts everywhere, and their place in the org chart */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -970,6 +1205,96 @@ export interface operations {
                 };
             };
             /** @description Unknown person */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_manager: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Person id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetManager"];
+            };
+        };
+        responses: {
+            /** @description Line changed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonRow"];
+                };
+            };
+            /** @description Would make a loop, or self */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown person */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    merge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The duplicate: the person who goes */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeInto"];
+            };
+        };
+        responses: {
+            /** @description Merged; the survivor */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonRow"];
+                };
+            };
+            /** @description Same person twice */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown or already merged person */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1405,6 +1730,42 @@ export interface operations {
                 };
             };
             /** @description Unknown user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_user_identity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserIdentity"];
+            };
+        };
+        responses: {
+            /** @description Link changed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserRow"];
+                };
+            };
+            /** @description Unknown user or person */
             404: {
                 headers: {
                     [name: string]: unknown;

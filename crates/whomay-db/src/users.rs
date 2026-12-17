@@ -43,9 +43,17 @@ pub struct UserRow {
     pub last_login_at: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+    /// The person this user is, when known: how their reviews and
+    /// approvals find them.
+    pub identity_id: Option<Uuid>,
+    pub identity_name: Option<String>,
 }
 
-const USER_COLUMNS: &str = "id, org_id, username, display_name, role::text as role, disabled_at, last_login_at, created_at";
+/// Selected from `app_user u`.
+const USER_COLUMNS: &str =
+    "u.id, u.org_id, u.username, u.display_name, u.role::text as role, u.disabled_at,
+    u.last_login_at, u.created_at, u.identity_id,
+    (select i.display_name from identity i where i.id = u.identity_id) as identity_name";
 
 fn user_from(r: &sqlx::postgres::PgRow) -> UserRow {
     UserRow {
@@ -57,6 +65,8 @@ fn user_from(r: &sqlx::postgres::PgRow) -> UserRow {
         disabled: r.get::<Option<OffsetDateTime>, _>("disabled_at").is_some(),
         last_login_at: r.get("last_login_at"),
         created_at: r.get("created_at"),
+        identity_id: r.get("identity_id"),
+        identity_name: r.get("identity_name"),
     }
 }
 
@@ -67,7 +77,8 @@ pub async fn count_users(pool: &PgPool) -> sqlx::Result<i64> {
 }
 
 pub async fn list_users(pool: &PgPool, org_id: Uuid) -> sqlx::Result<Vec<UserRow>> {
-    let sql = format!("select {USER_COLUMNS} from app_user where org_id = $1 order by username");
+    let sql =
+        format!("select {USER_COLUMNS} from app_user u where u.org_id = $1 order by u.username");
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(org_id)
         .fetch_all(pool)
@@ -76,7 +87,7 @@ pub async fn list_users(pool: &PgPool, org_id: Uuid) -> sqlx::Result<Vec<UserRow
 }
 
 pub async fn user_by_id(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<UserRow>> {
-    let sql = format!("select {USER_COLUMNS} from app_user where id = $1");
+    let sql = format!("select {USER_COLUMNS} from app_user u where u.id = $1");
     let row = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(id)
         .fetch_optional(pool)
@@ -89,7 +100,8 @@ pub async fn user_by_username(
     org_id: Uuid,
     username: &str,
 ) -> sqlx::Result<Option<UserRow>> {
-    let sql = format!("select {USER_COLUMNS} from app_user where org_id = $1 and username = $2");
+    let sql =
+        format!("select {USER_COLUMNS} from app_user u where u.org_id = $1 and u.username = $2");
     let row = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(org_id)
         .bind(username)
@@ -131,7 +143,7 @@ pub async fn create_user(
     role: Role,
 ) -> sqlx::Result<UserRow> {
     let sql = format!(
-        "insert into app_user (org_id, username, display_name, password_hash, role)
+        "insert into app_user as u (org_id, username, display_name, password_hash, role)
          values ($1, $2, $3, $4, $5::user_role) returning {USER_COLUMNS}"
     );
     let row = sqlx::query(sqlx::AssertSqlSafe(sql))
@@ -155,7 +167,7 @@ pub async fn update_user(
     disabled: Option<bool>,
 ) -> sqlx::Result<Option<UserRow>> {
     let sql = format!(
-        "update app_user set
+        "update app_user as u set
             display_name = coalesce($2, display_name),
             role = coalesce($3::user_role, role),
             password_hash = coalesce($4, password_hash),
@@ -205,13 +217,8 @@ pub async fn create_session(
 /// The user behind a live session token, if any.
 pub async fn session_user(pool: &PgPool, token_hash: &[u8]) -> sqlx::Result<Option<UserRow>> {
     let sql = format!(
-        "select {} from app_user u join user_session s on s.user_id = u.id
-          where s.token_hash = $1 and s.expires_at > now() and u.disabled_at is null",
-        USER_COLUMNS
-            .split(", ")
-            .map(|c| format!("u.{c}"))
-            .collect::<Vec<_>>()
-            .join(", ")
+        "select {USER_COLUMNS} from app_user u join user_session s on s.user_id = u.id
+          where s.token_hash = $1 and s.expires_at > now() and u.disabled_at is null"
     );
     let row = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(token_hash)

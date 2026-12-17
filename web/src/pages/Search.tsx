@@ -30,10 +30,10 @@ export function SearchPage() {
             )}
             {results.data.map((h) => (
               <tr key={`${h.kind}-${h.id}`}>
-                <td><Link to={h.kind === "account" ? `/accounts/${h.id}` : `/resources/${h.id}`}>{h.display_name}</Link></td>
-                <td>{h.kind === "account" ? "Account" : h.detail}</td>
-                <td className="muted">{h.kind === "account" ? h.detail : ""}</td>
-                <td><Link to={`/systems/${h.system.slug}`}>{h.system.name}</Link></td>
+                <td><Link to={h.kind === "account" ? `/accounts/${h.id}` : h.kind === "person" ? `/people/${h.id}` : `/resources/${h.id}`}>{h.display_name}</Link></td>
+                <td>{h.kind === "account" ? "Account" : h.kind === "person" ? "Person" : h.detail}</td>
+                <td className="muted">{h.kind === "resource" ? "" : h.detail}</td>
+                <td>{h.system.slug ? <Link to={`/systems/${h.system.slug}`}>{h.system.name}</Link> : <span className="muted">—</span>}</td>
               </tr>
             ))}
           </tbody>

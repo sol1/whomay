@@ -718,3 +718,114 @@ ul.choices {
   display: grid;
   gap: 0.35rem;
 }
+
+/* Org chart */
+
+ul.org-tree,
+ul.org-tree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+ul.org-tree ul {
+  margin-left: 0.7rem;
+  padding-left: 1.25rem;
+  border-left: 1.5px solid var(--line-strong);
+}
+
+.org-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  padding: 0.3rem 0;
+}
+
+.org-row > a {
+  font-weight: 500;
+}
+
+.fold {
+  width: 1.4rem;
+  height: 1.4rem;
+  padding: 0;
+  line-height: 1;
+  font-weight: 600;
+  color: var(--may);
+  background: var(--surface);
+  border: 1.5px solid var(--line-strong);
+  border-radius: 4px;
+  align-self: center;
+  flex: none;
+}
+
+.fold.leaf {
+  display: inline-block;
+  border-color: transparent;
+  background: none;
+}
+
+.fold.leaf::before {
+  content: "";
+  display: block;
+  width: 0.4rem;
+  height: 0.4rem;
+  margin: 0.5rem auto 0;
+  border-radius: 50%;
+  background: var(--line-strong);
+}
+
+.dept {
+  font-size: 0.85rem;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0 0.5rem;
+}
+
+.reports-count {
+  font-size: 0.9rem;
+}
+
+ul.org-loose {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  columns: 2;
+  column-gap: 2rem;
+  max-width: 60rem;
+}
+
+ul.org-loose li {
+  padding: 0.2rem 0;
+  break-inside: avoid;
+}
+
+.reporting .chain {
+  max-width: none;
+}
+
+.picker {
+  max-width: 28rem;
+  margin-top: 0.75rem;
+  padding: 0.75rem;
+}
+
+.picker input[type="search"] {
+  width: 100%;
+}
+
+label.inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--muted);
+}
+
+@media (max-width: 720px) {
+  ul.org-loose {
+    columns: 1;
+  }
+}

@@ -15,6 +15,11 @@ export type ResourceDetail = Schemas["ResourceDetail"];
 export type SearchHit = Schemas["SearchHit"];
 export type EntitlementBrief = Schemas["EntitlementBrief"];
 export type PersonRow = Schemas["PersonRow"];
+export type PersonRef = Schemas["PersonRef"];
+export type PersonDetail = Schemas["PersonDetail"];
+export type OrgNode = Schemas["OrgNode"];
+export type LineSource = Schemas["LineSource"];
+export type Duplicate = Schemas["Duplicate"];
 export type UserRow = Schemas["UserRow"];
 export type Role = Schemas["Role"];
 export type Overview = Schemas["Overview"];
@@ -212,11 +217,15 @@ export function useSearch(q: string) {
 
 // ---- people ----
 
-export function usePeople(status: string | null) {
+export function usePeople(status: string | null, department: string | null = null) {
   return useQuery({
-    queryKey: ["people", status],
+    queryKey: ["people", status, department],
     queryFn: () =>
-      unwrap(api.GET("/api/v1/people", { params: { query: status ? { status } : {} } })),
+      unwrap(
+        api.GET("/api/v1/people", {
+          params: { query: { ...(status ? { status } : {}), ...(department ? { department } : {}) } },
+        }),
+      ),
   });
 }
 
@@ -224,6 +233,61 @@ export function usePerson(id: string) {
   return useQuery({
     queryKey: ["people", "detail", id],
     queryFn: () => unwrap(api.GET("/api/v1/people/{id}", { params: { path: { id } } })),
+    enabled: id !== "",
+  });
+}
+
+export function useOrgChart() {
+  return useQuery({
+    queryKey: ["org-chart"],
+    queryFn: () => unwrap(api.GET("/api/v1/org-chart")),
+  });
+}
+
+export function useDuplicates() {
+  return useQuery({
+    queryKey: ["people", "duplicates"],
+    queryFn: () => unwrap(api.GET("/api/v1/people/duplicates")),
+  });
+}
+
+function invalidatePeople(client: ReturnType<typeof useQueryClient>) {
+  void client.invalidateQueries({ queryKey: ["people"] });
+  void client.invalidateQueries({ queryKey: ["org-chart"] });
+  void client.invalidateQueries({ queryKey: ["overview"] });
+}
+
+export function useSetManager(personId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { manager_id: string | null; mode: LineSource }) =>
+      unwrap(api.PUT("/api/v1/people/{id}/manager", { params: { path: { id: personId } }, body })),
+    onSuccess: () => invalidatePeople(client),
+  });
+}
+
+export function useMergePeople() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ duplicate, into }: { duplicate: string; into: string }) =>
+      unwrap(api.POST("/api/v1/people/{id}/merge", { params: { path: { id: duplicate } }, body: { into } })),
+    onSuccess: () => {
+      invalidatePeople(client);
+      void client.invalidateQueries({ queryKey: ["accounts"] });
+      void client.invalidateQueries({ queryKey: ["users"] });
+    },
+  });
+}
+
+export function useSetUserIdentity() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, identity_id }: { id: string; identity_id: string | null }) =>
+      unwrap(api.PUT("/api/v1/users/{id}/identity", { params: { path: { id } }, body: { identity_id } })),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["users"] });
+      void client.invalidateQueries({ queryKey: ["me"] });
+    },
   });
 }
 

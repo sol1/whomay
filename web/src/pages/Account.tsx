@@ -1,6 +1,7 @@
 import { Suspense, lazy, useState } from "react";
 import { Link, useParams } from "react-router";
-import { useAccountAccess, useLinkIdentity, usePerson, useSearch, type Schemas, type UserRow } from "../api/client";
+import { useAccountAccess, useLinkIdentity, usePerson, type Schemas, type UserRow } from "../api/client";
+import { PersonPicker } from "../components/PersonPicker";
 
 type EffectiveAccess = Schemas["EffectiveAccess"];
 import { PathChain } from "../components/PathChain";
@@ -128,9 +129,6 @@ function PersonLink({ accountId, identityId, manual, admin }: { accountId: strin
   const person = usePerson(identityId ?? "");
   const link = useLinkIdentity(accountId);
   const [picking, setPicking] = useState(false);
-  const [q, setQ] = useState("");
-  const results = useSearch(q);
-  const people = (results.data ?? []).filter((h) => h.kind === "person").slice(0, 8);
   return (
     <div className="person-link">
       {identityId ? (
@@ -149,20 +147,7 @@ function PersonLink({ accountId, identityId, manual, admin }: { accountId: strin
           {manual && <button className="quiet" onClick={() => link.mutate({ identity_id: identityId, automatic: true })}>Let matching decide again</button>}
         </div>
       )}
-      {picking && (
-        <div className="panel">
-          <input type="search" placeholder="Type a name or email" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
-          <ul className="choices">
-            {people.map((h) => (
-              <li key={h.id}>
-                <button className="quiet" onClick={() => { link.mutate({ identity_id: h.id }); setPicking(false); }}>{h.display_name}</button>{" "}
-                <span className="muted">{h.detail}</span>
-              </li>
-            ))}
-            {q && !results.isPending && people.length === 0 && <li className="muted">No person matches.</li>}
-          </ul>
-        </div>
-      )}
+      {picking && <PersonPicker onPick={(id) => { link.mutate({ identity_id: id }); setPicking(false); }} />}
       {link.isError && <div className="notice bad">{link.error.message}</div>}
     </div>
   );

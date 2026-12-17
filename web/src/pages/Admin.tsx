@@ -4,6 +4,7 @@ import {
   useChangePassword,
   useCreateUser,
   useSaveSystem,
+  useSetUserIdentity,
   useSystems,
   useUpdateUser,
   useUsers,
@@ -12,6 +13,7 @@ import {
   type SystemSummary,
   type UserRow,
 } from "../api/client";
+import { PersonPicker } from "../components/PersonPicker";
 import { StatusPill } from "../components/StatusPill";
 import { TimeAgo } from "../components/TimeAgo";
 import { EmptyRow, ErrorNotice, Loading, TableWrap } from "../components/Table";
@@ -185,8 +187,10 @@ function SystemForm({ existing, onDone }: { existing: SystemSummary | null; onDo
 function Users({ me }: { me: UserRow }) {
   const q = useUsers();
   const update = useUpdateUser();
+  const setIdentity = useSetUserIdentity();
   const [adding, setAdding] = useState(false);
   const [resetting, setResetting] = useState<UserRow | null>(null);
+  const [linking, setLinking] = useState<UserRow | null>(null);
   if (q.isPending) return <Loading what="users" />;
   if (q.isError) return <ErrorNotice error={q.error} />;
   return (
@@ -197,13 +201,16 @@ function Users({ me }: { me: UserRow }) {
       </div>
       <TableWrap>
         <thead>
-          <tr><th>Username</th><th>Name</th><th>Role</th><th>Status</th><th>Last sign-in</th><th></th></tr>
+          <tr><th>Username</th><th>Name</th><th>Is</th><th>Role</th><th>Status</th><th>Last sign-in</th><th></th></tr>
         </thead>
         <tbody>
           {q.data.map((u) => (
             <tr key={u.id}>
               <td>{u.username}{u.id === me.id && <span className="muted"> (you)</span>}</td>
               <td>{u.display_name}</td>
+              <td>
+                {u.identity_id ? <Link to={`/people/${u.identity_id}`}>{u.identity_name ?? "a person"}</Link> : <span className="muted">Nobody yet</span>}
+              </td>
               <td>
                 <select
                   value={u.role}
@@ -217,6 +224,7 @@ function Users({ me }: { me: UserRow }) {
               <td>{u.disabled ? <StatusPill status="disabled" /> : <StatusPill status="enabled" />}</td>
               <td className="muted"><TimeAgo at={u.last_login_at} /></td>
               <td className="num actions-inline">
+                <button className="quiet" onClick={() => setLinking(u)}>{u.identity_id ? "Change person" : "Link person"}</button>
                 <button className="quiet" onClick={() => setResetting(u)}>Set password</button>
                 {u.id !== me.id && (
                   <button className="quiet" onClick={() => update.mutate({ id: u.id, disabled: !u.disabled })}>
@@ -229,6 +237,19 @@ function Users({ me }: { me: UserRow }) {
         </tbody>
       </TableWrap>
       {update.isError && <div className="notice bad">{update.error.message}</div>}
+      {setIdentity.isError && <div className="notice bad">{setIdentity.error.message}</div>}
+      {linking && (
+        <div className="panel">
+          <h3>Which person is {linking.username}?</h3>
+          <p className="muted">Their reviews and approvals are found through this.</p>
+          <PersonPicker onPick={(id) => { setIdentity.mutate({ id: linking.id, identity_id: id }); setLinking(null); }}>
+            {linking.identity_id && (
+              <li><button type="button" className="quiet" onClick={() => { setIdentity.mutate({ id: linking.id, identity_id: null }); setLinking(null); }}>Nobody</button></li>
+            )}
+          </PersonPicker>
+          <div className="actions" style={{ marginTop: "0.5rem" }}><button type="button" className="quiet" onClick={() => setLinking(null)}>Cancel</button></div>
+        </div>
+      )}
       {adding && <UserForm onDone={() => setAdding(false)} />}
       {resetting && <PasswordForm user={resetting} onDone={() => setResetting(null)} />}
     </>
@@ -300,7 +321,10 @@ function OwnAccount({ user }: { user: UserRow }) {
       }}
     >
       <h3>Change your password</h3>
-      <p className="muted">Signed in as <b>{user.username}</b> ({user.role}).</p>
+      <p className="muted">
+        Signed in as <b>{user.username}</b> ({user.role}).
+        {user.identity_id ? <> You are <Link to={`/people/${user.identity_id}`}>{user.identity_name}</Link>.</> : " Not linked to a person yet; an admin can do that under Users."}
+      </p>
       <label>Current password<input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} required autoComplete="current-password" /></label>
       <label>New password<input type="password" value={next} onChange={(e) => setNext(e.target.value)} required minLength={10} autoComplete="new-password" /></label>
       {change.isError && <div className="notice bad">{change.error.message === "sign in required" ? "Current password is wrong." : change.error.message}</div>}

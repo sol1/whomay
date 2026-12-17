@@ -247,6 +247,26 @@
         }
       }
     },
+    "/api/v1/org-chart": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "operationId": "org_chart",
+        "responses": {
+          "200": {
+            "description": "Everyone and who they report to",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgChart"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/overview": {
       "get": {
         "tags": [],
@@ -267,13 +287,27 @@
     },
     "/api/v1/people": {
       "get": {
-        "tags": [],
+        "tags": [
+          "people"
+        ],
         "operationId": "people",
         "parameters": [
           {
             "name": "status",
             "in": "query",
             "description": "Only people with this status: `active`, `suspended` or `deprovisioned`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "department",
+            "in": "query",
+            "description": "Only people in this department.",
             "required": false,
             "schema": {
               "type": [
@@ -300,9 +334,34 @@
         }
       }
     },
+    "/api/v1/people/duplicates": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "operationId": "duplicates",
+        "responses": {
+          "200": {
+            "description": "Pairs of people who look like the same human",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Duplicate"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/people/{id}": {
       "get": {
-        "tags": [],
+        "tags": [
+          "people"
+        ],
         "operationId": "person_detail",
         "parameters": [
           {
@@ -318,7 +377,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The person and their accounts in every system",
+            "description": "The person, their accounts everywhere, and their place in the org chart",
             "content": {
               "application/json": {
                 "schema": {
@@ -329,6 +388,130 @@
           },
           "404": {
             "description": "Unknown person",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/people/{id}/manager": {
+      "put": {
+        "tags": [
+          "people"
+        ],
+        "operationId": "set_manager",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Person id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetManager"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Line changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonRow"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Would make a loop, or self",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown person",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/people/{id}/merge": {
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "operationId": "merge",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The duplicate: the person who goes",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergeInto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Merged; the survivor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonRow"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Same person twice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown or already merged person",
             "content": {
               "application/json": {
                 "schema": {
@@ -903,6 +1086,58 @@
         }
       }
     },
+    "/api/v1/users/{id}/identity": {
+      "put": {
+        "tags": [
+          "people"
+        ],
+        "operationId": "set_user_identity",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserIdentity"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Link changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserRow"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown user or person",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/version": {
       "get": {
         "tags": [],
@@ -1092,6 +1327,27 @@
           }
         }
       },
+      "Duplicate": {
+        "type": "object",
+        "description": "Pairs of current people who look like the same human: the same name\nignoring case and spacing, or the same email local part before a `+`.",
+        "required": [
+          "a",
+          "b",
+          "reason"
+        ],
+        "properties": {
+          "a": {
+            "$ref": "#/components/schemas/PersonRef"
+          },
+          "b": {
+            "$ref": "#/components/schemas/PersonRef"
+          },
+          "reason": {
+            "type": "string",
+            "description": "`name` or `email`."
+          }
+        }
+      },
       "EffectiveAccess": {
         "type": "object",
         "description": "An entitlement an account holds, with every chain of memberships that\ncarries it. An empty chain is a direct grant; chains come shortest\nfirst.",
@@ -1257,6 +1513,48 @@
           }
         }
       },
+      "LineRow": {
+        "type": "object",
+        "description": "One past or present reporting line.",
+        "required": [
+          "source",
+          "from"
+        ],
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "manager": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/LineSource"
+          },
+          "until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "LineSource": {
+        "type": "string",
+        "description": "Where a reporting line came from.",
+        "enum": [
+          "source",
+          "manual"
+        ]
+      },
       "LinkIdentity": {
         "type": "object",
         "properties": {
@@ -1288,6 +1586,78 @@
             "type": "string"
           }
         }
+      },
+      "MergeInto": {
+        "type": "object",
+        "required": [
+          "into"
+        ],
+        "properties": {
+          "into": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The person who stays."
+          }
+        }
+      },
+      "OrgChart": {
+        "type": "object",
+        "required": [
+          "nodes"
+        ],
+        "properties": {
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrgNode"
+            },
+            "description": "Every current person with their manager; the tree is built from\n`manager_id`. Loops cannot be recorded, so there are none."
+          }
+        }
+      },
+      "OrgNode": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PersonRef"
+          },
+          {
+            "type": "object",
+            "required": [
+              "accounts"
+            ],
+            "properties": {
+              "accounts": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Current accounts, across systems."
+              },
+              "department": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "manager_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "manager_source": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/LineSource"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "description": "One node of the org chart: a person and their current line."
       },
       "Overview": {
         "type": "object",
@@ -1339,7 +1709,10 @@
         "type": "object",
         "required": [
           "person",
-          "accounts"
+          "accounts",
+          "chain",
+          "reports",
+          "lines"
         ],
         "properties": {
           "accounts": {
@@ -1348,29 +1721,52 @@
               "$ref": "#/components/schemas/AccountWithSystem"
             }
           },
+          "chain": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PersonRef"
+            },
+            "description": "Managers above this person, nearest first."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LineRow"
+            },
+            "description": "Past and present reporting lines, newest first."
+          },
+          "merged_into": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef",
+                "description": "The person this one was merged into, when it was."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "person": {
             "$ref": "#/components/schemas/PersonRow"
+          },
+          "reports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PersonRef"
+            },
+            "description": "People reporting to this person now."
           }
         }
       },
-      "PersonRow": {
+      "PersonRef": {
         "type": "object",
-        "description": "A person (identity) as the console lists them.",
+        "description": "Enough of a person to name and link them.",
         "required": [
           "id",
           "display_name",
-          "kind",
-          "status",
-          "accounts",
-          "other_accounts",
-          "since"
+          "status"
         ],
         "properties": {
-          "accounts": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Current accounts linked to this person, across systems."
-          },
           "display_name": {
             "type": "string"
           },
@@ -1378,41 +1774,127 @@
             "type": "string",
             "format": "uuid"
           },
-          "kind": {
-            "type": "string",
-            "description": "`person`, `service` or `bot`."
-          },
-          "other_accounts": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Current accounts in systems other than the source: what a leaver\nstill holds."
-          },
           "primary_email": {
             "type": [
               "string",
               "null"
             ]
           },
-          "since": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "source_system": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/SystemRef",
-                "description": "The identity source the person came from, when they were created\nfrom an account there."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "status": {
             "type": "string",
             "description": "`active`, `suspended` or `deprovisioned`."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
+      },
+      "PersonRow": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Profile"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "display_name",
+              "kind",
+              "status",
+              "accounts",
+              "other_accounts",
+              "since",
+              "reports"
+            ],
+            "properties": {
+              "accounts": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Current accounts linked to this person, across systems."
+              },
+              "display_name": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "description": "`person`, `service` or `bot`."
+              },
+              "manager": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PersonRef",
+                    "description": "Who they report to now."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "manager_source": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/LineSource",
+                    "description": "Where that line came from: the identity source, or set by hand."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "merged_into": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "Set when this person was folded into another; the row is closed."
+              },
+              "other_accounts": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Current accounts in systems other than the source: what a leaver\nstill holds."
+              },
+              "primary_email": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reports": {
+                "type": "integer",
+                "format": "int64",
+                "description": "People reporting to them now."
+              },
+              "since": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "source_system": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/SystemRef",
+                    "description": "The identity source the person came from, when they were created\nfrom an account there."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "status": {
+                "type": "string",
+                "description": "`active`, `suspended` or `deprovisioned`."
+              }
+            }
+          }
+        ],
+        "description": "A person (identity) as the console lists them."
       },
       "PrincipalSummary": {
         "type": "object",
@@ -1432,6 +1914,42 @@
           "kind": {
             "type": "string",
             "description": "`account`, `identity` or `entitlement`."
+          }
+        }
+      },
+      "Profile": {
+        "type": "object",
+        "description": "Profile attributes an identity source may know about a person.",
+        "properties": {
+          "department": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "employee_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "employee_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -1577,6 +2095,26 @@
           },
           "system": {
             "$ref": "#/components/schemas/SystemRef"
+          }
+        }
+      },
+      "SetManager": {
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "properties": {
+          "manager_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The manager, or null for nobody."
+          },
+          "mode": {
+            "$ref": "#/components/schemas/LineSource",
+            "description": "`manual` fixes the line in whomay; `source` hands it back to the\nidentity source, which is consulted again at once."
           }
         }
       },
@@ -1819,6 +2357,19 @@
           }
         }
       },
+      "UserIdentity": {
+        "type": "object",
+        "properties": {
+          "identity_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The person this user is, or null for nobody."
+          }
+        }
+      },
       "UserRow": {
         "type": "object",
         "description": "A console user, without the password hash.",
@@ -1845,6 +2396,20 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "identity_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The person this user is, when known: how their reviews and\napprovals find them."
+          },
+          "identity_name": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "last_login_at": {
             "type": [
