@@ -91,7 +91,15 @@ pub fn resource(r: &v2::Resource, is_user: bool) -> Option<ObservedResource> {
         }
     }
     let user = if is_user {
-        Some(user(decode::<v2::UserTrait>(&r.annotations).as_ref()))
+        let mut u = user(decode::<v2::UserTrait>(&r.annotations).as_ref());
+        // `Resource.status` is the current field and wins over the
+        // deprecated `UserTrait.status`: baton-slack, for one, marks a
+        // deactivated user deleted on the resource while the trait still
+        // says enabled.
+        if let Some(name) = r.status.as_ref().and_then(|s| resource_status(s.status)) {
+            u.status = Some(name.to_string());
+        }
+        Some(u)
     } else {
         None
     };
@@ -414,6 +422,44 @@ mod tests {
         assert_eq!(user.status.as_deref(), Some("enabled"));
         assert_eq!(user.account_type.as_deref(), Some("human"));
         assert_eq!(obs.r#ref.to_string(), "user:u1");
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn resource_status_wins_over_the_deprecated_user_status() {
+        let trait_ = v2::UserTrait {
+            login: "arjen".into(),
+            status: Some(v2::user_trait::Status {
+                status: v2::user_trait::status::Status::Enabled as i32,
+                details: String::new(),
+            }),
+            ..Default::default()
+        };
+        let mut r = v2::Resource {
+            id: Some(v2::ResourceId {
+                resource_type: "user".into(),
+                resource: "u2".into(),
+                baton_resource: false,
+            }),
+            display_name: "Arjen".into(),
+            annotations: vec![Any::from_msg(&trait_).unwrap()],
+            status: Some(v2::Status {
+                status: v2::status::ResourceStatus::Deleted as i32,
+                details: String::new(),
+            }),
+            ..Default::default()
+        };
+        let obs = resource(&r, true).unwrap();
+        assert_eq!(obs.user.unwrap().status.as_deref(), Some("deleted"));
+        assert_eq!(obs.attrs["status"], "deleted");
+
+        // An unspecified resource status leaves the trait's answer alone.
+        r.status = Some(v2::Status {
+            status: v2::status::ResourceStatus::Unspecified as i32,
+            details: String::new(),
+        });
+        let obs = resource(&r, true).unwrap();
+        assert_eq!(obs.user.unwrap().status.as_deref(), Some("enabled"));
     }
 
     #[test]
