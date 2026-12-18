@@ -1,6 +1,6 @@
 # ADR-0005: Licence
 
-Status: Proposed (2026-12-16)
+Status: Superseded by ADR-0016 (2026-12-18)
 
 ## Context
 
