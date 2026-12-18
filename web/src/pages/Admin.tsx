@@ -166,7 +166,7 @@ function SystemForm({ existing, onDone }: { existing: SystemSummary | null; onDo
       <label>
         Connector binary
         <input type="text" value={binary} onChange={(e) => setBinary(e.target.value)} required placeholder="baton-jumpcloud" />
-        <span className="hint">A Baton connector on the server's PATH, or a full path. The image ships <code>baton-jumpcloud</code>, <code>baton-ms365</code> (Microsoft Entra ID) and <code>baton-demo</code>.</span>
+        <span className="hint">A Baton connector on the server's PATH, or a full path. The image ships <code>baton-jumpcloud</code>, <code>baton-ms365</code> (Microsoft Entra ID), <code>baton-slack</code> and <code>baton-demo</code>.</span>
       </label>
       <label>
         Extra arguments, one per line
@@ -175,7 +175,7 @@ function SystemForm({ existing, onDone }: { existing: SystemSummary | null; onDo
       <label>
         Environment prefix
         <input type="text" value={envPrefix} onChange={(e) => setEnvPrefix(e.target.value)} placeholder={prefix} />
-        <span className="hint">Secrets stay in the server's environment: <code>{prefix}BATON_API_KEY</code> reaches the connector as <code>BATON_API_KEY</code>.{binary.endsWith("baton-ms365") && <> Entra ID needs <code>{prefix}BATON_MS365_TENANT_ID</code>, <code>{prefix}BATON_MS365_CLIENT_ID</code> and <code>{prefix}BATON_MS365_CLIENT_SECRET</code>; whomay also uses them to read managers and titles from Microsoft Graph.</>}</span>
+        <span className="hint">Secrets stay in the server's environment: <code>{prefix}BATON_API_KEY</code> reaches the connector as <code>BATON_API_KEY</code>.{binary.endsWith("baton-ms365") && <> Entra ID needs <code>{prefix}BATON_MS365_TENANT_ID</code>, <code>{prefix}BATON_MS365_CLIENT_ID</code> and <code>{prefix}BATON_MS365_CLIENT_SECRET</code>; whomay also uses them to read managers and titles from Microsoft Graph.</>}{binary.endsWith("baton-slack") && <> Slack needs <code>{prefix}BATON_TOKEN</code>, the app's Bot User OAuth Token.</>}</span>
       </label>
       <label className="check">
         <input type="checkbox" checked={identitySource} onChange={(e) => setIdentitySource(e.target.checked)} />

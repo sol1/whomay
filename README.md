@@ -45,8 +45,8 @@ requests, approvals, certification campaigns, policy and simulation.
   the messages are still recorded under Admin.
 - Connectors in the image: JumpCloud, Microsoft Entra ID (`baton-ms365`,
   with managers, titles and departments read from Microsoft Graph, which
-  the connector leaves out) and the Baton demo. Any other Baton connector
-  binary works too.
+  the connector leaves out), Slack (`baton-slack`) and the Baton demo. Any
+  other Baton connector binary works too.
 - Single sign-on through the organisation's OpenID Connect provider
   (JumpCloud, Entra ID, Okta and the like), creating a viewer login for
   anyone the people source knows. Roles stay whomay's to give.
@@ -138,6 +138,32 @@ covers it) and the org chart fills in from Entra's manager field. Set
 `"graph_profile": false` in the system's config to turn that off. Drop
 `--identity-source` when JumpCloud or another directory remains the
 source of people; Entra accounts are then matched to them by email.
+
+## Slack
+
+Create a Slack app (api.slack.com, Create New App, from scratch) in the
+workspace, give its bot these scopes under OAuth & Permissions, install
+it to the workspace, and copy the Bot User OAuth Token: `users:read`,
+`users:read.email`, `users.profile:read`, `team:read`, `usergroups:read`,
+`channels:read`, `channels:join`, `groups:read`. Then:
+
+```sh
+# in .env
+SLACK_BATON_TOKEN=xoxb-…
+
+docker compose run --rm server sync --system slack --name Slack --connector baton-slack --every 3600
+```
+
+The connector syncs users, the workspace, user groups (the @handles) and
+workspace roles (primary owner, owner, admin), so admins show up as
+grants an owner campaign can ask about. Slack accounts are matched to
+people by email; single-channel and multi-channel guests who are not in
+the people source appear under People as accounts with no person, which
+is the list of contractors and clients worth a look. Channel membership
+is not synced: the connector's README mentions channels, but the current
+release has no channel resource type. On a Business+ plan, a user token
+with the admin scopes in `SLACK_BATON_BUSINESS_PLUS_TOKEN` adds Business+
+roles and, with SSO, identity-provider groups.
 
 ## Quick start: from source
 

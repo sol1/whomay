@@ -1,5 +1,5 @@
 # whomay-server with the Baton connectors it ships: JumpCloud, Entra ID
-# (baton-ms365) and the demo.
+# (baton-ms365), Slack and the demo.
 #
 #   docker compose up --build          # UI and API on http://127.0.0.1:8080
 #   docker compose run --rm server sync --system jumpcloud --connector baton-jumpcloud
@@ -28,6 +28,11 @@ ARG BATON_JUMPCLOUD_SHA256_ARM64=07ee0e155ee795d6fd8f5c04cc4e685dac1dcca1c5617f2
 ARG BATON_MS365_VERSION=v0.4.0
 ARG BATON_MS365_SHA256_AMD64=9c3f743eb5a62966a93cfcfd3f7940e53d46c2ffaff255803ef182b54bac8137
 ARG BATON_MS365_SHA256_ARM64=b88ca8e1856063bfa87c20f9d1440464a7e2194b7600f873bbd5c7a6a579d58a
+# baton-slack reads a Slack workspace (users with their guest and admin
+# flags, workspaces, user groups, workspace roles) with a bot token.
+ARG BATON_SLACK_VERSION=v0.4.0
+ARG BATON_SLACK_SHA256_AMD64=e78922e028492f7e3fd01f352bb22110f0610a67ad0bde93f303fa17c4f4551b
+ARG BATON_SLACK_SHA256_ARM64=4639af2195af2c58a4a120eb101835f9bc13d65c510814a1b1ee8c9099101c58
 # baton-demo needs no credentials: it fabricates a small tenant, which is
 # handy for trying the console and for the connector host test.
 ARG BATON_DEMO_VERSION=v0.13.0
@@ -47,9 +52,11 @@ RUN set -eu; \
     case "$arch" in \
       amd64) fetch baton-jumpcloud "$BATON_JUMPCLOUD_VERSION" "$BATON_JUMPCLOUD_SHA256_AMD64"; \
              fetch baton-ms365 "$BATON_MS365_VERSION" "$BATON_MS365_SHA256_AMD64"; \
+             fetch baton-slack "$BATON_SLACK_VERSION" "$BATON_SLACK_SHA256_AMD64"; \
              fetch baton-demo "$BATON_DEMO_VERSION" "$BATON_DEMO_SHA256_AMD64" ;; \
       arm64) fetch baton-jumpcloud "$BATON_JUMPCLOUD_VERSION" "$BATON_JUMPCLOUD_SHA256_ARM64"; \
              fetch baton-ms365 "$BATON_MS365_VERSION" "$BATON_MS365_SHA256_ARM64"; \
+             fetch baton-slack "$BATON_SLACK_VERSION" "$BATON_SLACK_SHA256_ARM64"; \
              fetch baton-demo "$BATON_DEMO_VERSION" "$BATON_DEMO_SHA256_ARM64" ;; \
       *) echo "unsupported TARGETARCH ${arch}" >&2; exit 1 ;; \
     esac
