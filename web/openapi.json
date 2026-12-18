@@ -2777,6 +2777,63 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [],
+        "operationId": "delete_system",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "System slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteSystem"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Deleted; what went with it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Removal"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The confirmation does not match the slug",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown system",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/systems/{slug}/accounts": {
@@ -2859,6 +2916,45 @@
                   "items": {
                     "$ref": "#/components/schemas/GrantRow"
                   }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown system",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/systems/{slug}/removal": {
+      "get": {
+        "tags": [],
+        "operationId": "removal_preview",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "System slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What deleting the system would take with it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Removal"
                 }
               }
             }
@@ -4238,6 +4334,18 @@
           "remove"
         ]
       },
+      "DeleteSystem": {
+        "type": "object",
+        "description": "The admin types the system's slug to say they mean it.",
+        "required": [
+          "confirm"
+        ],
+        "properties": {
+          "confirm": {
+            "type": "string"
+          }
+        }
+      },
       "Duplicate": {
         "type": "object",
         "description": "Pairs of current people who look like the same human: the same name\nignoring case and spacing, or the same email local part before a `+`.",
@@ -5449,6 +5557,56 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "Removal": {
+        "type": "object",
+        "description": "What deleting a system takes with it.",
+        "required": [
+          "accounts",
+          "resources",
+          "grants",
+          "people",
+          "requests",
+          "review_items",
+          "leaver_items",
+          "campaigns"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "campaigns": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Review campaigns scoped to the system alone."
+          },
+          "grants": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "leaver_items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "people": {
+            "type": "integer",
+            "format": "int64",
+            "description": "People the system created: its accounts were their source."
+          },
+          "requests": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "resources": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "review_items": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },

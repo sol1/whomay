@@ -886,7 +886,7 @@ export interface paths {
         get?: never;
         put: operations["update_system"];
         post?: never;
-        delete?: never;
+        delete: operations["delete_system"];
         options?: never;
         head?: never;
         patch?: never;
@@ -916,6 +916,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["system_grants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/systems/{slug}/removal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["removal_preview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1364,6 +1380,10 @@ export interface components {
         };
         /** @enum {string} */
         Decision: "pending" | "keep" | "remove";
+        /** @description The admin types the system's slug to say they mean it. */
+        DeleteSystem: {
+            confirm: string;
+        };
         /**
          * @description Pairs of current people who look like the same human: the same name
          *     ignoring case and spacing, or the same email local part before a `+`.
@@ -1794,6 +1814,31 @@ export interface components {
             employee_type?: string | null;
             location?: string | null;
             title?: string | null;
+        };
+        /** @description What deleting a system takes with it. */
+        Removal: {
+            /** Format: int64 */
+            accounts: number;
+            /**
+             * Format: int64
+             * @description Review campaigns scoped to the system alone.
+             */
+            campaigns: number;
+            /** Format: int64 */
+            grants: number;
+            /** Format: int64 */
+            leaver_items: number;
+            /**
+             * Format: int64
+             * @description People the system created: its accounts were their source.
+             */
+            people: number;
+            /** Format: int64 */
+            requests: number;
+            /** Format: int64 */
+            resources: number;
+            /** Format: int64 */
+            review_items: number;
         };
         Request: {
             /** @description `regular`, `privileged` or `service`. */
@@ -4339,6 +4384,51 @@ export interface operations {
             };
         };
     };
+    delete_system: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description System slug */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteSystem"];
+            };
+        };
+        responses: {
+            /** @description Deleted; what went with it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Removal"];
+                };
+            };
+            /** @description The confirmation does not match the slug */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown system */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     system_accounts: {
         parameters: {
             query?: never;
@@ -4393,6 +4483,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GrantRow"][];
+                };
+            };
+            /** @description Unknown system */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    removal_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description System slug */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What deleting the system would take with it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Removal"];
                 };
             };
             /** @description Unknown system */

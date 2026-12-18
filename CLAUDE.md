@@ -81,7 +81,10 @@ workspace, PostgreSQL, web frontend. Pre-alpha.
   close `validity`. Resource, account and entitlement rows are incarnations:
   the id is stable while the thing is continuously observed and attributes
   are updated in place; a thing that vanishes is closed and one that
-  reappears is a new row. Grants are holding periods, one row each. `audit_log` is append-only, enforced by trigger.
+  reappears is a new row. Grants are holding periods, one row each. `audit_log` is append-only, enforced by trigger; write to it with
+  `whomay_db::audit::record` inside the transaction of the change.
+  Deleting a system (`queries::delete_system`) is the one hard delete: it
+  takes everything known through the system, in dependency order.
 - Secrets never go in `system.config`; that column is non-secret config
   (`baton` connector settings, `privileged_pattern`). Secrets the console
   takes (connector variables in `system_setting`, the SMTP password and

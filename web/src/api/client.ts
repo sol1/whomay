@@ -804,3 +804,24 @@ export function useRemoveGroupMember() {
     },
   });
 }
+
+// ---- removing a system ----
+
+export type Removal = Schemas["Removal"];
+
+/** What deleting a system would take with it. */
+export function useRemovalPreview(slug: string) {
+  return useQuery({
+    queryKey: ["systems", slug, "removal"],
+    queryFn: () => unwrap(api.GET("/api/v1/systems/{slug}/removal", { params: { path: { slug } } })),
+  });
+}
+
+export function useDeleteSystem() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ slug, confirm }: { slug: string; confirm: string }) =>
+      unwrap(api.DELETE("/api/v1/systems/{slug}", { params: { path: { slug } }, body: { confirm } })),
+    onSuccess: () => void client.invalidateQueries(),
+  });
+}

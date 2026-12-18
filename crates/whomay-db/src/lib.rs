@@ -40,6 +40,60 @@ pub mod audit {
         hasher.finalize().into()
     }
 
+    /// One thing that happened, as the log records it.
+    pub struct Entry<'a> {
+        /// `user`, `agent`, `connector` or `system`.
+        pub actor_kind: &'a str,
+        pub actor_id: &'a str,
+        /// Such as `system.deleted` or `request.approved`.
+        pub action: &'a str,
+        pub subject_kind: &'a str,
+        pub subject_id: Option<uuid::Uuid>,
+        pub payload: serde_json::Value,
+    }
+
+    /// Appends one row, chained to the organisation's last. Run it inside
+    /// the transaction of the change it records, so neither lands alone.
+    pub async fn record(
+        conn: &mut sqlx::PgConnection,
+        org_id: uuid::Uuid,
+        entry: Entry<'_>,
+    ) -> sqlx::Result<i64> {
+        let prev: Option<Vec<u8>> = sqlx::query_scalar(
+            "select hash from audit_log where org_id = $1 order by seq desc limit 1",
+        )
+        .bind(org_id)
+        .fetch_optional(&mut *conn)
+        .await?;
+        let at = time::OffsetDateTime::now_utc();
+        let canonical = format!(
+            "{org_id}|{at}|{}|{}|{}|{}|{}|{}",
+            entry.actor_kind,
+            entry.actor_id,
+            entry.action,
+            entry.subject_kind,
+            entry.subject_id.map(|s| s.to_string()).unwrap_or_default(),
+            entry.payload
+        );
+        let hash = chain_hash(prev.as_deref(), canonical.as_bytes());
+        sqlx::query_scalar(
+            "insert into audit_log (org_id, at, actor_kind, actor_id, action, subject_kind, subject_id, payload, prev_hash, hash)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning seq",
+        )
+        .bind(org_id)
+        .bind(at)
+        .bind(entry.actor_kind)
+        .bind(entry.actor_id)
+        .bind(entry.action)
+        .bind(entry.subject_kind)
+        .bind(entry.subject_id)
+        .bind(entry.payload)
+        .bind(prev)
+        .bind(hash.to_vec())
+        .fetch_one(&mut *conn)
+        .await
+    }
+
     #[cfg(test)]
     mod tests {
         use super::chain_hash;

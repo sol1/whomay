@@ -37,8 +37,8 @@ use whomay_core::{AccountId, Principal};
 use whomay_db::PgPool;
 use whomay_db::queries::{
     self, AccountRow, AccountWithSystem, EntitlementSummary, GrantRow, Overview, PersonRow,
-    PrincipalSummary, ResourceRow, ResourceSummary, SearchHit, SyncRunRow, SystemInput, SystemRef,
-    SystemRow, SystemSummary,
+    PrincipalSummary, Removal, ResourceRow, ResourceSummary, SearchHit, SyncRunRow, SystemInput,
+    SystemRef, SystemRow, SystemSummary,
 };
 use whomay_db::users::{Role, UserRow};
 
@@ -643,6 +643,61 @@ async fn update_system(
     Ok(Json(queries::upsert_system(pool, org, &input).await?))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/systems/{slug}/removal",
+    params(("slug" = String, Path, description = "System slug")),
+    responses(
+        (status = 200, description = "What deleting the system would take with it", body = Removal),
+        (status = 404, description = "Unknown system", body = ErrorBody),
+    )
+)]
+async fn removal_preview(
+    State(state): State<AppState>,
+    _admin: Admin,
+    Path(slug): Path<String>,
+) -> Result<Json<Removal>, ApiError> {
+    let pool = pool(&state)?;
+    let system = system(pool, &slug).await?;
+    Ok(Json(queries::removal_preview(pool, system.id).await?))
+}
+
+/// The admin types the system's slug to say they mean it.
+#[derive(Deserialize, ToSchema)]
+pub struct DeleteSystem {
+    pub confirm: String,
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/v1/systems/{slug}",
+    params(("slug" = String, Path, description = "System slug")),
+    request_body = DeleteSystem,
+    responses(
+        (status = 200, description = "Deleted; what went with it", body = Removal),
+        (status = 400, description = "The confirmation does not match the slug", body = ErrorBody),
+        (status = 404, description = "Unknown system", body = ErrorBody),
+    )
+)]
+async fn delete_system(
+    State(state): State<AppState>,
+    admin: Admin,
+    Path(slug): Path<String>,
+    Json(body): Json<DeleteSystem>,
+) -> Result<Json<Removal>, ApiError> {
+    let pool = pool(&state)?;
+    let system = system(pool, &slug).await?;
+    if body.confirm.trim() != system.slug {
+        return Err(ApiError::BadRequest(format!(
+            "type the system's slug, {}, to confirm",
+            system.slug
+        )));
+    }
+    let removed = queries::delete_system(pool, &system, &admin.0.username).await?;
+    tracing::warn!(system = %system.slug, by = %admin.0.username, ?removed, "system deleted");
+    Ok(Json(removed))
+}
+
 fn normalise_system(mut input: SystemInput) -> Result<SystemInput, ApiError> {
     input.slug = input.slug.trim().to_ascii_lowercase();
     if input.slug.is_empty()
@@ -834,6 +889,8 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         systems,
         create_system,
         update_system,
+        removal_preview,
+        delete_system,
         system_syncs,
         trigger_sync,
         system_accounts,
@@ -888,6 +945,8 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         Version,
         ErrorBody,
         SystemRow,
+        queries::Removal,
+        DeleteSystem,
         SystemSummary,
         SyncRunRow,
         SyncStarted,
@@ -1033,7 +1092,11 @@ pub fn router(state: AppState, web_dir: Option<&FsPath>) -> Router {
         .route("/api/v1/overview", get(overview))
         .route("/api/v1/notifications", get(list_notifications))
         .route("/api/v1/systems", get(systems).post(create_system))
-        .route("/api/v1/systems/{slug}", put(update_system))
+        .route(
+            "/api/v1/systems/{slug}",
+            put(update_system).delete(delete_system),
+        )
+        .route("/api/v1/systems/{slug}/removal", get(removal_preview))
         .route("/api/v1/systems/{slug}/syncs", get(system_syncs))
         .route("/api/v1/systems/{slug}/sync", post(trigger_sync))
         .route("/api/v1/systems/{slug}/accounts", get(system_accounts))

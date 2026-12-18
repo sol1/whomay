@@ -918,3 +918,177 @@ pub async fn overview(pool: &PgPool, org_id: Uuid) -> sqlx::Result<Overview> {
         privileged_accounts: row.get("privileged_accounts"),
     })
 }
+
+/// What deleting a system takes with it.
+#[derive(Debug, Clone, Copy, Default, Serialize, ToSchema)]
+pub struct Removal {
+    pub accounts: i64,
+    pub resources: i64,
+    pub grants: i64,
+    /// People the system created: its accounts were their source.
+    pub people: i64,
+    pub requests: i64,
+    pub review_items: i64,
+    pub leaver_items: i64,
+    /// Review campaigns scoped to the system alone.
+    pub campaigns: i64,
+}
+
+/// The people a system created, plus non-person identities they answer
+/// for, which cannot outlive their owner.
+const CREATED_PEOPLE: &str = "select id from identity where source_system_id = $1
+    union select id from identity where kind <> 'person'
+      and owner_id in (select id from identity where source_system_id = $1)";
+const SYSTEM_ACCOUNTS: &str = "select id from account where system_id = $1";
+const SYSTEM_RESOURCES: &str = "select id from resource where system_id = $1";
+const SYSTEM_ENTITLEMENTS: &str =
+    "select e.id from entitlement e join resource r on r.id = e.resource_id where r.system_id = $1";
+const SYSTEM_GRANTS: &str = "select g.id from access_grant g
+    join entitlement e on e.id = g.entitlement_id
+    join resource r on r.id = e.resource_id where r.system_id = $1";
+
+async fn count(conn: &mut sqlx::PgConnection, sql: String, system_id: Uuid) -> sqlx::Result<i64> {
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .bind(system_id)
+        .fetch_one(conn)
+        .await
+}
+
+async fn removal_counts(conn: &mut sqlx::PgConnection, system_id: Uuid) -> sqlx::Result<Removal> {
+    let current = |sql: &str| format!("select count(*) from ({sql}) x");
+    Ok(Removal {
+        accounts: count(conn, current(SYSTEM_ACCOUNTS), system_id).await?,
+        resources: count(conn, current(SYSTEM_RESOURCES), system_id).await?,
+        grants: count(conn, current(SYSTEM_GRANTS), system_id).await?,
+        people: count(conn, current(CREATED_PEOPLE), system_id).await?,
+        requests: count(
+            conn,
+            format!(
+                "select count(*) from access_request where entitlement_id in ({SYSTEM_ENTITLEMENTS})
+                    or account_id in ({SYSTEM_ACCOUNTS}) or identity_id in ({CREATED_PEOPLE})"
+            ),
+            system_id,
+        )
+        .await?,
+        review_items: count(
+            conn,
+            format!(
+                "select count(*) from review_item where account_id in ({SYSTEM_ACCOUNTS})
+                    or grant_id in ({SYSTEM_GRANTS})
+                    or campaign_id in (select id from review_campaign where system_id = $1)"
+            ),
+            system_id,
+        )
+        .await?,
+        leaver_items: count(
+            conn,
+            format!(
+                "select count(*) from leaver_item where account_id in ({SYSTEM_ACCOUNTS})
+                    or grant_id in ({SYSTEM_GRANTS})
+                    or case_id in (select id from leaver_case where identity_id in ({CREATED_PEOPLE}))"
+            ),
+            system_id,
+        )
+        .await?,
+        campaigns: count(
+            conn,
+            "select count(*) from review_campaign where system_id = $1".into(),
+            system_id,
+        )
+        .await?,
+    })
+}
+
+/// What deleting the system would take with it, without doing it.
+pub async fn removal_preview(pool: &PgPool, system_id: Uuid) -> sqlx::Result<Removal> {
+    let mut conn = pool.acquire().await?;
+    removal_counts(&mut conn, system_id).await
+}
+
+/// Deletes a system and everything known through it: its accounts,
+/// resources, entitlements, grants and sync runs; the review items,
+/// leaver items and requests about them; campaigns scoped to it; the
+/// people it created, whose accounts elsewhere become accounts with no
+/// person. One transaction, with an audit row by the admin who asked.
+pub async fn delete_system(
+    pool: &PgPool,
+    system: &SystemRow,
+    actor: &str,
+) -> sqlx::Result<Removal> {
+    let mut tx = pool.begin().await?;
+    let id = system.id;
+    let counts = removal_counts(&mut tx, id).await?;
+    let steps = [
+        format!(
+            "update notification set to_identity_id = null where to_identity_id in ({CREATED_PEOPLE})"
+        ),
+        format!(
+            "delete from leaver_item where account_id in ({SYSTEM_ACCOUNTS}) or grant_id in ({SYSTEM_GRANTS})"
+        ),
+        format!(
+            "update leaver_item set assignee_id = null where assignee_id in ({CREATED_PEOPLE})"
+        ),
+        format!("delete from leaver_case where identity_id in ({CREATED_PEOPLE})"),
+        format!(
+            "delete from review_item where account_id in ({SYSTEM_ACCOUNTS}) or grant_id in ({SYSTEM_GRANTS})"
+        ),
+        format!(
+            "update review_item set reviewer_id = null where reviewer_id in ({CREATED_PEOPLE})"
+        ),
+        format!(
+            "update review_item set identity_id = null where identity_id in ({CREATED_PEOPLE})"
+        ),
+        "delete from review_campaign where system_id = $1".to_string(),
+        format!(
+            "delete from access_request where entitlement_id in ({SYSTEM_ENTITLEMENTS}) or account_id in ({SYSTEM_ACCOUNTS}) or identity_id in ({CREATED_PEOPLE})"
+        ),
+        format!(
+            "update request_approval set approver_id = null where approver_id in ({CREATED_PEOPLE})"
+        ),
+        format!(
+            "delete from owner where identity_id in ({CREATED_PEOPLE})
+            or (subject_kind = 'system' and subject_id = $1)
+            or (subject_kind = 'resource' and subject_id in ({SYSTEM_RESOURCES}))
+            or (subject_kind = 'entitlement' and subject_id in ({SYSTEM_ENTITLEMENTS}))"
+        ),
+        format!(
+            "delete from reports_to where identity_id in ({CREATED_PEOPLE}) or manager_id in ({CREATED_PEOPLE})"
+        ),
+        format!("update app_user set identity_id = null where identity_id in ({CREATED_PEOPLE})"),
+        format!("update identity set merged_into = null where merged_into in ({CREATED_PEOPLE})"),
+        format!("update identity set manager_id = null where manager_id in ({CREATED_PEOPLE})"),
+        format!("update account set identity_id = null where identity_id in ({CREATED_PEOPLE})"),
+        format!("delete from identity where id in ({CREATED_PEOPLE})"),
+        // Grants first: they point at sync runs, which the system's own
+        // cascade would otherwise reach before them.
+        format!("delete from access_grant where id in ({SYSTEM_GRANTS})"),
+        "delete from access_grant where sync_run_id in (select id from sync_run where system_id = $1)".to_string(),
+        "delete from system where id = $1".to_string(),
+    ];
+    for sql in steps {
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    crate::audit::record(
+        &mut tx,
+        system.org_id,
+        crate::audit::Entry {
+            actor_kind: "user",
+            actor_id: actor,
+            action: "system.deleted",
+            subject_kind: "system",
+            subject_id: Some(id),
+            payload: serde_json::json!({
+                "slug": system.slug,
+                "name": system.name,
+                "connector": system.connector,
+                "removed": counts,
+            }),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(counts)
+}

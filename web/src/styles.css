@@ -1140,3 +1140,29 @@ details.setup {
   max-width: 100%;
   overflow-x: auto;
 }
+
+/* Deleting something large: set apart, and the button is red. */
+
+.danger-zone {
+  margin-top: 1rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--bad);
+  border-radius: var(--radius);
+  background: var(--bad-soft);
+  display: grid;
+  gap: 0.75rem;
+}
+
+.danger-zone p {
+  max-width: none;
+}
+
+.danger-zone .actions button.danger {
+  background: var(--bad);
+  border-color: var(--bad);
+  color: #fff;
+}
+
+.danger-zone .actions button.danger:disabled {
+  opacity: 0.5;
+}

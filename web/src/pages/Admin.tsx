@@ -14,7 +14,9 @@ import {
   useConnectors,
   useCreateUser,
   useDeleteConnector,
+  useDeleteSystem,
   useNotifications,
+  useRemovalPreview,
   useSaveConnector,
   useSaveSettings,
   useSaveSystem,
@@ -269,6 +271,7 @@ function SystemForm({ existing, types, onDone }: { existing: SystemSummary | nul
   const [pattern, setPattern] = useState(patternOf(existing));
   const [interval, setInterval] = useState<number | null>(existing?.sync_interval_secs ?? null);
   const [advanced, setAdvanced] = useState(Boolean(baton.env_prefix) || initialSplit.rest.length > 0);
+  const [deleting, setDeleting] = useState(false);
   /// Connector variables typed here: a value sets, null clears, absent keeps.
   const [secretChanges, setSecretChanges] = useState<Record<string, string | null>>({});
   const held = useSystemSettings(existing?.slug ?? null);
@@ -479,8 +482,51 @@ function SystemForm({ existing, types, onDone }: { existing: SystemSummary | nul
       <div className="actions">
         <button type="submit" disabled={save.isPending || saveSecrets.isPending}>{existing ? "Save changes" : "Add system"}</button>
         <button type="button" className="quiet" onClick={onDone}>Cancel</button>
+        {existing && !deleting && (
+          <button type="button" className="quiet danger" style={{ marginLeft: "auto" }} onClick={() => setDeleting(true)}>Delete system</button>
+        )}
       </div>
+      {existing && deleting && <DeleteSystem system={existing} onDone={onDone} onCancel={() => setDeleting(false)} />}
     </form>
+  );
+}
+
+/** Deleting a system takes everything known through it; the admin types its slug to say so. */
+function DeleteSystem({ system, onDone, onCancel }: { system: SystemSummary; onDone: () => void; onCancel: () => void }) {
+  const preview = useRemovalPreview(system.slug);
+  const remove = useDeleteSystem();
+  const [typed, setTyped] = useState("");
+  const confirmed = typed.trim() === system.slug;
+  const n = (v: number, one: string, many: string) => `${v.toLocaleString()} ${v === 1 ? one : many}`;
+  return (
+    <div className="danger-zone">
+      <h3>Delete {system.name}?</h3>
+      {preview.isPending && <Loading what="what this would remove" />}
+      {preview.isError && <ErrorNotice error={preview.error} />}
+      {preview.data && (
+        <p>
+          This removes everything whomay knows through it: {n(preview.data.accounts, "account", "accounts")}, {n(preview.data.resources, "resource", "resources")} and {n(preview.data.grants, "grant", "grants")}, with every sync run.
+          {(preview.data.review_items > 0 || preview.data.leaver_items > 0 || preview.data.requests > 0 || preview.data.campaigns > 0) && (
+            <> It also takes {n(preview.data.review_items, "review item", "review items")}, {n(preview.data.leaver_items, "leaver item", "leaver items")}, {n(preview.data.requests, "request", "requests")} and {n(preview.data.campaigns, "campaign scoped to it", "campaigns scoped to it")}.</>
+          )}
+          {preview.data.people > 0 && (
+            <> It also removes the <b>{n(preview.data.people, "person", "people")}</b> it created, so their accounts elsewhere become accounts with no person, their reporting lines go, and logins linked to them are unlinked.</>
+          )}
+          {" "}Nothing brings it back except a new sync, which starts from nothing. The deletion is written to the audit log.
+        </p>
+      )}
+      <label>
+        Type the system's slug, <code>{system.slug}</code>, to confirm
+        <input type="text" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" placeholder={system.slug} />
+      </label>
+      {remove.isError && <div className="notice bad">{remove.error.message}</div>}
+      <div className="actions">
+        <button type="button" className="danger" disabled={!confirmed || remove.isPending || preview.isPending} onClick={() => remove.mutate({ slug: system.slug, confirm: typed.trim() }, { onSuccess: onDone })}>
+          {remove.isPending ? "Deleting…" : `Delete ${system.name}`}
+        </button>
+        <button type="button" className="quiet" onClick={onCancel}>Keep it</button>
+      </div>
+    </div>
   );
 }
 

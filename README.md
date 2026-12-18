@@ -122,6 +122,13 @@ users once you add `--arg --org-id=<id>` to the sync command, but JumpCloud
 refuses the admin-user lookup the connector makes for every user when the
 organisation comes from a header, so such syncs fail with 403.
 
+To remove a system, Edit it under Admin, Systems and press Delete
+system: the console says what goes with it (its accounts, resources and
+grants, the review items, leaver items and requests about them, and the
+people it created if it was a people source) and asks for the system's
+slug typed back before it does anything. The deletion lands in the
+append-only audit log with who asked.
+
 The `sync` command registers the system (once) and runs one full sync,
 printing a report of what was new, changed and closed. After that,
 `POST /api/v1/systems/jumpcloud/sync` runs it again in the background.
@@ -261,6 +268,7 @@ deployments that prefer it (`WHOMAY_BASE_URL`, `WHOMAY_SMTP_URL`,
 | `GET /api/v1/people`, `/people/{id}` | people and their accounts across systems; `?status=deprovisioned` for leavers |
 | `GET /api/v1/accounts/orphans` | accounts linked to nobody |
 | `GET`/`PUT /api/v1/settings`, `POST /settings/mail/test`, `/settings/oidc/test` | the console's settings: base URL, mail, single sign-on; secrets as whether set; send a test message; run provider discovery (admin) |
+| `GET /api/v1/systems/{slug}/removal`, `DELETE /systems/{slug}` | what deleting a system would take with it; delete it, with its slug typed back as confirmation; written to the audit log (admin) |
 | `GET`/`PUT /api/v1/systems/{slug}/settings` | a system's connector variables held in the console, secret values withheld (admin) |
 | `POST /api/v1/auth/setup` | the first admin, while no user exists |
 | `GET`/`POST /api/v1/groups`, `PUT`/`DELETE /groups/{id}`, `GET /groups/{id}/members`, `PUT`/`DELETE /groups/{id}/members/{user_id}` | groups, their role and provider names, and their members (admin) |
