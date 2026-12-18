@@ -152,12 +152,16 @@ it needs. ADR-0013 and ADR-0014.
 ## Microsoft Entra ID
 
 Register an application in Entra (App registrations, New registration,
-no redirect URI), add a client secret, and under API permissions grant
-these **application** permissions for Microsoft Graph, then press "Grant
-admin consent": `User.Read.All`, `Group.Read.All`, and
-`RoleManagement.Read.Directory`. To let whomay add and remove members
-(provisioning), use `Group.ReadWrite.All` and `RoleManagement.ReadWrite.Directory`
-instead. Then:
+no redirect URI), add a client secret, and under API permissions add
+these **application** permissions for Microsoft Graph (the Application
+tile, not Delegated): `User.Read.All`, `Group.Read.All`,
+`RoleManagement.Read.Directory` and `LicenseAssignment.Read.All` (the
+connector lists the tenant's licence SKUs; `Organization.Read.All` also
+covers that call). To let whomay add and remove members (provisioning),
+use `Group.ReadWrite.All` and `RoleManagement.ReadWrite.Directory`
+instead of the read ones. Then press "Grant admin consent" as a Global
+Administrator or Privileged Role Administrator; the button is greyed out
+for anyone else, including Application Administrators. Then:
 
 Under Admin, Systems, add a system with the Microsoft Entra ID connector
 and enter the directory (tenant) id, the application (client) id and the
