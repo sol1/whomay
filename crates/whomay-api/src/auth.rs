@@ -18,8 +18,10 @@ use utoipa::ToSchema;
 use whomay_db::auth::{
     MIN_PASSWORD_LEN, hash_password, new_session_token, token_hash, verify_password,
 };
+use whomay_db::settings;
 use whomay_db::users::{self, Role, UserRow};
 
+use crate::oidc::OidcConfig;
 use crate::{ApiError, AppState};
 
 pub const COOKIE: &str = "whomay_session";
@@ -87,6 +89,21 @@ fn clear_cookie(secure: bool) -> HeaderValue {
     .expect("cookie header")
 }
 
+/// The session cookie is marked Secure when the deployment says so or the
+/// console's base URL is HTTPS.
+pub(crate) async fn cookie_secure(state: &AppState) -> bool {
+    if state.cookie_secure {
+        return true;
+    }
+    match (&state.pool, state.org_id) {
+        (Some(pool), Some(org)) => settings::load(pool, org)
+            .await
+            .map(|s| s.https())
+            .unwrap_or(false),
+        _ => false,
+    }
+}
+
 /// Middleware: rejects requests without a live session and attaches the
 /// user to the ones that have one.
 pub async fn require_session(
@@ -148,9 +165,10 @@ pub async fn login(
         .await?
         .ok_or(ApiError::Unauthorized)?;
     let mut response = Json(user).into_response();
-    response
-        .headers_mut()
-        .insert(header::SET_COOKIE, set_cookie(&token, state.cookie_secure));
+    response.headers_mut().insert(
+        header::SET_COOKIE,
+        set_cookie(&token, cookie_secure(&state).await),
+    );
     Ok(response)
 }
 
@@ -167,9 +185,10 @@ pub async fn logout(
         users::delete_session(pool, &token_hash(&token)).await?;
     }
     let mut response = StatusCode::NO_CONTENT.into_response();
-    response
-        .headers_mut()
-        .insert(header::SET_COOKIE, clear_cookie(state.cookie_secure));
+    response.headers_mut().insert(
+        header::SET_COOKIE,
+        clear_cookie(cookie_secure(&state).await),
+    );
     Ok(response)
 }
 
@@ -223,9 +242,10 @@ pub async fn change_password(
     users::create_session(pool, user.0.id, &token_h, SESSION_TTL).await?;
     let _ = headers;
     let mut response = StatusCode::NO_CONTENT.into_response();
-    response
-        .headers_mut()
-        .insert(header::SET_COOKIE, set_cookie(&token, state.cookie_secure));
+    response.headers_mut().insert(
+        header::SET_COOKIE,
+        set_cookie(&token, cookie_secure(&state).await),
+    );
     Ok(response)
 }
 
@@ -388,9 +408,84 @@ pub async fn auth_config(State(state): State<AppState>) -> Result<Json<AuthInfo>
         Some(pool) => users::count_users(pool).await? > 0,
         None => false,
     };
+    let (sso, mail) = match (&state.pool, state.org_id) {
+        (Some(pool), Some(org)) => {
+            let current = settings::load(pool, org).await?;
+            (
+                OidcConfig::from_settings(&current)
+                    .ok()
+                    .flatten()
+                    .map(|c| c.name),
+                current.mail.configured(),
+            )
+        }
+        _ => (None, false),
+    };
     Ok(Json(AuthInfo {
         users_exist,
-        sso: state.oidc.as_ref().map(|o| o.config.name.clone()),
-        mail: state.mail_enabled,
+        sso,
+        mail,
     }))
+}
+
+/// The first admin, created from the console while no user exists.
+#[derive(Deserialize, ToSchema)]
+pub struct Setup {
+    pub username: String,
+    pub display_name: String,
+    pub password: String,
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/setup",
+    request_body = Setup,
+    responses(
+        (status = 201, description = "The first admin, signed in; the session cookie is set", body = UserRow),
+        (status = 400, description = "Bad username or short password", body = crate::ErrorBody),
+        (status = 409, description = "A user already exists; sign in instead", body = crate::ErrorBody),
+    )
+)]
+pub async fn setup(
+    State(state): State<AppState>,
+    Json(body): Json<Setup>,
+) -> Result<Response, ApiError> {
+    let pool = state.pool.as_ref().ok_or(ApiError::NoDatabase)?;
+    let org = state.org_id.ok_or(ApiError::NoDatabase)?;
+    if users::count_users(pool).await? > 0 {
+        return Err(ApiError::Conflict(
+            "a user already exists; sign in instead".into(),
+        ));
+    }
+    let username = body.username.trim().to_ascii_lowercase();
+    if !valid_username(&username) {
+        return Err(ApiError::BadRequest(
+            "username may use letters, digits, dots, dashes, underscores and @".into(),
+        ));
+    }
+    check_password(&body.password)?;
+    let hash = hash_password(&body.password).map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    let display_name = body.display_name.trim();
+    let display_name = if display_name.is_empty() {
+        username.as_str()
+    } else {
+        display_name
+    };
+    let user = users::create_user(pool, org, &username, display_name, &hash, Role::Admin).await?;
+    tracing::info!(user = %user.username, "first admin created from the console");
+    let (token, token_hash) = new_session_token();
+    users::create_session(pool, user.id, &token_hash, SESSION_TTL).await?;
+    let mut response = (StatusCode::CREATED, Json(user)).into_response();
+    response.headers_mut().insert(
+        header::SET_COOKIE,
+        set_cookie(&token, cookie_secure(&state).await),
+    );
+    Ok(response)
+}
+
+fn valid_username(username: &str) -> bool {
+    !username.is_empty()
+        && username
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '@'))
 }

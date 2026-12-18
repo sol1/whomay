@@ -1,58 +1,32 @@
 //! Delivers the notification outbox by email.
 //!
-//! Configured from the environment: `WHOMAY_SMTP_URL` (such as
-//! `smtps://user:pass@mail.example.com:465` or
-//! `smtp://mail.example.com:587`, which upgrades with STARTTLS) and
-//! `WHOMAY_MAIL_FROM`. `WHOMAY_BASE_URL` turns each notification's console
-//! path into a link. Without an SMTP URL nothing is sent and pending rows
-//! are marked skipped, so the console still shows what would have gone.
+//! How mail goes out is a setting (Admin, Settings, or the environment as
+//! a fallback: `WHOMAY_SMTP_URL` and `WHOMAY_MAIL_FROM`). The settings are
+//! read again on every pass, so a change in the console takes effect at
+//! the next tick. The base URL turns each notification's console path
+//! into a link. Without a mail host nothing is sent and pending rows are
+//! marked skipped, so the console still shows what would have gone.
 
 use std::time::Duration;
 
 use lettre::message::Mailbox;
+use lettre::transport::smtp::authentication::Credentials;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
+use uuid::Uuid;
 use whomay_db::PgPool;
 use whomay_db::notify::{self, Notification};
+use whomay_db::settings::{self, MailSecurity, MailSettings, Settings};
 
 pub const TICK: Duration = Duration::from_secs(20);
 const BATCH: i64 = 50;
 const MAX_ATTEMPTS: i32 = 5;
 
-#[derive(Debug, Clone)]
-pub struct MailConfig {
-    /// `None`: mail is off.
-    pub smtp_url: Option<String>,
-    pub from: Option<String>,
-    /// Where the console lives, for links; no trailing slash.
-    pub base_url: Option<String>,
-}
-
-impl MailConfig {
-    pub fn from_env() -> Self {
-        let get = |k: &str| {
-            std::env::var(k)
-                .ok()
-                .map(|v| v.trim().to_string())
-                .filter(|v| !v.is_empty())
-        };
-        Self {
-            smtp_url: get("WHOMAY_SMTP_URL"),
-            from: get("WHOMAY_MAIL_FROM"),
-            base_url: get("WHOMAY_BASE_URL").map(|u| u.trim_end_matches('/').to_string()),
-        }
-    }
-
-    pub fn enabled(&self) -> bool {
-        self.smtp_url.is_some()
-    }
-}
-
 #[derive(Debug, thiserror::Error)]
 pub enum MailError {
-    #[error("WHOMAY_MAIL_FROM is not set or not an address")]
+    #[error("the from address is not set or is not an address")]
     From,
-    #[error("WHOMAY_SMTP_URL: {0}")]
-    Url(String),
+    #[error("mail server: {0}")]
+    Transport(String),
     #[error("{0}")]
     Send(String),
 }
@@ -61,27 +35,46 @@ pub struct Mailer {
     transport: AsyncSmtpTransport<Tokio1Executor>,
     from: Mailbox,
     base_url: Option<String>,
+    /// What the mailer was built from, to notice a change.
+    settings: MailSettings,
 }
 
 impl Mailer {
-    pub fn new(config: &MailConfig) -> Result<Option<Self>, MailError> {
-        let Some(url) = &config.smtp_url else {
+    /// `None` when mail is not configured (no host or no from address).
+    pub fn from_settings(settings: &Settings) -> Result<Option<Self>, MailError> {
+        let mail = &settings.mail;
+        let Some(host) = &mail.host else {
             return Ok(None);
         };
-        let from: Mailbox = config
+        let from: Mailbox = mail
             .from
             .as_deref()
             .ok_or(MailError::From)?
             .parse()
             .map_err(|_| MailError::From)?;
-        let transport = AsyncSmtpTransport::<Tokio1Executor>::from_url(url)
-            .map_err(|e| MailError::Url(e.to_string()))?
-            .timeout(Some(Duration::from_secs(30)))
-            .build();
+        let builder = match mail.security {
+            MailSecurity::Tls => AsyncSmtpTransport::<Tokio1Executor>::relay(host),
+            MailSecurity::StartTls => AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(host),
+            MailSecurity::None => Ok(AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(
+                host,
+            )),
+        }
+        .map_err(|e| MailError::Transport(e.to_string()))?;
+        let mut builder = builder.timeout(Some(Duration::from_secs(30)));
+        if let Some(port) = mail.port {
+            builder = builder.port(port);
+        }
+        if let Some(user) = &mail.username {
+            builder = builder.credentials(Credentials::new(
+                user.clone(),
+                mail.password.clone().unwrap_or_default(),
+            ));
+        }
         Ok(Some(Self {
-            transport,
+            transport: builder.build(),
             from,
-            base_url: config.base_url.clone(),
+            base_url: settings.base_url.clone(),
+            settings: mail.clone(),
         }))
     }
 
@@ -104,25 +97,27 @@ impl Mailer {
         text
     }
 
-    pub async fn send(&self, n: &Notification) -> Result<(), MailError> {
-        let to: Mailbox = match &n.to_name {
-            Some(name) => Mailbox::new(
-                Some(name.clone()),
-                n.to_email
-                    .parse()
-                    .map_err(|e| MailError::Send(format!("bad address {}: {e}", n.to_email)))?,
-            ),
-            None => n
-                .to_email
-                .parse()
-                .map_err(|e| MailError::Send(format!("bad address {}: {e}", n.to_email)))?,
-        };
+    fn mailbox(email: &str, name: Option<&str>) -> Result<Mailbox, MailError> {
+        let address = email
+            .parse()
+            .map_err(|e| MailError::Send(format!("bad address {email}: {e}")))?;
+        Ok(Mailbox::new(name.map(String::from), address))
+    }
+
+    /// Sends one plain-text message.
+    pub async fn send_text(
+        &self,
+        to_email: &str,
+        to_name: Option<&str>,
+        subject: &str,
+        body: String,
+    ) -> Result<(), MailError> {
         let message = Message::builder()
             .from(self.from.clone())
-            .to(to)
-            .subject(&n.subject)
+            .to(Self::mailbox(to_email, to_name)?)
+            .subject(subject)
             .header(lettre::message::header::ContentType::TEXT_PLAIN)
-            .body(self.render(n))
+            .body(body)
             .map_err(|e| MailError::Send(e.to_string()))?;
         self.transport
             .send(message)
@@ -130,13 +125,37 @@ impl Mailer {
             .map_err(|e| MailError::Send(e.to_string()))?;
         Ok(())
     }
+
+    pub async fn send(&self, n: &Notification) -> Result<(), MailError> {
+        self.send_text(
+            &n.to_email,
+            n.to_name.as_deref(),
+            &n.subject,
+            self.render(n),
+        )
+        .await
+    }
+
+    /// A message that proves the settings work, to whoever asked.
+    pub async fn send_test(&self, to_email: &str, to_name: Option<&str>) -> Result<(), MailError> {
+        let body = format!(
+            "This is a test message from whomay. Mail is set up and reaches you.\n\n{}\n\nThis was sent by whomay, which keeps who may do what.\n",
+            match &self.base_url {
+                Some(base) => format!("The console is at {base}"),
+                None =>
+                    "The console has no base URL yet, so notifications will carry no links.".into(),
+            }
+        );
+        self.send_text(to_email, to_name, "whomay can send mail", body)
+            .await
+    }
 }
 
 /// One pass over the outbox. Returns (sent, failed).
 pub async fn deliver(pool: &PgPool, mailer: Option<&Mailer>) -> sqlx::Result<(usize, usize)> {
     let Some(mailer) = mailer else {
         let skipped =
-            notify::skip_pending(pool, "mail is not configured (WHOMAY_SMTP_URL)").await?;
+            notify::skip_pending(pool, "mail is not configured (Admin, Settings)").await?;
         if skipped > 0 {
             tracing::info!(skipped, "notifications skipped: mail is not configured");
         }
@@ -160,9 +179,45 @@ pub async fn deliver(pool: &PgPool, mailer: Option<&Mailer>) -> sqlx::Result<(us
     Ok((sent, failed))
 }
 
-/// Delivers the outbox every [`TICK`].
-pub async fn run(pool: PgPool, mailer: Option<Mailer>) {
+/// Delivers the outbox every [`TICK`], rebuilding the mailer when the
+/// settings change.
+pub async fn run(pool: PgPool, org_id: Uuid) {
+    let mut mailer: Option<Mailer> = None;
+    let mut announced = false;
     loop {
+        match settings::load(&pool, org_id).await {
+            Ok(settings) => {
+                let same = mailer.as_ref().is_some_and(|m| {
+                    m.settings == settings.mail && m.base_url == settings.base_url
+                });
+                if !same {
+                    mailer = match Mailer::from_settings(&settings) {
+                        Ok(Some(m)) => {
+                            tracing::info!(host = ?settings.mail.host, "notifications go out by email");
+                            announced = false;
+                            Some(m)
+                        }
+                        Ok(None) => {
+                            if !announced {
+                                tracing::warn!(
+                                    "mail is not configured; notifications are recorded but not sent"
+                                );
+                                announced = true;
+                            }
+                            None
+                        }
+                        Err(error) => {
+                            if !announced {
+                                tracing::error!(%error, "mail is misconfigured; notifications are recorded but not sent");
+                                announced = true;
+                            }
+                            None
+                        }
+                    };
+                }
+            }
+            Err(error) => tracing::error!(%error, "settings could not be read"),
+        }
         match deliver(&pool, mailer.as_ref()).await {
             Ok((sent, failed)) if sent + failed > 0 => {
                 tracing::info!(sent, failed, "notifications delivered");
@@ -196,43 +251,49 @@ mod tests {
         }
     }
 
-    fn mailer(base: Option<&str>) -> Mailer {
-        Mailer::new(&MailConfig {
-            smtp_url: Some("smtp://localhost:2525".into()),
-            from: Some("whomay <whomay@example.com>".into()),
+    fn settings(base: Option<&str>) -> Settings {
+        Settings {
             base_url: base.map(String::from),
-        })
-        .unwrap()
-        .unwrap()
+            mail: MailSettings {
+                host: Some("localhost".into()),
+                port: Some(2525),
+                security: MailSecurity::None,
+                username: None,
+                password: None,
+                from: Some("whomay <whomay@example.com>".into()),
+            },
+            ..Default::default()
+        }
     }
 
     // Building the transport needs a tokio runtime.
     #[tokio::test]
     async fn links_use_the_base_url_when_there_is_one() {
-        let text = mailer(Some("https://whomay.example.com"))
-            .render(&notification(Some("/workflows/leavers/1")));
+        let mailer = Mailer::from_settings(&settings(Some("https://whomay.example.com")))
+            .unwrap()
+            .unwrap();
+        let text = mailer.render(&notification(Some("/workflows/leavers/1")));
         assert!(text.contains("Hello Jane,"));
         assert!(text.contains("https://whomay.example.com/workflows/leavers/1"));
-        let text = mailer(None).render(&notification(Some("/workflows/leavers/1")));
+        let mailer = Mailer::from_settings(&settings(None)).unwrap().unwrap();
+        let text = mailer.render(&notification(Some("/workflows/leavers/1")));
         assert!(text.contains("go to /workflows/leavers/1"));
     }
 
     #[tokio::test]
-    async fn mail_is_off_without_an_smtp_url() {
-        let none = Mailer::new(&MailConfig {
-            smtp_url: None,
-            from: None,
-            base_url: None,
-        })
-        .unwrap();
+    async fn mail_is_off_without_a_host_and_needs_a_from_address() {
+        let none = Mailer::from_settings(&Settings::default()).unwrap();
         assert!(none.is_none());
-        let err = Mailer::new(&MailConfig {
-            smtp_url: Some("smtp://localhost".into()),
-            from: None,
-            base_url: None,
-        })
-        .err()
-        .unwrap();
-        assert!(matches!(err, MailError::From));
+        let mut no_from = settings(None);
+        no_from.mail.from = None;
+        assert!(matches!(
+            Mailer::from_settings(&no_from),
+            Err(MailError::From)
+        ));
+        let mut tls = settings(None);
+        tls.mail.security = MailSecurity::Tls;
+        tls.mail.username = Some("user".into());
+        tls.mail.password = Some("pass".into());
+        assert!(Mailer::from_settings(&tls).unwrap().is_some());
     }
 }

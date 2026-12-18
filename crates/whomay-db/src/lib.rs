@@ -65,6 +65,8 @@ pub mod owners;
 pub mod queries;
 pub mod requests;
 pub mod reviews;
+pub mod secrets;
+pub mod settings;
 
 /// (table, column) pairs that point at a person and must follow them when
 /// a duplicate is merged. Each later feature that points at a person adds

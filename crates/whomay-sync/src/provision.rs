@@ -10,7 +10,7 @@ use uuid::Uuid;
 use whomay_connector::{EntitlementRef, GrantRef, ObservedGrant, ResourceRef};
 use whomay_db::queries::SystemRow;
 
-use crate::{SyncError, connector_for};
+use crate::{SyncError, connector_env, connector_for};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ProvisionError {
@@ -93,7 +93,7 @@ pub async fn grant(
     }
     let entitlement = entitlement_ref(pool, entitlement_id).await?;
     let principal = account_ref(pool, account_id).await?;
-    let connector = connector_for(system)?;
+    let connector = connector_for(system, connector_env(pool, system).await?)?;
     tracing::info!(system = %system.slug, ?entitlement, ?principal, "granting through the connector");
     Ok(connector.grant(&entitlement, &principal).await?)
 }
@@ -129,7 +129,7 @@ pub async fn revoke(
         entitlement,
         principal,
     };
-    let connector = connector_for(system)?;
+    let connector = connector_for(system, connector_env(pool, system).await?)?;
     tracing::info!(system = %system.slug, ?grant, "revoking through the connector");
     connector.revoke(&grant).await?;
     Ok(())

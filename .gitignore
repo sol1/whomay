@@ -5,4 +5,5 @@
 /web/dist
 .DS_Store
 /baton-demo.db
+/data
 web/tsconfig.tsbuildinfo

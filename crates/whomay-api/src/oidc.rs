@@ -1,11 +1,12 @@
 //! Single sign-on through the organisation's identity provider (OpenID
 //! Connect, authorization code flow with PKCE).
 //!
-//! Configured from the environment: `WHOMAY_OIDC_ISSUER`,
-//! `WHOMAY_OIDC_CLIENT_ID`, `WHOMAY_OIDC_CLIENT_SECRET`, `WHOMAY_BASE_URL`
-//! (the redirect URI is `<base>/api/v1/auth/oidc/callback`), and
-//! optionally `WHOMAY_OIDC_NAME` for the button and
-//! `WHOMAY_OIDC_AUTO_CREATE=false` to admit only existing users.
+//! Configured under Admin, Settings (or from the environment as a
+//! fallback): issuer, client id, client secret, the base URL the provider
+//! sends the browser back to (`<base>/api/v1/auth/oidc/callback`), a name
+//! for the button, and whether anyone the people source knows may sign in
+//! or only existing users. The settings are read on every sign-in, so a
+//! change takes effect at once; discovery is cached until they change.
 //!
 //! Who gets in: a user already tied to the provider's subject; else a
 //! user whose email (or whose person's email) matches; else, when
@@ -30,12 +31,13 @@ use serde::Deserialize;
 use tokio::sync::RwLock;
 use whomay_db::PgPool;
 use whomay_db::auth::new_session_token;
+use whomay_db::settings::{self, Settings};
 use whomay_db::users;
 
-use crate::auth::{SESSION_TTL, set_cookie};
+use crate::auth::{SESSION_TTL, cookie_secure, set_cookie};
 use crate::{ApiError, AppState};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OidcConfig {
     pub issuer: String,
     pub client_id: String,
@@ -48,38 +50,26 @@ pub struct OidcConfig {
 }
 
 impl OidcConfig {
-    /// `None` when the variables are not set; an error when they are
-    /// set but incomplete.
-    pub fn from_env() -> Result<Option<Self>, String> {
-        let get = |k: &str| {
-            std::env::var(k)
-                .ok()
-                .map(|v| v.trim().to_string())
-                .filter(|v| !v.is_empty())
-        };
-        let issuer = get("WHOMAY_OIDC_ISSUER");
-        let client_id = get("WHOMAY_OIDC_CLIENT_ID");
-        let client_secret = get("WHOMAY_OIDC_CLIENT_SECRET");
-        if issuer.is_none() && client_id.is_none() && client_secret.is_none() {
+    /// `None` when nothing is set; an error when something is set but
+    /// not enough of it.
+    pub fn from_settings(s: &Settings) -> Result<Option<Self>, String> {
+        let o = &s.oidc;
+        if o.issuer.is_none() && o.client_id.is_none() && o.client_secret.is_none() {
             return Ok(None);
         }
-        let base = get("WHOMAY_BASE_URL").ok_or(
-            "WHOMAY_BASE_URL is needed for single sign-on: the provider sends the browser back to it",
+        let base = s.base_url.as_ref().ok_or(
+            "the base URL is needed for single sign-on: the provider sends the browser back to it",
         )?;
         Ok(Some(Self {
-            issuer: issuer.ok_or("WHOMAY_OIDC_ISSUER is not set")?,
-            client_id: client_id.ok_or("WHOMAY_OIDC_CLIENT_ID is not set")?,
-            client_secret: client_secret.ok_or("WHOMAY_OIDC_CLIENT_SECRET is not set")?,
+            issuer: o.issuer.clone().ok_or("the issuer is not set")?,
+            client_id: o.client_id.clone().ok_or("the client id is not set")?,
+            client_secret: o
+                .client_secret
+                .clone()
+                .ok_or("the client secret is not set")?,
             redirect_url: format!("{}/api/v1/auth/oidc/callback", base.trim_end_matches('/')),
-            name: get("WHOMAY_OIDC_NAME").unwrap_or_else(|| "single sign-on".into()),
-            auto_create: get("WHOMAY_OIDC_AUTO_CREATE")
-                .map(|v| {
-                    !matches!(
-                        v.to_ascii_lowercase().as_str(),
-                        "false" | "no" | "0" | "off"
-                    )
-                })
-                .unwrap_or(true),
+            name: o.display_name(),
+            auto_create: o.auto_create,
         }))
     }
 }
@@ -94,14 +84,15 @@ type Client = CoreClient<
 >;
 
 /// The provider, discovered on first use and kept.
+/// The HTTP client and the discovered provider, kept while the settings
+/// it was built from stay the same.
 pub struct Oidc {
-    pub config: OidcConfig,
-    http: openidconnect::reqwest::Client,
-    client: RwLock<Option<Arc<Client>>>,
+    pub(crate) http: openidconnect::reqwest::Client,
+    client: RwLock<Option<(OidcConfig, Arc<Client>)>>,
 }
 
 impl Oidc {
-    pub fn new(config: OidcConfig) -> Result<Self, String> {
+    pub fn new() -> Result<Self, String> {
         // The provider must not be able to bounce the token request
         // somewhere else.
         let http = openidconnect::reqwest::ClientBuilder::new()
@@ -109,40 +100,66 @@ impl Oidc {
             .build()
             .map_err(|e| e.to_string())?;
         Ok(Self {
-            config,
             http,
             client: RwLock::new(None),
         })
     }
 
-    async fn client(&self) -> Result<Arc<Client>, String> {
-        if let Some(c) = self.client.read().await.as_ref() {
-            return Ok(c.clone());
-        }
-        let issuer = IssuerUrl::new(self.config.issuer.clone()).map_err(|e| e.to_string())?;
-        let metadata = CoreProviderMetadata::discover_async(issuer, &self.http)
+    async fn metadata(&self, config: &OidcConfig) -> Result<CoreProviderMetadata, String> {
+        let issuer = IssuerUrl::new(config.issuer.clone()).map_err(|e| e.to_string())?;
+        CoreProviderMetadata::discover_async(issuer, &self.http)
             .await
-            .map_err(|e| format!("discovery at {} failed: {e}", self.config.issuer))?;
+            .map_err(|e| format!("discovery at {} failed: {e}", config.issuer))
+    }
+
+    /// Runs discovery and says what was found, for the settings page.
+    pub async fn discover(&self, config: &OidcConfig) -> Result<String, String> {
+        let metadata = self.metadata(config).await?;
+        Ok(format!(
+            "{} answered. Sign-in happens at {}; the redirect URI to register there is {}.",
+            metadata.issuer().as_str(),
+            metadata.authorization_endpoint().as_str(),
+            config.redirect_url
+        ))
+    }
+
+    /// The client for these settings, discovered once per change.
+    async fn client(&self, config: &OidcConfig) -> Result<Arc<Client>, String> {
+        if let Some((known, client)) = self.client.read().await.as_ref()
+            && known == config
+        {
+            return Ok(client.clone());
+        }
+        let metadata = self.metadata(config).await?;
         let client = CoreClient::from_provider_metadata(
             metadata,
-            ClientId::new(self.config.client_id.clone()),
-            Some(ClientSecret::new(self.config.client_secret.clone())),
+            ClientId::new(config.client_id.clone()),
+            Some(ClientSecret::new(config.client_secret.clone())),
         )
         .set_redirect_uri(
-            RedirectUrl::new(self.config.redirect_url.clone()).map_err(|e| e.to_string())?,
+            RedirectUrl::new(config.redirect_url.clone()).map_err(|e| e.to_string())?,
         );
         let client = Arc::new(client);
-        *self.client.write().await = Some(client.clone());
-        tracing::info!(issuer = %self.config.issuer, "identity provider discovered");
+        *self.client.write().await = Some((config.clone(), client.clone()));
+        tracing::info!(issuer = %config.issuer, "identity provider discovered");
         Ok(client)
     }
 }
 
-fn oidc(state: &AppState) -> Result<Arc<Oidc>, ApiError> {
-    state
-        .oidc
-        .clone()
-        .ok_or_else(|| ApiError::NotFound("single sign-on is not configured".into()))
+/// The settings as they stand, or why sign-in is not possible.
+async fn config(state: &AppState) -> Result<OidcConfig, ApiError> {
+    let pool = state.pool.as_ref().ok_or(ApiError::NoDatabase)?;
+    let org = state.org_id.ok_or(ApiError::NoDatabase)?;
+    let current = settings::load(pool, org).await?;
+    match OidcConfig::from_settings(&current) {
+        Ok(Some(c)) => Ok(c),
+        Ok(None) => Err(ApiError::NotFound(
+            "single sign-on is not configured".into(),
+        )),
+        Err(reason) => Err(ApiError::NotFound(format!(
+            "single sign-on is not configured: {reason}"
+        ))),
+    }
 }
 
 /// Where a failed sign-in lands: the login page with a reason.
@@ -162,8 +179,8 @@ fn back_with(reason: &str) -> Response {
 )]
 pub async fn oidc_start(State(state): State<AppState>) -> Result<Response, ApiError> {
     let pool = state.pool.as_ref().ok_or(ApiError::NoDatabase)?;
-    let oidc = oidc(&state)?;
-    let client = match oidc.client().await {
+    let config = config(&state).await?;
+    let client = match state.oidc.client(&config).await {
         Ok(c) => c,
         Err(error) => {
             tracing::error!(%error, "single sign-on unavailable");
@@ -217,7 +234,7 @@ pub async fn oidc_callback(
 ) -> Result<Response, ApiError> {
     let pool = state.pool.as_ref().ok_or(ApiError::NoDatabase)?;
     let org = state.org_id.ok_or(ApiError::NoDatabase)?;
-    let oidc = oidc(&state)?;
+    let config = config(&state).await?;
     if let Some(error) = q.error {
         tracing::warn!(error, description = ?q.error_description, "identity provider refused the sign-in");
         return Ok(back_with("refused"));
@@ -235,7 +252,7 @@ pub async fn oidc_callback(
     let Some((nonce, verifier)) = attempt else {
         return Ok(back_with("expired"));
     };
-    let client = match oidc.client().await {
+    let client = match state.oidc.client(&config).await {
         Ok(c) => c,
         Err(error) => {
             tracing::error!(%error, "single sign-on unavailable");
@@ -248,7 +265,7 @@ pub async fn oidc_callback(
     {
         Ok(req) => req
             .set_pkce_verifier(PkceCodeVerifier::new(verifier))
-            .request_async(&oidc.http)
+            .request_async(&state.oidc.http)
             .await
             .map_err(|e| e.to_string()),
         Err(e) => Err(e),
@@ -272,7 +289,7 @@ pub async fn oidc_callback(
             return Ok(back_with("provider"));
         }
     };
-    let subject = format!("{}|{}", oidc.config.issuer, claims.subject().as_str());
+    let subject = format!("{}|{}", config.issuer, claims.subject().as_str());
     let email = claims
         .email()
         .map(|e| e.as_str().trim().to_ascii_lowercase())
@@ -287,7 +304,7 @@ pub async fn oidc_callback(
         .and_then(|n| n.get(None))
         .map(|n| n.to_string());
 
-    let user = find_or_create(pool, org, &oidc.config, &subject, email.as_deref(), name).await?;
+    let user = find_or_create(pool, org, &config, &subject, email.as_deref(), name).await?;
     let user = match user {
         Ok(u) => u,
         Err(reason) => return Ok(back_with(reason)),
@@ -298,9 +315,10 @@ pub async fn oidc_callback(
     let (token, hash) = new_session_token();
     users::create_session(pool, user.id, &hash, SESSION_TTL).await?;
     let mut response = Redirect::to("/").into_response();
-    response
-        .headers_mut()
-        .insert(header::SET_COOKIE, set_cookie(&token, state.cookie_secure));
+    response.headers_mut().insert(
+        header::SET_COOKIE,
+        set_cookie(&token, cookie_secure(&state).await),
+    );
     *response.status_mut() = StatusCode::SEE_OTHER;
     Ok(response)
 }

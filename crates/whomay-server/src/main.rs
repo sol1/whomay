@@ -49,10 +49,10 @@ struct ServeArgs {
     #[arg(long, env = "WHOMAY_COOKIE_SECURE", default_value_t = false)]
     cookie_secure: bool,
 
-    /// Create the first admin user, named "admin", with this password when
-    /// no user exists yet.
-    #[arg(long, env = "WHOMAY_BOOTSTRAP_ADMIN_PASSWORD", hide_env_values = true)]
-    bootstrap_admin_password: Option<String>,
+    /// Where the server keeps what must outlive a restart: the secret key
+    /// that protects stored secrets, and connectors' scratch files.
+    #[arg(long, env = "WHOMAY_DATA_DIR", default_value = "data", global = true)]
+    data_dir: std::path::PathBuf,
 
     /// Do not run scheduled syncs in this process.
     #[arg(long, env = "WHOMAY_NO_SCHEDULER", default_value_t = false)]
@@ -64,8 +64,9 @@ enum Command {
     /// Run one full sync of a system and print the report.
     ///
     /// With --connector the system is created or updated first. The
-    /// connector's BATON_* settings come from this process's environment
-    /// prefixed with the upper-cased slug, e.g. JUMPCLOUD_BATON_API_KEY.
+    /// connector's BATON_* settings come from what the console holds for
+    /// the system, else from this process's environment prefixed with the
+    /// upper-cased slug, e.g. JUMPCLOUD_BATON_API_KEY.
     Sync(SyncArgs),
     /// Print the OpenAPI document as JSON.
     Openapi,
@@ -203,50 +204,22 @@ async fn require_pool(serve: &ServeArgs) -> anyhow::Result<whomay_db::PgPool> {
         .ok_or_else(|| anyhow::anyhow!("DATABASE_URL is required for this command"))
 }
 
+/// Makes the secret key the process's own, creating it on first start.
+fn install_secret_key(args: &ServeArgs) -> anyhow::Result<()> {
+    let key = whomay_db::secrets::load_or_create(&args.data_dir)?;
+    whomay_db::secrets::install(key);
+    Ok(())
+}
+
 async fn serve(args: ServeArgs) -> anyhow::Result<()> {
+    install_secret_key(&args)?;
     let pool = connect(&args).await?;
-    let mail = whomay_sync::mail::MailConfig::from_env();
-    let mailer = match whomay_sync::mail::Mailer::new(&mail) {
-        Ok(Some(m)) => {
-            tracing::info!("notifications go out by email");
-            Some(m)
-        }
-        Ok(None) => {
-            tracing::warn!("WHOMAY_SMTP_URL not set; notifications are recorded but not sent");
-            None
-        }
-        Err(error) => {
-            tracing::error!(%error, "mail is misconfigured; notifications are recorded but not sent");
-            None
-        }
-    };
-    let mail_enabled = mailer.is_some();
-    let oidc = match whomay_api::oidc::OidcConfig::from_env() {
-        Ok(Some(config)) => match whomay_api::oidc::Oidc::new(config) {
-            Ok(o) => {
-                tracing::info!(issuer = %o.config.issuer, name = %o.config.name, "single sign-on enabled");
-                Some(std::sync::Arc::new(o))
-            }
-            Err(error) => {
-                tracing::error!(%error, "single sign-on disabled");
-                None
-            }
-        },
-        Ok(None) => None,
-        Err(error) => {
-            tracing::error!(%error, "single sign-on disabled");
-            None
-        }
-    };
     let mut org_id = None;
     if let Some(pool) = &pool {
         org_id = Some(whomay_db::queries::default_org_id(pool).await?);
-        bootstrap_admin(
-            pool,
-            org_id.expect("set above"),
-            args.bootstrap_admin_password.as_deref(),
-        )
-        .await?;
+        if whomay_db::users::count_users(pool).await? == 0 {
+            tracing::warn!("no console users exist; open the console to create the first admin");
+        }
         // Nothing can still be syncing from before this process started.
         let orphaned = whomay_sync::ingest::fail_orphaned_runs(pool).await?;
         if orphaned > 0 {
@@ -260,7 +233,10 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
         } else {
             tokio::spawn(whomay_sync::scheduler::run(pool.clone()));
         }
-        tokio::spawn(whomay_sync::mail::run(pool.clone(), mailer));
+        tokio::spawn(whomay_sync::mail::run(
+            pool.clone(),
+            org_id.expect("set above"),
+        ));
     } else {
         tracing::warn!("DATABASE_URL not set; running without a database");
     }
@@ -275,8 +251,7 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
         pool,
         org_id,
         cookie_secure: args.cookie_secure,
-        oidc,
-        mail_enabled,
+        oidc: std::sync::Arc::new(whomay_api::oidc::Oidc::new().map_err(|e| anyhow::anyhow!(e))?),
     };
     let app = whomay_api::router(state, args.web_dir.as_deref());
     let listener = tokio::net::TcpListener::bind(args.listen).await?;
@@ -287,42 +262,8 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Creates `admin` when the user table is empty and a bootstrap password
-/// is configured. Does nothing once any user exists.
-async fn bootstrap_admin(
-    pool: &whomay_db::PgPool,
-    org_id: uuid::Uuid,
-    password: Option<&str>,
-) -> anyhow::Result<()> {
-    if whomay_db::users::count_users(pool).await? > 0 {
-        return Ok(());
-    }
-    match password {
-        Some(p) if p.chars().count() >= whomay_db::auth::MIN_PASSWORD_LEN => {
-            let hash = whomay_db::auth::hash_password(p).map_err(|e| anyhow::anyhow!("{e}"))?;
-            whomay_db::users::create_user(
-                pool,
-                org_id,
-                "admin",
-                "Administrator",
-                &hash,
-                Role::Admin,
-            )
-            .await?;
-            tracing::info!("created the first admin user: admin");
-        }
-        Some(_) => tracing::error!(
-            "WHOMAY_BOOTSTRAP_ADMIN_PASSWORD is too short (minimum {} characters); no admin created",
-            whomay_db::auth::MIN_PASSWORD_LEN
-        ),
-        None => tracing::warn!(
-            "no console users exist; set WHOMAY_BOOTSTRAP_ADMIN_PASSWORD or run `whomay-server user create`"
-        ),
-    }
-    Ok(())
-}
-
 async fn sync(serve: ServeArgs, args: SyncArgs) -> anyhow::Result<()> {
+    install_secret_key(&serve)?;
     let pool = require_pool(&serve).await?;
 
     let system = match &args.connector {

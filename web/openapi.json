@@ -365,6 +365,56 @@
         }
       }
     },
+    "/api/v1/auth/setup": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "setup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Setup"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The first admin, signed in; the session cookie is set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserRow"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad username or short password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A user already exists; sign in instead",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/connectors": {
       "get": {
         "tags": [
@@ -2126,6 +2176,164 @@
         }
       }
     },
+    "/api/v1/settings": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "operationId": "get_settings",
+        "responses": {
+          "200": {
+            "description": "The console's settings; secrets as whether they are set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admins only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "operationId": "put_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Settings saved; the result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A value does not fit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admins only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/settings/mail/test": {
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "operationId": "test_mail",
+        "responses": {
+          "200": {
+            "description": "A test message went out to the admin's own address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Mail is not configured, or the admin has no email",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The mail server refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/settings/oidc/test": {
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "operationId": "test_oidc",
+        "responses": {
+          "200": {
+            "description": "The identity provider answered discovery",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Single sign-on is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The provider could not be reached or answered badly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/systems": {
       "get": {
         "tags": [],
@@ -2376,6 +2584,122 @@
                   "items": {
                     "$ref": "#/components/schemas/ResourceRow"
                   }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown system",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/systems/{slug}/settings": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "operationId": "system_settings",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "System slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The connector variables the console holds for the system; secret values withheld",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SystemSetting"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown system",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "operationId": "put_system_settings",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "System slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Variables to set, by name (BATON_...); null clears one",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "propertyNames": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What the console now holds for the system",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SystemSetting"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A name is not a BATON_ variable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -3192,7 +3516,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Every `BATON_*` name present under the prefix. Names only."
+            "description": "Every `BATON_*` name the console holds for the system or the\nenvironment carries under the prefix. Names only."
           },
           "settings": {
             "type": "array",
@@ -4057,6 +4381,14 @@
             "type": "string"
           }
         }
+      },
+      "MailSecurity": {
+        "type": "string",
+        "enum": [
+          "tls",
+          "start_tls",
+          "none"
+        ]
       },
       "MergeInto": {
         "type": "object",
@@ -5135,7 +5467,216 @@
           },
           "set": {
             "type": "boolean",
-            "description": "The server's environment carries it."
+            "description": "The console or the server's environment carries it."
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where it comes from: `console` or `environment`."
+          }
+        }
+      },
+      "SettingsPatch": {
+        "type": "object",
+        "description": "Changes from the console. A field left out keeps its value, `null`\nclears it, and a value sets it; an empty string clears too.",
+        "properties": {
+          "base_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mail_from": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mail_host": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mail_password": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mail_port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "mail_security": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MailSecurity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mail_username": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "oidc_auto_create": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "oidc_client_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "oidc_client_secret": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "oidc_issuer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "oidc_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "SettingsView": {
+        "type": "object",
+        "description": "What the console sees: every setting, secrets as whether they are set.",
+        "required": [
+          "mail_security",
+          "mail_password_set",
+          "mail_configured",
+          "oidc_client_secret_set",
+          "oidc_auto_create",
+          "oidc_configured",
+          "from_env"
+        ],
+        "properties": {
+          "base_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from_env": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Keys served from the environment because the console has no value."
+          },
+          "mail_configured": {
+            "type": "boolean",
+            "description": "Mail is configured well enough to try sending."
+          },
+          "mail_from": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mail_host": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mail_password_set": {
+            "type": "boolean"
+          },
+          "mail_port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "mail_security": {
+            "$ref": "#/components/schemas/MailSecurity"
+          },
+          "mail_username": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "oidc_auto_create": {
+            "type": "boolean"
+          },
+          "oidc_client_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "oidc_client_secret_set": {
+            "type": "boolean"
+          },
+          "oidc_configured": {
+            "type": "boolean"
+          },
+          "oidc_issuer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "oidc_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "oidc_redirect_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the identity provider must send the browser back to."
+          }
+        }
+      },
+      "Setup": {
+        "type": "object",
+        "description": "The first admin, created from the console while no user exists.",
+        "required": [
+          "username",
+          "display_name",
+          "password"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
           }
         }
       },
@@ -5310,6 +5851,29 @@
           }
         }
       },
+      "SystemSetting": {
+        "type": "object",
+        "description": "A system's connector variable as the console sees it.",
+        "required": [
+          "key",
+          "secret"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "secret": {
+            "type": "boolean"
+          },
+          "value": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Shown for a plain setting; `None` for a secret."
+          }
+        }
+      },
       "SystemSummary": {
         "allOf": [
           {
@@ -5351,6 +5915,18 @@
             }
           }
         ]
+      },
+      "TestResult": {
+        "type": "object",
+        "description": "What a test of the settings found.",
+        "required": [
+          "detail"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string"
+          }
+        }
       },
       "UpdateUser": {
         "type": "object",

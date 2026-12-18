@@ -13,6 +13,7 @@ pub mod owners;
 pub mod people;
 pub mod requests;
 pub mod reviews;
+pub mod settings;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path as FsPath;
@@ -50,10 +51,8 @@ pub struct AppState {
     pub org_id: Option<Uuid>,
     /// Mark the session cookie `Secure` (set when served over HTTPS).
     pub cookie_secure: bool,
-    /// The identity provider people may sign in through, when configured.
-    pub oidc: Option<std::sync::Arc<oidc::Oidc>>,
-    /// Notifications are delivered by email.
-    pub mail_enabled: bool,
+    /// The identity provider client, built from the settings on demand.
+    pub oidc: std::sync::Arc<oidc::Oidc>,
 }
 
 impl AppState {
@@ -62,8 +61,7 @@ impl AppState {
             pool: None,
             org_id: None,
             cookie_secure: false,
-            oidc: None,
-            mail_enabled: false,
+            oidc: std::sync::Arc::new(oidc::Oidc::new().expect("http client")),
         }
     }
 }
@@ -808,6 +806,13 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         version,
         auth::login,
         auth::auth_config,
+        auth::setup,
+        settings::get_settings,
+        settings::put_settings,
+        settings::test_mail,
+        settings::test_oidc,
+        settings::system_settings,
+        settings::put_system_settings,
         oidc::oidc_start,
         oidc::oidc_callback,
         auth::logout,
@@ -896,6 +901,12 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         Role,
         auth::LoginRequest,
         auth::AuthInfo,
+        auth::Setup,
+        whomay_db::settings::SettingsView,
+        whomay_db::settings::SettingsPatch,
+        whomay_db::settings::MailSecurity,
+        whomay_db::settings::SystemSetting,
+        settings::TestResult,
         whomay_db::notify::Notification,
         auth::ChangePassword,
         auth::CreateUser,
@@ -982,6 +993,7 @@ pub fn router(state: AppState, web_dir: Option<&FsPath>) -> Router {
         .route("/api/v1/openapi.json", get(openapi))
         .route("/api/v1/auth/login", post(auth::login))
         .route("/api/v1/auth/config", get(auth::auth_config))
+        .route("/api/v1/auth/setup", post(auth::setup))
         .route("/api/v1/auth/oidc/start", get(oidc::oidc_start))
         .route("/api/v1/auth/oidc/callback", get(oidc::oidc_callback));
     let protected = Router::new()
@@ -1017,6 +1029,16 @@ pub fn router(state: AppState, web_dir: Option<&FsPath>) -> Router {
             get(connectors::list_connectors).post(connectors::create_connector),
         )
         .route("/api/v1/connectors/check", get(connectors::check_connector))
+        .route(
+            "/api/v1/settings",
+            get(settings::get_settings).put(settings::put_settings),
+        )
+        .route("/api/v1/settings/mail/test", post(settings::test_mail))
+        .route("/api/v1/settings/oidc/test", post(settings::test_oidc))
+        .route(
+            "/api/v1/systems/{slug}/settings",
+            get(settings::system_settings).put(settings::put_system_settings),
+        )
         .route(
             "/api/v1/connectors/{id}",
             put(connectors::update_connector).delete(connectors::delete_connector),

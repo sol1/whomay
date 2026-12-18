@@ -661,3 +661,68 @@ export function useDeleteConnector() {
     onSuccess: () => void client.invalidateQueries({ queryKey: ["connectors"] }),
   });
 }
+
+// ---- settings ----
+
+export type SettingsView = Schemas["SettingsView"];
+export type SettingsPatch = Schemas["SettingsPatch"];
+export type MailSecurity = Schemas["MailSecurity"];
+export type SystemSetting = Schemas["SystemSetting"];
+export type TestResult = Schemas["TestResult"];
+
+/** The first admin, while no user exists. */
+export function useSetup() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { username: string; display_name: string; password: string }) =>
+      unwrap(api.POST("/api/v1/auth/setup", { body })),
+    onSuccess: () => client.invalidateQueries(),
+  });
+}
+
+export function useSettings() {
+  return useQuery({
+    queryKey: ["settings"],
+    queryFn: () => unwrap(api.GET("/api/v1/settings")),
+  });
+}
+
+export function useSaveSettings() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: SettingsPatch) => unwrap(api.PUT("/api/v1/settings", { body })),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["settings"] });
+      void client.invalidateQueries({ queryKey: ["auth", "config"] });
+    },
+  });
+}
+
+export function useTestMail() {
+  return useMutation({ mutationFn: () => unwrap(api.POST("/api/v1/settings/mail/test")) });
+}
+
+export function useTestOidc() {
+  return useMutation({ mutationFn: () => unwrap(api.POST("/api/v1/settings/oidc/test")) });
+}
+
+/** The connector variables the console holds for a system; secret values withheld. */
+export function useSystemSettings(slug: string | null) {
+  return useQuery({
+    queryKey: ["systems", slug ?? "", "settings"],
+    queryFn: () => unwrap(api.GET("/api/v1/systems/{slug}/settings", { params: { path: { slug: slug ?? "" } } })),
+    enabled: slug !== null,
+  });
+}
+
+export function useSaveSystemSettings() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ slug, values }: { slug: string; values: Record<string, string | null> }) =>
+      unwrap(api.PUT("/api/v1/systems/{slug}/settings", { params: { path: { slug } }, body: values })),
+    onSuccess: (_data, { slug }) => {
+      void client.invalidateQueries({ queryKey: ["systems", slug, "settings"] });
+      void client.invalidateQueries({ queryKey: ["connectors"] });
+    },
+  });
+}

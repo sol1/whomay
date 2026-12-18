@@ -1041,3 +1041,43 @@ td.actions-col {
   font-size: 0.9rem;
   padding: 0.3rem 0.5rem;
 }
+
+/* Settings: fields that are not labels, and side-by-side pairs. */
+
+.form .field {
+  display: grid;
+  gap: 0.3rem;
+  font-weight: 500;
+}
+
+.form .row {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 0.9rem;
+}
+
+.form h2 {
+  margin: 1.25rem 0 0;
+}
+
+.form .field input[type="password"],
+.env-setting input[type="password"],
+.env-setting input[type="text"] {
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  padding: 0.4rem 0.6rem;
+  width: 100%;
+  margin-top: 0.3rem;
+}
+
+.env-setting .hint.small {
+  margin-top: 0.25rem;
+}
+
+label.inline.check.small {
+  font-size: 0.9rem;
+  font-weight: 400;
+}

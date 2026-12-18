@@ -9,16 +9,25 @@ import {
   useDeleteConnector,
   useNotifications,
   useSaveConnector,
+  useSaveSettings,
   useSaveSystem,
+  useSaveSystemSettings,
   useSetUserIdentity,
+  useSettings,
+  useSystemSettings,
   useSystems,
+  useTestMail,
+  useTestOidc,
   useUpdateUser,
   useUsers,
   type ConnectorEntry,
   type ConnectorInput,
   type ConnectorSetting,
   type ConnectorType,
+  type MailSecurity,
   type Role,
+  type SettingsPatch,
+  type SettingsView,
   type SettingKind,
   type SettingStatus,
   type SystemInput,
@@ -36,6 +45,7 @@ const TABS = [
   ["connectors", "Connectors"],
   ["users", "Users"],
   ["mail", "Notifications"],
+  ["settings", "Settings"],
   ["account", "Your account"],
 ] as const;
 
@@ -48,7 +58,7 @@ export function AdminPage({ user }: { user: UserRow }) {
       <div className="page-head">
         <div>
           <h1>{admin ? "Admin" : "Your account"}</h1>
-          <p className="subtitle">{admin ? "Systems whomay watches, the connectors that reach them, who may sign in, and your own account." : "Change your password."}</p>
+          <p className="subtitle">{admin ? "Systems whomay watches, the connectors that reach them, who may sign in, how the console is reached, and your own account." : "Change your password."}</p>
         </div>
       </div>
       {admin && (
@@ -62,6 +72,7 @@ export function AdminPage({ user }: { user: UserRow }) {
       {admin && tab === "connectors" && <Connectors />}
       {admin && tab === "users" && <Users me={user} />}
       {admin && tab === "mail" && <Notifications />}
+      {admin && tab === "settings" && <SettingsTab />}
       {(tab === "account" || !admin) && <OwnAccount user={user} />}
     </>
   );
@@ -194,7 +205,7 @@ function Readiness({ system }: { system: SystemSummary }) {
 
 function EnvState({ status, required }: { status: SettingStatus | undefined; required: boolean }) {
   if (!status) return <span className="pill">Checking</span>;
-  if (status.set) return <span className="pill ok">Set</span>;
+  if (status.set) return <span className="pill ok">{status.source === "environment" ? "Set in the environment" : "Set"}</span>;
   return <span className={`pill ${required ? "bad" : ""}`}>{required ? "Missing" : "Not set"}</span>;
 }
 
@@ -221,7 +232,11 @@ function SystemForm({ existing, types, onDone }: { existing: SystemSummary | nul
   const [pattern, setPattern] = useState(patternOf(existing));
   const [interval, setInterval] = useState<number | null>(existing?.sync_interval_secs ?? null);
   const [advanced, setAdvanced] = useState(Boolean(baton.env_prefix) || initialSplit.rest.length > 0);
+  /// Connector variables typed here: a value sets, null clears, absent keeps.
+  const [secretChanges, setSecretChanges] = useState<Record<string, string | null>>({});
+  const held = useSystemSettings(existing?.slug ?? null);
   const save = useSaveSystem();
+  const saveSecrets = useSaveSystemSettings();
 
   const type = catalogue.find((t) => t.slug === typeSlug) ?? null;
   // A system registered with a full path keeps it while its type is unchanged.
@@ -265,8 +280,19 @@ function SystemForm({ existing, types, onDone }: { existing: SystemSummary | nul
       provisioning,
       sync_interval_secs: interval,
     };
-    save.mutate({ existing: existing !== null, input }, { onSuccess: onDone });
+    save.mutate(
+      { existing: existing !== null, input },
+      {
+        onSuccess: (row) => {
+          const values = Object.fromEntries(Object.entries(secretChanges).filter(([, v]) => v !== ""));
+          if (Object.keys(values).length === 0) return onDone();
+          saveSecrets.mutate({ slug: row.slug, values }, { onSuccess: onDone });
+        },
+      },
+    );
   };
+
+  const heldValue = (key: string) => held.data?.find((h) => h.key === key);
 
   return (
     <form className="form panel" onSubmit={submit}>
@@ -304,24 +330,43 @@ function SystemForm({ existing, types, onDone }: { existing: SystemSummary | nul
       </label>
       {(envSettings.length > 0 || !type) && (
         <div className="settings">
-          <span className="label">In the server's environment</span>
-          <span className="hint">Secrets stay out of the database: put each in <code>.env</code> and restart the server. Whomay only checks that they are set.</span>
-          {envSettings.map((s) => (
-            <div key={s.key} className="env-setting">
-              <div>
-                {s.label}{!s.required && <span className="muted"> (optional)</span>}
-                <div><code>{prefix}{s.key}</code></div>
-                {s.help && <div className="hint">{s.help}</div>}
+          <span className="label">What the connector needs</span>
+          <span className="hint">Stored encrypted under the server's key; a secret is never shown again. Or set the variable in the server's environment, which counts the same.</span>
+          {envSettings.map((s) => {
+            const st = status(s.key);
+            const current = heldValue(s.key);
+            const pending = secretChanges[s.key];
+            const clearing = pending === null;
+            return (
+              <div key={s.key} className="env-setting">
+                <div style={{ flex: 1 }}>
+                  <span>{s.label}{!s.required && <span className="muted"> (optional)</span>}</span>
+                  {s.help && <div className="hint">{s.help}</div>}
+                  <input
+                    type={s.kind === "secret" ? "password" : "text"}
+                    autoComplete="off"
+                    value={clearing ? "" : (pending ?? (s.kind === "env" ? (current?.value ?? "") : ""))}
+                    disabled={clearing}
+                    onChange={(e) => setSecretChanges({ ...secretChanges, [s.key]: e.target.value })}
+                    placeholder={st?.source === "console" && s.kind === "secret" ? "Leave empty to keep the current one" : st?.source === "environment" ? `Set as ${prefix}${s.key} in the environment` : s.placeholder ?? ""}
+                  />
+                  <div className="hint small">
+                    <code>{prefix}{s.key}</code>
+                    {st?.source === "console" && (
+                      <> <label className="inline check small"><input type="checkbox" checked={clearing} onChange={(e) => setSecretChanges({ ...secretChanges, [s.key]: e.target.checked ? null : "" })} /> Clear it</label></>
+                    )}
+                  </div>
+                </div>
+                <EnvState status={st} required={Boolean(s.required)} />
               </div>
-              <EnvState status={status(s.key)} required={Boolean(s.required)} />
-            </div>
-          ))}
+            );
+          })}
           {!type && !slug && <span className="hint">Give the system a slug to see which variables are set for it.</span>}
           {!type && slug && check.data && (
             <span className="hint">
               {check.data.present.length > 0
-                ? <>Set under <code>{prefix}</code>: {check.data.present.map((k, i) => <span key={k}>{i > 0 && ", "}<code>{k}</code></span>)}.</>
-                : <>Nothing is set under <code>{prefix}</code> yet.</>}
+                ? <>Set for it: {check.data.present.map((k, i) => <span key={k}>{i > 0 && ", "}<code>{k}</code></span>)}. Define the connector under Connectors to enter values here.</>
+                : <>Nothing is set for it yet. Define the connector under Connectors to enter values here, or set <code>{prefix}BATON_…</code> in the environment.</>}
             </span>
           )}
         </div>
@@ -385,8 +430,9 @@ function SystemForm({ existing, types, onDone }: { existing: SystemSummary | nul
         </>
       )}
       {save.isError && <div className="notice bad">{save.error.message}</div>}
+      {saveSecrets.isError && <div className="notice bad">The system was saved, but not its variables: {saveSecrets.error.message}</div>}
       <div className="actions">
-        <button type="submit" disabled={save.isPending}>{existing ? "Save changes" : "Add system"}</button>
+        <button type="submit" disabled={save.isPending || saveSecrets.isPending}>{existing ? "Save changes" : "Add system"}</button>
         <button type="button" className="quiet" onClick={onDone}>Cancel</button>
       </div>
     </form>
@@ -569,6 +615,188 @@ function ConnectorForm({ existing, onDone }: { existing: ConnectorType | null; o
             Remove type
           </button>
         )}
+      </div>
+    </form>
+  );
+}
+
+// ---- settings ----
+
+/** Which setting key each form field is, for the "from environment" marks. */
+const ENV_KEYS: Record<string, string> = {
+  base_url: "base_url",
+  mail_host: "mail.host",
+  mail_port: "mail.port",
+  mail_security: "mail.security",
+  mail_username: "mail.username",
+  mail_password: "mail.password",
+  mail_from: "mail.from",
+  oidc_issuer: "oidc.issuer",
+  oidc_client_id: "oidc.client_id",
+  oidc_client_secret: "oidc.client_secret",
+  oidc_name: "oidc.name",
+  oidc_auto_create: "oidc.auto_create",
+};
+
+function SettingsTab() {
+  const q = useSettings();
+  if (q.isPending) return <Loading what="settings" />;
+  if (q.isError) return <ErrorNotice error={q.error} />;
+  return <SettingsForm key={JSON.stringify(q.data)} current={q.data} />;
+}
+
+function FromEnv({ current, field }: { current: SettingsView; field: string }) {
+  if (!current.from_env.includes(ENV_KEYS[field])) return null;
+  return <span className="pill" title="The server's environment sets this; a value saved here replaces it">From the environment</span>;
+}
+
+function SecretField({
+  label, isSet, value, onChange, clear, onClear, hint, mark,
+}: {
+  label: string; isSet: boolean; value: string; onChange: (v: string) => void; clear: boolean; onClear: (v: boolean) => void; hint?: string; mark?: React.ReactNode;
+}) {
+  return (
+    <div className="field">
+      <span>
+        {label} {isSet && !clear ? <span className="pill ok">Set</span> : <span className="pill">Not set</span>} {mark}
+      </span>
+      <input type="password" autoComplete="new-password" value={value} disabled={clear} onChange={(e) => onChange(e.target.value)} placeholder={isSet ? "Leave empty to keep the current one" : ""} />
+      {isSet && (
+        <label className="inline check small">
+          <input type="checkbox" checked={clear} onChange={(e) => onClear(e.target.checked)} /> Clear it
+        </label>
+      )}
+      {hint && <span className="hint">{hint}</span>}
+    </div>
+  );
+}
+
+function SettingsForm({ current }: { current: SettingsView }) {
+  const [baseUrl, setBaseUrl] = useState(current.base_url ?? "");
+  const [mailHost, setMailHost] = useState(current.mail_host ?? "");
+  const [mailPort, setMailPort] = useState(current.mail_port ? String(current.mail_port) : "");
+  const [mailSecurity, setMailSecurity] = useState<MailSecurity>(current.mail_security);
+  const [mailUsername, setMailUsername] = useState(current.mail_username ?? "");
+  const [mailPassword, setMailPassword] = useState("");
+  const [clearMailPassword, setClearMailPassword] = useState(false);
+  const [mailFrom, setMailFrom] = useState(current.mail_from ?? "");
+  const [issuer, setIssuer] = useState(current.oidc_issuer ?? "");
+  const [clientId, setClientId] = useState(current.oidc_client_id ?? "");
+  const [clientSecret, setClientSecret] = useState("");
+  const [clearClientSecret, setClearClientSecret] = useState(false);
+  const [oidcName, setOidcName] = useState(current.oidc_name ?? "");
+  const [autoCreate, setAutoCreate] = useState(current.oidc_auto_create);
+  const save = useSaveSettings();
+  const testMail = useTestMail();
+  const testOidc = useTestOidc();
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const patch: SettingsPatch = {
+      base_url: baseUrl.trim() || null,
+      mail_host: mailHost.trim() || null,
+      mail_port: mailPort.trim() ? Number(mailPort) : null,
+      mail_security: mailSecurity,
+      mail_username: mailUsername.trim() || null,
+      mail_from: mailFrom.trim() || null,
+      oidc_issuer: issuer.trim() || null,
+      oidc_client_id: clientId.trim() || null,
+      oidc_name: oidcName.trim() || null,
+      oidc_auto_create: autoCreate,
+    };
+    if (clearMailPassword) patch.mail_password = null;
+    else if (mailPassword) patch.mail_password = mailPassword;
+    if (clearClientSecret) patch.oidc_client_secret = null;
+    else if (clientSecret) patch.oidc_client_secret = clientSecret;
+    save.mutate(patch);
+  };
+
+  return (
+    <form className="form wide" onSubmit={submit}>
+      <p className="lede">
+        Where the console lives, how it sends mail, and who signs people in. Secrets are stored encrypted under the server's key and never shown again. Anything the server's environment sets is marked; a value saved here replaces it.
+      </p>
+      <h2>Console</h2>
+      <label>
+        <span>Base URL <FromEnv current={current} field="base_url" /></span>
+        <input type="url" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://whomay.example.com" />
+        <span className="hint">Where people reach the console. Links in email start with it, and the identity provider sends the browser back to it. An https address also marks the session cookie Secure.</span>
+      </label>
+
+      <h2>Email</h2>
+      <label>
+        <span>Mail server <FromEnv current={current} field="mail_host" /></span>
+        <input type="text" value={mailHost} onChange={(e) => setMailHost(e.target.value)} placeholder="smtp.example.com" />
+        <span className="hint">Empty turns mail off: notifications are recorded under Notifications but not sent.</span>
+      </label>
+      <div className="row">
+        <label>
+          <span>Port <FromEnv current={current} field="mail_port" /></span>
+          <input type="text" inputMode="numeric" value={mailPort} onChange={(e) => setMailPort(e.target.value.replace(/[^0-9]/g, ""))} placeholder={mailSecurity === "tls" ? "465" : mailSecurity === "start_tls" ? "587" : "25"} />
+        </label>
+        <label>
+          <span>Encryption <FromEnv current={current} field="mail_security" /></span>
+          <select value={mailSecurity} onChange={(e) => setMailSecurity(e.target.value as MailSecurity)}>
+            <option value="tls">TLS from the start (usually port 465)</option>
+            <option value="start_tls">STARTTLS (usually port 587)</option>
+            <option value="none">None (a relay on this host)</option>
+          </select>
+        </label>
+      </div>
+      <label>
+        <span>Username <FromEnv current={current} field="mail_username" /></span>
+        <input type="text" autoComplete="off" value={mailUsername} onChange={(e) => setMailUsername(e.target.value)} />
+        <span className="hint">Empty when the server takes mail without a login.</span>
+      </label>
+      <SecretField label="Password" isSet={current.mail_password_set} value={mailPassword} onChange={setMailPassword} clear={clearMailPassword} onClear={setClearMailPassword} mark={<FromEnv current={current} field="mail_password" />} />
+      <label>
+        <span>From <FromEnv current={current} field="mail_from" /></span>
+        <input type="text" value={mailFrom} onChange={(e) => setMailFrom(e.target.value)} placeholder="whomay <whomay@example.com>" />
+      </label>
+      <div className="actions-inline">
+        <button type="button" className="quiet" disabled={!current.mail_configured || testMail.isPending} onClick={() => testMail.mutate()} title={current.mail_configured ? "Sends a test message to your own address with the saved settings" : "Save a mail server and a from address first"}>
+          {testMail.isPending ? "Sending…" : "Send me a test message"}
+        </button>
+        {testMail.isSuccess && <span className="muted small">{testMail.data.detail}</span>}
+        {testMail.isError && <span className="attention small">{testMail.error.message}</span>}
+      </div>
+
+      <h2>Single sign-on</h2>
+      <p className="hint">
+        Register whomay at the identity provider as an OpenID Connect app with redirect URI{" "}
+        {current.oidc_redirect_url ? <code>{current.oidc_redirect_url}</code> : <>(set the base URL first)</>} and scopes openid, email and profile. Anyone it signs in is matched to a login by subject, then by email; roles stay whomay's.
+      </p>
+      <label>
+        <span>Issuer <FromEnv current={current} field="oidc_issuer" /></span>
+        <input type="url" value={issuer} onChange={(e) => setIssuer(e.target.value)} placeholder="https://oauth.id.jumpcloud.com/" />
+        <span className="hint">The provider's URL; discovery reads <code>.well-known/openid-configuration</code> beneath it.</span>
+      </label>
+      <label>
+        <span>Client id <FromEnv current={current} field="oidc_client_id" /></span>
+        <input type="text" autoComplete="off" value={clientId} onChange={(e) => setClientId(e.target.value)} />
+      </label>
+      <SecretField label="Client secret" isSet={current.oidc_client_secret_set} value={clientSecret} onChange={setClientSecret} clear={clearClientSecret} onClear={setClearClientSecret} mark={<FromEnv current={current} field="oidc_client_secret" />} />
+      <label>
+        <span>Provider name <FromEnv current={current} field="oidc_name" /></span>
+        <input type="text" value={oidcName} onChange={(e) => setOidcName(e.target.value)} placeholder="JumpCloud" />
+        <span className="hint">The button says "Sign in with {oidcName.trim() || "single sign-on"}".</span>
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={autoCreate} onChange={(e) => setAutoCreate(e.target.checked)} />
+        <span>Let anyone the people source knows sign in, as a viewer <FromEnv current={current} field="oidc_auto_create" /><span className="hint block">Off: only logins that already exist, matched by subject or email.</span></span>
+      </label>
+      <div className="actions-inline">
+        <button type="button" className="quiet" disabled={!current.oidc_configured || testOidc.isPending} onClick={() => testOidc.mutate()} title={current.oidc_configured ? "Asks the provider for its configuration with the saved settings" : "Save an issuer, client id, client secret and base URL first"}>
+          {testOidc.isPending ? "Checking…" : "Check the provider"}
+        </button>
+        {testOidc.isSuccess && <span className="muted small">{testOidc.data.detail}</span>}
+        {testOidc.isError && <span className="attention small">{testOidc.error.message}</span>}
+      </div>
+
+      {save.isError && <div className="notice bad">{save.error.message}</div>}
+      {save.isSuccess && <div className="notice">Saved. Mail and sign-in use the new settings from now on.</div>}
+      <div className="actions">
+        <button type="submit" disabled={save.isPending}>Save settings</button>
       </div>
     </form>
   );

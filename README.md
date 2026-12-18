@@ -84,16 +84,29 @@ docs/research            background research
 ## Quick start: Docker
 
 ```sh
-cp .env.example .env            # set WHOMAY_BOOTSTRAP_ADMIN_PASSWORD and JUMPCLOUD_BATON_API_KEY
-docker compose up --build -d    # Postgres + whomay on http://127.0.0.1:8080; sign in as admin
-docker compose run --rm server sync --system jumpcloud --name JumpCloud --connector baton-jumpcloud --identity-source --every 3600
-open http://127.0.0.1:8080
+docker compose up --build -d    # Postgres + whomay on http://127.0.0.1:8080
+open http://127.0.0.1:8080      # create the first admin, then add a system under Admin
+```
+
+Under Admin, Systems, pick JumpCloud, paste the API key the form asks
+for, tick "People source" so its accounts make people, choose a schedule,
+and press Sync now. The key is stored encrypted under a secret key the
+server writes to its data volume on first start (`/var/lib/whomay`,
+mounted by the compose file): back that volume up with the database, or
+set `WHOMAY_SECRET_KEY` to 64 hex digits of your own instead. Nothing but
+the database connection has to be in the environment.
+
+The same from the command line, with the key in the environment:
+
+```sh
+JUMPCLOUD_BATON_API_KEY=… docker compose run --rm server sync --system jumpcloud --name JumpCloud --connector baton-jumpcloud --identity-source --every 3600
 ```
 
 `--identity-source` makes JumpCloud the source of people; `--every 3600`
 syncs it hourly; `--provisioning` would let whomay grant and revoke there
 (off by default). All three can be changed later under Admin, where the
-privileged account pattern for the system is set too. More users:
+privileged account pattern for the system is set too. More users come
+from Admin, Users, or
 `docker compose run --rm server user create --username alice --role viewer --password …`.
 
 To see the console with data before you have a JumpCloud key, sync the
@@ -110,16 +123,18 @@ The `sync` command registers the system (once) and runs one full sync,
 printing a report of what was new, changed and closed. After that,
 `POST /api/v1/systems/jumpcloud/sync` runs it again in the background.
 
-Connector secrets never go in the database. A system's `BATON_*` settings
-are read from the server's environment with the upper-cased slug as prefix:
-`JUMPCLOUD_BATON_API_KEY` reaches `baton-jumpcloud` as `BATON_API_KEY`.
-Under Admin, Systems the form for a new system is built from the connector
-you pick: it lists the variables that connector reads and shows whether
-each is set, offers the connector's options, and allows provisioning only
-where the connector can do it. Admin, Connectors lists what the image
-ships, with versions, and lets you define a type for any other Baton
-connector (its binary, the variables it reads, its flags) so systems using
-it get the same form. ADR-0013.
+A connector's `BATON_*` settings come from what you enter under Admin,
+Systems, stored encrypted; a secret is never shown again, a plain value
+(a tenant id) is. The server's environment is a fallback: a variable
+named with the upper-cased slug as prefix, `JUMPCLOUD_BATON_API_KEY`,
+reaches `baton-jumpcloud` as `BATON_API_KEY` when the console holds
+nothing for it, and the form says which it is using. The form for a new
+system is built from the connector you pick: it asks for what that
+connector reads, offers its options, and allows provisioning only where
+the connector can do it. Admin, Connectors lists what the image ships,
+with versions, and lets you define a type for any other Baton connector
+(its binary, the variables it reads, its flags) so systems using it get
+the same form. ADR-0013 and ADR-0014.
 
 ## Microsoft Entra ID
 
@@ -131,12 +146,12 @@ admin consent": `User.Read.All`, `Group.Read.All`, and
 (provisioning), use `Group.ReadWrite.All` and `RoleManagement.ReadWrite.Directory`
 instead. Then:
 
-```sh
-# in .env
-ENTRA_BATON_MS365_TENANT_ID=<directory (tenant) id>
-ENTRA_BATON_MS365_CLIENT_ID=<application (client) id>
-ENTRA_BATON_MS365_CLIENT_SECRET=<the secret's value>
+Under Admin, Systems, add a system with the Microsoft Entra ID connector
+and enter the directory (tenant) id, the application (client) id and the
+secret's value. Or from the command line:
 
+```sh
+ENTRA_BATON_MS365_TENANT_ID=… ENTRA_BATON_MS365_CLIENT_ID=… ENTRA_BATON_MS365_CLIENT_SECRET=… \
 docker compose run --rm server sync --system entra --name "Entra ID" --connector baton-ms365 --identity-source --every 3600
 ```
 
@@ -156,11 +171,11 @@ it to the workspace, and copy the Bot User OAuth Token: `users:read`,
 `users:read.email`, `users.profile:read`, `team:read`, `usergroups:read`,
 `channels:read`, `channels:join`, `groups:read`. Then:
 
-```sh
-# in .env
-SLACK_BATON_TOKEN=xoxb-…
+Under Admin, Systems, add a system with the Slack connector and paste
+the token. Or from the command line:
 
-docker compose run --rm server sync --system slack --name Slack --connector baton-slack --every 3600
+```sh
+SLACK_BATON_TOKEN=xoxb-… docker compose run --rm server sync --system slack --name Slack --connector baton-slack --every 3600
 ```
 
 The connector syncs users, the workspace, user groups (the @handles) and
@@ -188,27 +203,31 @@ Any Baton connector binary works in place of `baton-demo`; release tarballs
 are on each `ConductorOne/baton-*` GitHub repo. Without `DATABASE_URL` the
 server still starts and serves `/healthz` and the OpenAPI document.
 
-## Notifications and sign-in
+## Settings: base URL, email, single sign-on
 
-Both are configured in the server's environment (see `.env.example`).
+Admin, Settings holds the rest of the configuration, saved to the
+database with secrets encrypted (ADR-0014):
 
-Mail: `WHOMAY_SMTP_URL` (such as `smtps://user:pass@mail.example.com:465`,
-or `smtp://host:587` which upgrades with STARTTLS), `WHOMAY_MAIL_FROM`, and
-`WHOMAY_BASE_URL` so each message can link to the right page. A person is
-written to at their primary email; a console user at their own email if
-one is set under Admin, else their person's. Without an SMTP URL nothing
-is sent; the messages are recorded and shown under Admin, Notifications.
+- **Base URL**: where people reach the console. Links in email start
+  with it, the identity provider sends the browser back to it, and an
+  https address marks the session cookie Secure.
+- **Email**: mail server, port, encryption (TLS, STARTTLS or none),
+  username, password, from address, and a button that sends you a test
+  message. Reviewers, approvers and owners are then told by email when
+  something waits on them, and requesters how it went. Without a mail
+  server the messages are still recorded under Admin, Notifications.
+- **Single sign-on**: the OpenID Connect issuer, client id and secret, a
+  name for the button, and whether anyone the people source knows may
+  sign in (as a viewer linked to their person) or only existing logins.
+  Register whomay at the provider with the redirect URI the page shows
+  and scopes openid, email and profile; "Check the provider" runs
+  discovery. Roles stay whomay's to give.
 
-Single sign-on: register whomay as an OpenID Connect application at your
-identity provider with redirect URI `<WHOMAY_BASE_URL>/api/v1/auth/oidc/callback`
-and scopes `openid email profile`, then set `WHOMAY_OIDC_ISSUER` (the
-provider's issuer URL, which must serve `.well-known/openid-configuration`),
-`WHOMAY_OIDC_CLIENT_ID`, `WHOMAY_OIDC_CLIENT_SECRET` and, for the button,
-`WHOMAY_OIDC_NAME`. Who gets in: a user already tied to the provider, else
-one whose email (or whose person's) matches, else anyone the people source
-knows by that email, who becomes a viewer linked to their person. Set
-`WHOMAY_OIDC_AUTO_CREATE=false` to admit existing users only. Password
-sign-in stays as a fallback.
+Each takes effect without a restart. The environment is a fallback for
+deployments that prefer it (`WHOMAY_BASE_URL`, `WHOMAY_SMTP_URL`,
+`WHOMAY_MAIL_FROM`, `WHOMAY_OIDC_ISSUER`, `WHOMAY_OIDC_CLIENT_ID`,
+`WHOMAY_OIDC_CLIENT_SECRET`, `WHOMAY_OIDC_NAME`,
+`WHOMAY_OIDC_AUTO_CREATE`); the page marks what comes from there.
 
 ## API
 
@@ -227,6 +246,9 @@ sign-in stays as a fallback.
 | `GET /api/v1/search?q=` | people, accounts and resources by name, identifier, login or email |
 | `GET /api/v1/people`, `/people/{id}` | people and their accounts across systems; `?status=deprovisioned` for leavers |
 | `GET /api/v1/accounts/orphans` | accounts linked to nobody |
+| `GET`/`PUT /api/v1/settings`, `POST /settings/mail/test`, `/settings/oidc/test` | the console's settings: base URL, mail, single sign-on; secrets as whether set; send a test message; run provider discovery (admin) |
+| `GET`/`PUT /api/v1/systems/{slug}/settings` | a system's connector variables held in the console, secret values withheld (admin) |
+| `POST /api/v1/auth/setup` | the first admin, while no user exists |
 | `GET /api/v1/connectors`, `/connectors/check` | connector types, whether each binary is present and which settings the environment carries (admin) |
 | `POST /api/v1/connectors`, `PUT`/`DELETE /connectors/{id}` | define, change or remove an organisation's own connector type (admin) |
 | `GET /api/v1/leavers`, `/leavers/{id}`, `/leavers/mine` | leaver cases, their items, and the items waiting on the signed-in user |

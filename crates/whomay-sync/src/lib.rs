@@ -6,10 +6,11 @@
 //! {"baton": {"binary": "baton-jumpcloud", "args": [], "env_prefix": "JUMPCLOUD_"}}
 //! ```
 //!
-//! Secrets never go in that column. The connector's `BATON_*` variables are
-//! taken from the server's own environment, prefixed with `env_prefix`, so
-//! `JUMPCLOUD_BATON_API_KEY` reaches `baton-jumpcloud` as `BATON_API_KEY`.
-//! A proper secret store replaces this once there is more than one of them.
+//! Secrets never go in that column. The connector's `BATON_*` variables
+//! come from what the console holds for the system (`system_setting`,
+//! encrypted at rest) over the server's own environment, prefixed with
+//! `env_prefix`: `JUMPCLOUD_BATON_API_KEY` reaches `baton-jumpcloud` as
+//! `BATON_API_KEY`.
 
 #![forbid(unsafe_code)]
 
@@ -38,6 +39,8 @@ pub enum SyncError {
     Connector(#[from] whomay_connector::Error),
     #[error(transparent)]
     Ingest(#[from] ingest::IngestError),
+    #[error(transparent)]
+    Db(#[from] sqlx::Error),
 }
 
 /// The `baton` object inside `system.config`.
@@ -102,20 +105,40 @@ pub fn baton_env_from(
     out
 }
 
-/// Builds the connector a system's config describes.
-pub fn connector_for(system: &SystemRow) -> Result<BatonConnector, SyncError> {
+/// The `baton` object of a system's config.
+pub fn baton_config(system: &SystemRow) -> Result<BatonConfig, SyncError> {
     let config: SystemConfig = serde_json::from_value(system.config.clone())
         .map_err(|e| SyncError::Config(system.slug.clone(), e.to_string()))?;
-    let Some(baton) = config.baton else {
-        return Err(SyncError::Config(
-            system.slug.clone(),
-            "config.baton is missing".into(),
-        ));
-    };
-    let prefix = baton.env_prefix_for(&system.slug);
+    config
+        .baton
+        .ok_or_else(|| SyncError::Config(system.slug.clone(), "config.baton is missing".into()))
+}
+
+/// A system's `BATON_*` variables: what the console holds for it, over
+/// what the server's environment carries under its prefix.
+pub async fn connector_env(
+    pool: &PgPool,
+    system: &SystemRow,
+) -> Result<Vec<(String, String)>, SyncError> {
+    let baton = baton_config(system)?;
+    let mut env = baton_env(&baton.env_prefix_for(&system.slug));
+    for (key, value, _) in whomay_db::settings::system_values(pool, system.id).await? {
+        env.retain(|(k, _)| k != &key);
+        env.push((key, value));
+    }
+    env.sort();
+    Ok(env)
+}
+
+/// Builds the connector a system's config describes, with its variables.
+pub fn connector_for(
+    system: &SystemRow,
+    env: Vec<(String, String)>,
+) -> Result<BatonConnector, SyncError> {
+    let baton = baton_config(system)?;
     let mut connector = BatonConnector::new(&system.slug, &baton.binary).name(&system.name);
     connector.args = baton.args;
-    connector.env = baton_env(&prefix);
+    connector.env = env;
     // Keep the child's own logging quiet and machine-readable unless the
     // deployment says otherwise.
     for (key, value) in [("BATON_LOG_FORMAT", "json"), ("BATON_LOG_LEVEL", "warn")] {
@@ -137,7 +160,10 @@ pub fn connector_for(system: &SystemRow) -> Result<BatonConnector, SyncError> {
 /// Runs a full sync of one system and records it.
 pub async fn sync_system(pool: &PgPool, system: &SystemRow) -> Result<IngestReport, SyncError> {
     let run_id = ingest::start_run(pool, system.id).await?;
-    let connector = match connector_for(system) {
+    let connector = match connector_env(pool, system)
+        .await
+        .and_then(|env| connector_for(system, env))
+    {
         Ok(c) => c,
         Err(error) => {
             ingest::fail_run(pool, run_id, &error.to_string()).await?;

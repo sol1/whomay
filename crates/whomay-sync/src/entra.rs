@@ -18,8 +18,6 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use whomay_db::queries::SystemRow;
 
-use crate::{SystemConfig, baton_env};
-
 pub const CONNECTOR: &str = "baton-ms365";
 const LOGIN: &str = "https://login.microsoftonline.com";
 const GRAPH: &str = "https://graph.microsoft.com/v1.0";
@@ -218,12 +216,9 @@ async fn users(http: &reqwest::Client, token: &str) -> Result<Vec<GraphUser>, En
 /// Reads every user's profile from Graph and writes it onto the system's
 /// user resources. Run after the connector's sync, before correlation.
 pub async fn enrich(pool: &PgPool, system: &SystemRow) -> Result<EnrichReport, EntraError> {
-    let config: SystemConfig = serde_json::from_value(system.config.clone())
+    let env = crate::connector_env(pool, system)
+        .await
         .map_err(|e| EntraError::Config(e.to_string()))?;
-    let Some(baton) = config.baton else {
-        return Err(EntraError::Config("config.baton is missing".into()));
-    };
-    let env = baton_env(&baton.env_prefix_for(&system.slug));
     let Some(creds) = GraphCredentials::from_env(&env) else {
         return Err(EntraError::Config(
             "BATON_MS365_TENANT_ID, BATON_MS365_CLIENT_ID and BATON_MS365_CLIENT_SECRET are needed to read profiles from Graph".into(),

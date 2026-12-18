@@ -68,12 +68,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 COPY --from=connectors /connectors/ /usr/local/bin/
 COPY --from=build /src/target/release/whomay-server /usr/local/bin/whomay-server
 COPY --from=web /src/web/dist /srv/whomay/web
-# Connectors may write scratch files (baton-demo keeps a SQLite file) in the
-# working directory, so give the service user one it owns.
+# The data directory holds the secret key (written on first start) and
+# connectors' scratch files (baton-demo keeps a SQLite file), so give the
+# service user one it owns.
 RUN mkdir -p /var/lib/whomay && chown whomay:whomay /var/lib/whomay
 WORKDIR /var/lib/whomay
 USER whomay
 ENV WHOMAY_LISTEN=0.0.0.0:8080 \
-    WHOMAY_WEB_DIR=/srv/whomay/web
+    WHOMAY_WEB_DIR=/srv/whomay/web \
+    WHOMAY_DATA_DIR=/var/lib/whomay
+VOLUME ["/var/lib/whomay"]
 EXPOSE 8080
 ENTRYPOINT ["whomay-server"]

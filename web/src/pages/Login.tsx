@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
-import { useAuthConfig, useLogin } from "../api/client";
+import { useAuthConfig, useLogin, useSetup } from "../api/client";
 
 const REASONS: Record<string, string> = {
   no_account: "Your sign-in worked, but whomay has no login for that email and the people source does not know it. Ask an admin to add you.",
@@ -25,6 +25,7 @@ export function LoginPage() {
     login.mutate({ username, password });
   };
   const showForm = !sso || withPassword;
+  if (config.data && !config.data.users_exist) return <SetupPage />;
   return (
     <section className="login">
       <h1>Sign in</h1>
@@ -54,11 +55,49 @@ export function LoginPage() {
           <div><button type="submit" disabled={login.isPending}>{login.isPending ? "Signing in…" : "Sign in"}</button></div>
         </form>
       )}
-      {config.data && !config.data.users_exist && (
-        <p className="muted small">
-          No users exist yet. On a fresh install set <code>WHOMAY_BOOTSTRAP_ADMIN_PASSWORD</code> and sign in as <code>admin</code>, or create one with <code>whomay-server user create</code>.
-        </p>
-      )}
+    </section>
+  );
+}
+
+/** A fresh install: nobody can sign in until the first admin exists. */
+function SetupPage() {
+  const [username, setUsername] = useState("admin");
+  const [displayName, setDisplayName] = useState("");
+  const [password, setPassword] = useState("");
+  const [again, setAgain] = useState("");
+  const setup = useSetup();
+  const mismatch = again.length > 0 && again !== password;
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (mismatch) return;
+    setup.mutate({ username, display_name: displayName, password });
+  };
+  return (
+    <section className="login">
+      <h1>Set up whomay</h1>
+      <p>Nobody can sign in yet. Create the first admin; it adds systems, settings and other logins from the console.</p>
+      <form className="form" onSubmit={submit}>
+        <label>
+          Username
+          <input type="text" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required />
+        </label>
+        <label>
+          Your name
+          <input type="text" autoComplete="name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Shown on what you decide" />
+        </label>
+        <label>
+          Password
+          <input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={10} />
+          <span className="hint">At least 10 characters.</span>
+        </label>
+        <label>
+          Password again
+          <input type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} required />
+          {mismatch && <span className="hint attention">The passwords differ.</span>}
+        </label>
+        {setup.isError && <div className="notice bad">{setup.error.message}</div>}
+        <div><button type="submit" disabled={setup.isPending || mismatch}>{setup.isPending ? "Creating…" : "Create the admin and sign in"}</button></div>
+      </form>
     </section>
   );
 }

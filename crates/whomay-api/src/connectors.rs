@@ -99,8 +99,10 @@ pub struct SettingStatus {
     pub key: String,
     pub kind: SettingKind,
     pub required: bool,
-    /// The server's environment carries it.
+    /// The console or the server's environment carries it.
     pub set: bool,
+    /// Where it comes from: `console` or `environment`.
+    pub source: Option<String>,
 }
 
 /// What the machine says about running one system's connector.
@@ -114,7 +116,8 @@ pub struct ConnectorCheck {
     /// The type's environment settings and whether each is set; empty for
     /// a binary whomay has no type for.
     pub settings: Vec<SettingStatus>,
-    /// Every `BATON_*` name present under the prefix. Names only.
+    /// Every `BATON_*` name the console holds for the system or the
+    /// environment carries under the prefix. Names only.
     pub present: Vec<String>,
     /// Required settings that are not set.
     pub missing: Vec<String>,
@@ -140,7 +143,28 @@ pub async fn check_connector(
         .prefix
         .filter(|p| !p.is_empty())
         .unwrap_or_else(|| default_env_prefix(&q.slug));
-    let present = catalog::env_names(&prefix);
+    let from_env = catalog::env_names(&prefix);
+    let from_console: Vec<String> = match queries::system_by_slug(pool, &q.slug).await? {
+        Some(system) => whomay_db::settings::system_values(pool, system.id)
+            .await?
+            .into_iter()
+            .map(|(key, _, _)| key)
+            .collect(),
+        None => Vec::new(),
+    };
+    let source = |key: &str| {
+        if from_console.iter().any(|k| k == key) {
+            Some("console".to_string())
+        } else if from_env.iter().any(|k| k == key) {
+            Some("environment".to_string())
+        } else {
+            None
+        }
+    };
+    let mut present: Vec<String> = from_env.clone();
+    present.extend(from_console.iter().cloned());
+    present.sort();
+    present.dedup();
     let types = connectors::all(pool, org).await?;
     let settings: Vec<SettingStatus> = connectors::for_binary(&types, &q.binary)
         .map(|t| {
@@ -152,6 +176,7 @@ pub async fn check_connector(
                     kind: s.kind,
                     required: s.required,
                     set: present.contains(&s.key),
+                    source: source(&s.key),
                 })
                 .collect()
         })

@@ -188,6 +188,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["setup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/connectors": {
         parameters: {
             query?: never;
@@ -732,6 +748,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_settings"];
+        put: operations["put_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/mail/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["test_mail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/oidc/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["test_oidc"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/systems": {
         parameters: {
             query?: never;
@@ -805,6 +869,22 @@ export interface paths {
         };
         get: operations["system_resources"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/systems/{slug}/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["system_settings"];
+        put: operations["put_system_settings"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1079,7 +1159,10 @@ export interface components {
             path?: string | null;
             /** @description The prefix the system's environment variables carry. */
             prefix: string;
-            /** @description Every `BATON_*` name present under the prefix. Names only. */
+            /**
+             * @description Every `BATON_*` name the console holds for the system or the
+             *     environment carries under the prefix. Names only.
+             */
             present: string[];
             /**
              * @description The type's environment settings and whether each is set; empty for
@@ -1387,6 +1470,8 @@ export interface components {
             password: string;
             username: string;
         };
+        /** @enum {string} */
+        MailSecurity: "tls" | "start_tls" | "none";
         MergeInto: {
             /**
              * Format: uuid
@@ -1757,8 +1842,58 @@ export interface components {
             key: string;
             kind: components["schemas"]["SettingKind"];
             required: boolean;
-            /** @description The server's environment carries it. */
+            /** @description The console or the server's environment carries it. */
             set: boolean;
+            /** @description Where it comes from: `console` or `environment`. */
+            source?: string | null;
+        };
+        /**
+         * @description Changes from the console. A field left out keeps its value, `null`
+         *     clears it, and a value sets it; an empty string clears too.
+         */
+        SettingsPatch: {
+            base_url?: string | null;
+            mail_from?: string | null;
+            mail_host?: string | null;
+            mail_password?: string | null;
+            /** Format: int32 */
+            mail_port?: number | null;
+            mail_security?: components["schemas"]["MailSecurity"] | null;
+            mail_username?: string | null;
+            oidc_auto_create?: boolean | null;
+            oidc_client_id?: string | null;
+            oidc_client_secret?: string | null;
+            oidc_issuer?: string | null;
+            oidc_name?: string | null;
+        };
+        /** @description What the console sees: every setting, secrets as whether they are set. */
+        SettingsView: {
+            base_url?: string | null;
+            /** @description Keys served from the environment because the console has no value. */
+            from_env: string[];
+            /** @description Mail is configured well enough to try sending. */
+            mail_configured: boolean;
+            mail_from?: string | null;
+            mail_host?: string | null;
+            mail_password_set: boolean;
+            /** Format: int32 */
+            mail_port?: number | null;
+            mail_security: components["schemas"]["MailSecurity"];
+            mail_username?: string | null;
+            oidc_auto_create: boolean;
+            oidc_client_id?: string | null;
+            oidc_client_secret_set: boolean;
+            oidc_configured: boolean;
+            oidc_issuer?: string | null;
+            oidc_name?: string | null;
+            /** @description Where the identity provider must send the browser back to. */
+            oidc_redirect_url?: string | null;
+        };
+        /** @description The first admin, created from the console while no user exists. */
+        Setup: {
+            display_name: string;
+            password: string;
+            username: string;
         };
         SyncRunRow: {
             error?: string | null;
@@ -1817,6 +1952,13 @@ export interface components {
              */
             sync_interval_secs?: number | null;
         };
+        /** @description A system's connector variable as the console sees it. */
+        SystemSetting: {
+            key: string;
+            secret: boolean;
+            /** @description Shown for a plain setting; `None` for a secret. */
+            value?: string | null;
+        };
         SystemSummary: components["schemas"]["SystemRow"] & {
             /** Format: int64 */
             accounts: number;
@@ -1828,6 +1970,10 @@ export interface components {
              */
             last_success_at?: string | null;
             last_sync?: components["schemas"]["SyncRunRow"] | null;
+        };
+        /** @description What a test of the settings found. */
+        TestResult: {
+            detail: string;
         };
         UpdateUser: {
             disabled?: boolean | null;
@@ -2196,6 +2342,48 @@ export interface operations {
             };
             /** @description Current password wrong */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    setup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Setup"];
+            };
+        };
+        responses: {
+            /** @description The first admin, signed in; the session cookie is set */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserRow"];
+                };
+            };
+            /** @description Bad username or short password */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A user already exists; sign in instead */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3540,6 +3728,153 @@ export interface operations {
             };
         };
     };
+    get_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The console's settings; secrets as whether they are set */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsView"];
+                };
+            };
+            /** @description Admins only */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    put_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsPatch"];
+            };
+        };
+        responses: {
+            /** @description Settings saved; the result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsView"];
+                };
+            };
+            /** @description A value does not fit */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admins only */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    test_mail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A test message went out to the admin's own address */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestResult"];
+                };
+            };
+            /** @description Mail is not configured, or the admin has no email */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The mail server refused */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    test_oidc: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The identity provider answered discovery */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestResult"];
+                };
+            };
+            /** @description Single sign-on is not configured */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The provider could not be reached or answered badly */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     systems: {
         parameters: {
             query?: never;
@@ -3727,6 +4062,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResourceRow"][];
+                };
+            };
+            /** @description Unknown system */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    system_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description System slug */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The connector variables the console holds for the system; secret values withheld */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemSetting"][];
+                };
+            };
+            /** @description Unknown system */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    put_system_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description System slug */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        /** @description Variables to set, by name (BATON_...); null clears one */
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description What the console now holds for the system */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemSetting"][];
+                };
+            };
+            /** @description A name is not a BATON_ variable */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             /** @description Unknown system */

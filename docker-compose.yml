@@ -24,12 +24,17 @@ services:
       DATABASE_URL: postgres://whomay:whomay@db:5432/whomay
       WHOMAY_LISTEN: 0.0.0.0:8080
       RUST_LOG: info,sqlx=warn
-    # Connector secrets, e.g. JUMPCLOUD_BATON_API_KEY. See .env.example.
+    # Optional fallbacks, e.g. JUMPCLOUD_BATON_API_KEY. See .env.example.
     env_file:
       - path: .env
         required: false
     ports:
       - "127.0.0.1:${WHOMAY_PORT:-8080}:8080"
+    # The secret key that protects stored secrets lives here; keep it with
+    # the database backups.
+    volumes:
+      - whomay-data:/var/lib/whomay
 
 volumes:
   whomay-pgdata: {}
+  whomay-data: {}

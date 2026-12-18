@@ -36,9 +36,11 @@ workspace, PostgreSQL, web frontend. Pre-alpha.
   showing the account or grant gone. Read ADR-0009.
 - Notifications are rows in `notification` written by `whomay_db::notify`
   where the event happens (campaign opened, request opened or settled,
-  leaver items added); `whomay_sync::mail` delivers them. Never send mail
-  from a request handler. Single sign-on lives in `whomay_api::oidc`; SSO
-  users have the password hash `!sso`, which never verifies. ADR-0010.
+  leaver items added); `whomay_sync::mail` delivers them, reading the
+  mail settings every tick. Never send mail from a request handler.
+  Single sign-on lives in `whomay_api::oidc`, reading its settings on
+  every attempt; SSO users have the password hash `!sso`, which never
+  verifies. ADR-0010, ADR-0014.
 - Reviews, requests and leaver cases are workflows and share one shape
   (opens on an event, items handed to named people, recorded actions,
   closes on evidence; ADR-0012). In the console they are tabs of one
@@ -75,7 +77,13 @@ workspace, PostgreSQL, web frontend. Pre-alpha.
   are updated in place; a thing that vanishes is closed and one that
   reappears is a new row. Grants are holding periods, one row each. `audit_log` is append-only, enforced by trigger.
 - Secrets never go in `system.config`; that column is non-secret config
-  (`baton` connector settings, `privileged_pattern`).
+  (`baton` connector settings, `privileged_pattern`). Secrets the console
+  takes (connector variables in `system_setting`, the SMTP password and
+  OIDC client secret in `setting`) are encrypted by `whomay_db::secrets`
+  under the server's key (`WHOMAY_SECRET_KEY` or `secret.key` in
+  `WHOMAY_DATA_DIR`); the environment is a fallback read by
+  `whomay_db::settings::load` and `whomay_sync::connector_env`. Never
+  return a secret from the API. ADR-0014.
 - A privileged account (`account.classification`) belongs to the person
   behind the matching regular account and never creates a person. Read
   ADR-0008 before touching correlation, owners, reviews or requests.
