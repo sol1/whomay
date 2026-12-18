@@ -32,7 +32,7 @@ export function CampaignPage({ user }: { user: UserRow }) {
     <>
       <div className="page-head">
         <div>
-          <div className="crumbs"><Link to="/reviews">Reviews</Link><span>{c.name}</span></div>
+          <div className="crumbs"><Link to="/workflows">Workflows</Link><span><Link to="/workflows/reviews">Reviews</Link></span><span>{c.name}</span></div>
           <h1>{c.name}</h1>
           <p className="subtitle">
             {c.kind === "manager" ? "Managers decide about what their reports hold" : "Owners decide about who holds what they own"}

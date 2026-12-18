@@ -1,7 +1,7 @@
 import { useEffect } from "react";
-import { NavLink, Route, Routes, Link, useLocation } from "react-router";
+import { Link, Navigate, NavLink, Route, Routes, useLocation } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { UNAUTHORIZED_EVENT, useAwaiting, useLogout, useMe, useMyLeaverItems, useMyReviews } from "./api/client";
+import { UNAUTHORIZED_EVENT, useLogout, useMe } from "./api/client";
 import { SearchForm } from "./components/SearchForm";
 import { HomePage } from "./pages/Home";
 import { SystemPage } from "./pages/System";
@@ -18,6 +18,7 @@ import { RequestsPage } from "./pages/Requests";
 import { RequestPage } from "./pages/Request";
 import { LeaversPage } from "./pages/Leavers";
 import { LeaverCasePage } from "./pages/LeaverCase";
+import { Badge, WorkflowsLayout, WorkflowsOverview, useWaiting } from "./pages/Workflows";
 
 export default function App() {
   const { pathname } = useLocation();
@@ -50,9 +51,7 @@ export default function App() {
           <nav>
             <NavLink to="/" end>Systems</NavLink>
             <NavLink to="/people">People</NavLink>
-            <ReviewsLink />
-            <RequestsLink />
-            <LeaversLink />
+            <WorkflowsLink />
             {user.role === "admin" && <NavLink to="/admin">Admin</NavLink>}
           </nav>
           {pathname !== "/" && <SearchForm key={pathname} />}
@@ -70,12 +69,19 @@ export default function App() {
           <Route path="/resources/:id" element={<ResourcePage user={user} />} />
           <Route path="/people" element={<PeoplePage user={user} />} />
           <Route path="/people/:id" element={<PersonPage user={user} />} />
-          <Route path="/reviews" element={<ReviewsPage user={user} />} />
-          <Route path="/reviews/:id" element={<CampaignPage user={user} />} />
-          <Route path="/requests" element={<RequestsPage user={user} />} />
-          <Route path="/requests/:id" element={<RequestPage user={user} />} />
-          <Route path="/leavers" element={<LeaversPage user={user} />} />
-          <Route path="/leavers/:id" element={<LeaverCasePage user={user} />} />
+          <Route path="/workflows" element={<WorkflowsLayout />}>
+            <Route index element={<WorkflowsOverview user={user} />} />
+            <Route path="reviews" element={<ReviewsPage user={user} />} />
+            <Route path="requests" element={<RequestsPage user={user} />} />
+            <Route path="leavers" element={<LeaversPage user={user} />} />
+          </Route>
+          <Route path="/workflows/reviews/:id" element={<CampaignPage user={user} />} />
+          <Route path="/workflows/requests/:id" element={<RequestPage user={user} />} />
+          <Route path="/workflows/leavers/:id" element={<LeaverCasePage user={user} />} />
+          {/* Where the workflows lived before they had a section of their own; links in old mail still point here. */}
+          <Route path="/reviews/*" element={<Moved />} />
+          <Route path="/requests/*" element={<Moved />} />
+          <Route path="/leavers/*" element={<Moved />} />
           <Route path="/search" element={<SearchPage />} />
           <Route path="/admin" element={<AdminPage user={user} />} />
           <Route path="*" element={<NotFound />} />
@@ -85,34 +91,19 @@ export default function App() {
   );
 }
 
-function ReviewsLink() {
-  const mine = useMyReviews();
-  const n = mine.data?.length ?? 0;
+function WorkflowsLink() {
+  const waiting = useWaiting();
   return (
-    <NavLink to="/reviews">
-      Reviews{n > 0 && <span className="badge" title={`${n} waiting on you`}>{n}</span>}
+    <NavLink to="/workflows">
+      Workflows<Badge n={waiting.total} />
     </NavLink>
   );
 }
 
-function RequestsLink() {
-  const awaiting = useAwaiting();
-  const n = awaiting.data?.length ?? 0;
-  return (
-    <NavLink to="/requests">
-      Requests{n > 0 && <span className="badge" title={`${n} waiting on you`}>{n}</span>}
-    </NavLink>
-  );
-}
-
-function LeaversLink() {
-  const mine = useMyLeaverItems();
-  const n = mine.data?.length ?? 0;
-  return (
-    <NavLink to="/leavers">
-      Leavers{n > 0 && <span className="badge" title={`${n} waiting on you`}>{n}</span>}
-    </NavLink>
-  );
+/** Sends an old workflow address to its place under /workflows, query string and all. */
+function Moved() {
+  const { pathname, search } = useLocation();
+  return <Navigate replace to={`/workflows${pathname}${search}`} />;
 }
 
 function NotFound() {

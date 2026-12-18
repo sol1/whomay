@@ -54,8 +54,10 @@ requests, approvals, certification campaigns, policy and simulation.
 - A web console with local login and two roles (admin, viewer): systems and
   their syncs, people, accounts, resources, grants, and for any account or
   resource the answer to "who may, and how", every path direct and through
-  groups, as a table and as a graph. Admins manage systems, schedules, users
-  and manual person links from the console.
+  groups, as a table and as a graph. Reviews, requests and leaver cases
+  live together under Workflows, with one list of everything waiting on
+  the signed-in person. Admins manage systems, schedules, users and manual
+  person links from the console.
 
 See `docs/research/` for the landscape and design, and `docs/adr/` for
 decisions.

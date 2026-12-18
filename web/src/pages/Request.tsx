@@ -20,7 +20,7 @@ export function RequestPage({ user }: { user: UserRow }) {
     <>
       <div className="page-head">
         <div>
-          <div className="crumbs"><Link to="/requests">Requests</Link><span>Request</span></div>
+          <div className="crumbs"><Link to="/workflows">Workflows</Link><span><Link to="/workflows/requests">Requests</Link></span><span>Request</span></div>
           <h1>{what(r)}</h1>
           <p className="subtitle">
             <StatusPill status={r.status} /> For <Link to={`/people/${r.person.id}`}>{r.person.display_name}</Link>

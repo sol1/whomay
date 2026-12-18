@@ -33,6 +33,12 @@ workspace, PostgreSQL, web frontend. Pre-alpha.
   leaver items added); `whomay_sync::mail` delivers them. Never send mail
   from a request handler. Single sign-on lives in `whomay_api::oidc`; SSO
   users have the password hash `!sso`, which never verifies. ADR-0010.
+- Reviews, requests and leaver cases are workflows and share one shape
+  (opens on an event, items handed to named people, recorded actions,
+  closes on evidence; ADR-0012). In the console they are tabs of one
+  section, `/workflows/<kind>`, owned by `web/src/pages/Workflows.tsx`;
+  a new workflow is a new tab there, not a new top-bar entry, and
+  notification paths must point under `/workflows/`.
 - API handler functions need unique names across modules: utoipa keys
   operations by function name, so `reviews::list` and `requests::list`
   would overwrite each other in the document.

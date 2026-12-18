@@ -34,7 +34,7 @@ export function LeaverCasePage({ user }: { user: UserRow }) {
     <>
       <div className="page-head">
         <div>
-          <div className="crumbs"><Link to="/leavers">Leavers</Link><span>{c.person.display_name}</span></div>
+          <div className="crumbs"><Link to="/workflows">Workflows</Link><span><Link to="/workflows/leavers">Leavers</Link></span><span>{c.person.display_name}</span></div>
           <h1>{c.person.display_name}</h1>
           <p className="subtitle">
             <StatusPill status={c.status} />{" "}

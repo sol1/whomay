@@ -24,13 +24,10 @@ export function RequestsPage({ user }: { user: UserRow }) {
   const [asking, setAsking] = useState(params.has("entitlement"));
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Requests</h1>
-          <p className="subtitle">
-            Ask for access, for yourself or your reports. The person's manager and the owners of what is asked for approve; then it is granted, by whomay where it may, or by hand.
-          </p>
-        </div>
+      <div className="tab-head">
+        <p className="lede">
+          Ask for access, for yourself or your reports. The person's manager and the owners of what is asked for approve; then it is granted, by whomay where it may, or by hand.
+        </p>
         <div>
           <button onClick={() => setAsking((a) => !a)}>Ask for access</button>
         </div>
@@ -128,7 +125,7 @@ function RequestTable({ all }: { all: boolean }) {
               <Link to={`/people/${r.person.id}`}>{r.person.display_name}</Link>
               {r.account_classification === "privileged" && <> <Classification value="privileged" /></>}
             </td>
-            <td><Link to={`/requests/${r.id}`}>{what(r)}</Link></td>
+            <td><Link to={`/workflows/requests/${r.id}`}>{what(r)}</Link></td>
             <td><StatusPill status={r.status} />{r.status === "fulfilled" && r.granted && <span className="muted small"> seen in sync</span>}</td>
             <td className="muted small">
               {r.approvals.filter((a) => a.decision === "approved").length} of {r.approvals.length} approved
@@ -178,7 +175,7 @@ function NewRequest({ user, onDone, initialEntitlement }: { user: UserRow; onDon
         if (!entitlementId) return;
         create.mutate(
           { identity_id: personId, account_id: accountId, entitlement_id: entitlementId, justification: why },
-          { onSuccess: (r) => { onDone(); void navigate(`/requests/${r.id}`); } },
+          { onSuccess: (r) => { onDone(); void navigate(`/workflows/requests/${r.id}`); } },
         );
       }}
     >

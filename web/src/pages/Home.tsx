@@ -22,7 +22,7 @@ export function HomePage() {
           <div><dt>Accounts</dt><dd>{overview.data.accounts.toLocaleString()}</dd></div>
           <div><dt>Grants</dt><dd>{overview.data.grants.toLocaleString()}</dd></div>
           <div className={overview.data.orphans ? "attention" : ""}><dt>Accounts with no person</dt><dd><Link to="/people?tab=orphans">{overview.data.orphans.toLocaleString()}</Link></dd></div>
-          <div className={overview.data.open_leaver_cases ? "attention" : ""}><dt>Leavers still holding access</dt><dd><Link to="/leavers">{overview.data.open_leaver_cases.toLocaleString()}</Link></dd></div>
+          <div className={overview.data.open_leaver_cases ? "attention" : ""}><dt>Leavers still holding access</dt><dd><Link to="/workflows/leavers">{overview.data.open_leaver_cases.toLocaleString()}</Link></dd></div>
           <div><dt>Privileged accounts</dt><dd>{overview.data.privileged_accounts.toLocaleString()}</dd></div>
           <div className={overview.data.unowned_resources ? "attention" : ""}><dt>Resources with holders but no owner</dt><dd>{overview.data.unowned_resources.toLocaleString()}</dd></div>
           <div className={overview.data.stale_systems ? "attention" : ""}><dt>Systems overdue for a sync</dt><dd>{overview.data.stale_systems.toLocaleString()}</dd></div>

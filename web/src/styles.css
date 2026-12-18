@@ -959,3 +959,27 @@ tr.sub td:first-child {
 td.actions-col {
   white-space: nowrap;
 }
+
+/* Workflow tabs: the paragraph that opens a tab, and a head row with an action. */
+
+.lede {
+  color: var(--muted);
+  margin-bottom: 1.5rem;
+}
+
+.tab-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 1.5rem;
+}
+
+.tab-head .lede {
+  margin-bottom: 0;
+}
+
+.tabs a .badge {
+  vertical-align: 1px;
+}

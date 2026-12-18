@@ -17,14 +17,9 @@ export function LeaversPage({ user }: { user: UserRow }) {
   const [showClosed, setShowClosed] = useState(false);
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Leavers</h1>
-          <p className="subtitle">
-            When the people source stops listing someone, every account and grant they still hold becomes a case. Owners remove what is theirs, whomay revokes where it may, and each sync confirms what is gone.
-          </p>
-        </div>
-      </div>
+      <p className="lede">
+        When the people source stops listing someone, every account and grant they still hold becomes a case. Owners remove what is theirs, whomay revokes where it may, and each sync confirms what is gone.
+      </p>
       <Mine user={user} />
       <section>
         <h2>Cases</h2>
@@ -158,7 +153,7 @@ function GroupRows({ caseId, items, admin, me }: { caseId: string; items: Leaver
     <>
       <tr className="group">
         <td colSpan={3}>
-          <Link to={`/people/${p.id}`}>{p.display_name}</Link> left; <Link to={`/leavers/${caseId}`}>the case</Link> lists everything.
+          <Link to={`/people/${p.id}`}>{p.display_name}</Link> left; <Link to={`/workflows/leavers/${caseId}`}>the case</Link> lists everything.
         </td>
       </tr>
       {items.map((i) => (
@@ -207,7 +202,7 @@ function Cases({ status }: { status: "open" | null }) {
         {q.data.map((c) => (
           <tr key={c.id}>
             <td>
-              <Link to={`/leavers/${c.id}`}>{c.person.display_name}</Link>
+              <Link to={`/workflows/leavers/${c.id}`}>{c.person.display_name}</Link>
               {c.person.title && <div className="muted small">{c.person.title}</div>}
             </td>
             <td className="when"><TimeAgo at={c.left_at ?? c.opened_at} /></td>

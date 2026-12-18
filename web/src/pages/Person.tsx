@@ -45,12 +45,12 @@ export function PersonPage({ user }: { user: UserRow }) {
           {leaver_case && leaver_case.status === "open" && (
             <div className="notice bad" style={{ marginTop: "0.75rem" }}>
               This person has left but still holds {leaver_case.open + leaver_case.waiting} of {leaver_case.items} things whomay knows about.{" "}
-              <Link to={`/leavers/${leaver_case.id}`}>Open the leaver case</Link>.
+              <Link to={`/workflows/leavers/${leaver_case.id}`}>Open the leaver case</Link>.
             </div>
           )}
           {leaver_case && leaver_case.status === "closed" && (
             <div className="notice" style={{ marginTop: "0.75rem" }}>
-              Left; the <Link to={`/leavers/${leaver_case.id}`}>leaver case</Link> is closed{leaver_case.kept > 0 && <>, with {leaver_case.kept} {leaver_case.kept === 1 ? "thing" : "things"} kept on purpose</>}.
+              Left; the <Link to={`/workflows/leavers/${leaver_case.id}`}>leaver case</Link> is closed{leaver_case.kept > 0 && <>, with {leaver_case.kept} {leaver_case.kept === 1 ? "thing" : "things"} kept on purpose</>}.
             </div>
           )}
           <dl className="facts">

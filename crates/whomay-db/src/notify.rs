@@ -252,7 +252,7 @@ pub async fn campaign_opened(pool: &PgPool, campaign_id: Uuid) -> sqlx::Result<u
                     "The access review \"{name}\" has opened. {} on you: for each, say whether the person should keep the access or lose it.{due_line}",
                     plural(n, "grant waits", "grants wait")
                 ),
-                "/reviews".to_string(),
+                "/workflows/reviews".to_string(),
             ),
             None => (
                 Recipient::Admins,
@@ -260,7 +260,7 @@ pub async fn campaign_opened(pool: &PgPool, campaign_id: Uuid) -> sqlx::Result<u
                     "The access review \"{name}\" has opened with {} nobody is set to review: the holder has no manager, or nothing owns the thing. Admins decide those.{due_line}",
                     plural(n, "grant", "grants")
                 ),
-                format!("/reviews/{campaign_id}?reviewer=none"),
+                format!("/workflows/reviews/{campaign_id}?reviewer=none"),
             ),
         };
         sent += enqueue(
@@ -335,7 +335,7 @@ pub async fn request_opened(pool: &PgPool, request_id: Uuid) -> sqlx::Result<usi
                 body: format!(
                     "{requester} asks that {person} be given {what}. Their reason: \"{why}\". Your approval is needed {as_what}."
                 ),
-                path: Some(format!("/requests/{request_id}")),
+                path: Some(format!("/workflows/requests/{request_id}")),
             },
         )
         .await?;
@@ -405,7 +405,7 @@ pub async fn request_settled(pool: &PgPool, request_id: Uuid) -> sqlx::Result<us
             ref_id: Some(request_id),
             subject,
             body,
-            path: Some(format!("/requests/{request_id}")),
+            path: Some(format!("/workflows/requests/{request_id}")),
         },
     )
     .await
@@ -464,7 +464,7 @@ pub async fn leaver_items(pool: &PgPool, org_id: Uuid) -> sqlx::Result<usize> {
                 ref_id: Some(case_id),
                 subject: format!("{person} has left and still holds access"),
                 body,
-                path: Some(format!("/leavers/{case_id}")),
+                path: Some(format!("/workflows/leavers/{case_id}")),
             },
         )
         .await?;

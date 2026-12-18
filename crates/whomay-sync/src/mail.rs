@@ -209,12 +209,12 @@ mod tests {
     // Building the transport needs a tokio runtime.
     #[tokio::test]
     async fn links_use_the_base_url_when_there_is_one() {
-        let text =
-            mailer(Some("https://whomay.example.com")).render(&notification(Some("/leavers/1")));
+        let text = mailer(Some("https://whomay.example.com"))
+            .render(&notification(Some("/workflows/leavers/1")));
         assert!(text.contains("Hello Jane,"));
-        assert!(text.contains("https://whomay.example.com/leavers/1"));
-        let text = mailer(None).render(&notification(Some("/leavers/1")));
-        assert!(text.contains("go to /leavers/1"));
+        assert!(text.contains("https://whomay.example.com/workflows/leavers/1"));
+        let text = mailer(None).render(&notification(Some("/workflows/leavers/1")));
+        assert!(text.contains("go to /workflows/leavers/1"));
     }
 
     #[tokio::test]

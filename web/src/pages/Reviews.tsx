@@ -18,14 +18,9 @@ export function ReviewsPage({ user }: { user: UserRow }) {
   const admin = user.role === "admin";
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Reviews</h1>
-          <p className="subtitle">
-            Should they still? A campaign asks each manager about what their reports hold, or each owner about who holds what they own. Every current grant becomes a question with one answer: keep or remove.
-          </p>
-        </div>
-      </div>
+      <p className="lede">
+        Should they still? A campaign asks each manager about what their reports hold, or each owner about who holds what they own. Every current grant becomes a question with one answer: keep or remove.
+      </p>
       <Mine user={user} />
       <Campaigns admin={admin} />
     </>
@@ -205,7 +200,7 @@ function CampaignRow({ c }: { c: Campaign }) {
   return (
     <tr>
       <td>
-        <Link to={`/reviews/${c.id}`}>{c.name}</Link>
+        <Link to={`/workflows/reviews/${c.id}`}>{c.name}</Link>
         {c.status === "closed" && <span className="pill" style={{ marginLeft: "0.5rem" }}>Closed</span>}
       </td>
       <td className="muted">{c.kind === "manager" ? "Managers" : "Owners"}{c.privileged_only && <>, <span className="pill warn">privileged only</span></>}</td>
