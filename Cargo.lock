@@ -3840,7 +3840,7 @@ dependencies = [
 
 [[package]]
 name = "whomay-agent"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -3853,7 +3853,7 @@ dependencies = [
 
 [[package]]
 name = "whomay-api"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -3876,7 +3876,7 @@ dependencies = [
 
 [[package]]
 name = "whomay-connector"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "libc",
@@ -3901,7 +3901,7 @@ dependencies = [
 
 [[package]]
 name = "whomay-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -3911,7 +3911,7 @@ dependencies = [
 
 [[package]]
 name = "whomay-db"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "argon2",
  "base64 0.23.1",
@@ -3933,7 +3933,7 @@ dependencies = [
 
 [[package]]
 name = "whomay-server"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -3952,7 +3952,7 @@ dependencies = [
 
 [[package]]
 name = "whomay-sync"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "lettre",
  "regex",

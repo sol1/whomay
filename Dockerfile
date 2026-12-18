@@ -77,6 +77,9 @@ USER whomay
 ENV WHOMAY_LISTEN=0.0.0.0:8080 \
     WHOMAY_WEB_DIR=/srv/whomay/web \
     WHOMAY_DATA_DIR=/var/lib/whomay
+LABEL org.opencontainers.image.source="https://github.com/sol1/whomay" \
+      org.opencontainers.image.title="whomay" \
+      org.opencontainers.image.licenses="AGPL-3.0-only"
 VOLUME ["/var/lib/whomay"]
 EXPOSE 8080
 ENTRYPOINT ["whomay-server"]

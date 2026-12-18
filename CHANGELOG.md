@@ -1,0 +1,41 @@
+# Changelog
+
+Notable changes, newest first. whomay is pre-alpha: until 1.0 a minor
+version may change the schema, the API and the console. Migrations only
+move forward.
+
+## 0.1.1 (2026-12-18)
+
+First public release, under the GNU Affero General Public License
+version 3 (ADR-0016).
+
+- Syncs any Baton connector over gRPC into Postgres with history:
+  resource types, resources, accounts, entitlements, grants. JumpCloud,
+  Microsoft Entra ID, Slack and the Baton demo ship in the image.
+- People from a people-source system, accounts elsewhere matched by
+  email, reporting lines from the source's manager field with manual
+  overrides, merge of duplicates, privileged accounts folded into the
+  person behind them, service accounts classified apart.
+- Entra ID: managers, titles, departments and user type read from
+  Microsoft Graph after each sync, because the connector leaves them
+  out.
+- Owners of systems, resources and entitlements, from ownership grants
+  or set by hand.
+- Workflows: access review campaigns by manager or by owner; access
+  requests with manager and owner approval and fulfilment through the
+  connector; leaver cases that hand what a departed person still holds
+  to the people who can remove it and close on evidence from later
+  syncs.
+- Effective access for any account or resource with every path, direct
+  and through groups, as a table and a graph.
+- Console with local login, three roles (admin, operator, viewer),
+  groups mapped to identity-provider groups, single sign-on through
+  OpenID Connect, email notifications.
+- Settings in the console with secrets encrypted at rest; the
+  environment as fallback. A connector catalogue that builds the system
+  form from the connector chosen, with setup steps and pastes, and
+  custom types for other Baton connectors.
+- System deletion with typed confirmation, written to the append-only,
+  hash-chained audit log.
+- Account status follows the connector's resource status, so
+  deactivated Slack users are recorded as deleted.

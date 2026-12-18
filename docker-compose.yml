@@ -1,6 +1,15 @@
+# whomay with a Postgres beside it, on http://127.0.0.1:8080.
+#
+#   docker compose pull && docker compose up -d     # the published image
+#   docker compose up --build -d                    # or build it from this checkout
+#
+# WHOMAY_PORT and WHOMAY_DB_PORT change the host ports; WHOMAY_VERSION
+# picks another published image tag. Optional environment fallbacks go
+# in .env (see .env.example).
 services:
   db:
     image: postgres:17
+    restart: unless-stopped
     environment:
       POSTGRES_USER: whomay
       POSTGRES_PASSWORD: whomay
@@ -16,7 +25,9 @@ services:
       retries: 10
 
   server:
+    image: ghcr.io/sol1/whomay:${WHOMAY_VERSION:-0.1.1}
     build: .
+    restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
@@ -24,14 +35,14 @@ services:
       DATABASE_URL: postgres://whomay:whomay@db:5432/whomay
       WHOMAY_LISTEN: 0.0.0.0:8080
       RUST_LOG: info,sqlx=warn
-    # Optional fallbacks, e.g. JUMPCLOUD_BATON_API_KEY. See .env.example.
     env_file:
       - path: .env
         required: false
     ports:
       - "127.0.0.1:${WHOMAY_PORT:-8080}:8080"
-    # The secret key that protects stored secrets lives here; keep it with
-    # the database backups.
+    # The key that protects stored secrets is written here on first
+    # start. Back this volume up with the database, or set
+    # WHOMAY_SECRET_KEY in .env instead.
     volumes:
       - whomay-data:/var/lib/whomay
 

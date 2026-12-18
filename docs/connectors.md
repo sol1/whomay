@@ -1,0 +1,147 @@
+# Connectors
+
+whomay drives [Baton](https://github.com/ConductorOne/baton-sdk)
+connectors: Go binaries that each know one system and speak one gRPC
+service. The image ships four. The system form under Admin, Systems is
+built from the connector you pick, asks for exactly what it reads, and
+repeats the steps below; this page is the long version.
+
+A connector's settings are entered in the console and stored encrypted.
+The server's environment is a fallback: a variable named with the
+upper-cased system slug as prefix, such as `JUMPCLOUD_BATON_API_KEY`,
+reaches `baton-jumpcloud` as `BATON_API_KEY` when the console holds
+nothing for it. The form says which it is using.
+
+Every system can be synced on a schedule or by hand. Tick "People
+source" on the one system that knows who your people are; accounts in
+every other system are matched to those people by email. Tick
+"Provisioning" only where whomay should be allowed to grant and revoke.
+
+## JumpCloud
+
+1. In the JumpCloud admin portal, create an API key inside the
+   organisation you are syncing, for an administrator with a read-only
+   role.
+2. Add a system with the JumpCloud connector and paste the key.
+
+A multi-tenant portal key can list users once you add
+`--arg --org-id=<id>` to the system, but JumpCloud refuses the
+admin-user lookup the connector makes for every user when the
+organisation comes from a header, so such syncs fail with 403. Use a
+key created inside the organisation.
+
+From the command line, with the key in the environment:
+
+```sh
+JUMPCLOUD_BATON_API_KEY=… docker compose run --rm server sync \
+  --system jumpcloud --name JumpCloud --connector baton-jumpcloud --identity-source --every 3600
+```
+
+## Microsoft Entra ID
+
+1. In the Microsoft Entra admin center, open App registrations and
+   press New registration. Name it whomay, keep it single tenant, and
+   leave the redirect URI empty.
+2. On the app's Overview page copy the Directory (tenant) ID and the
+   Application (client) ID.
+3. Under Certificates & secrets, add a client secret and copy its
+   Value, not its ID. It is shown once.
+4. Under API permissions press Add a permission, choose Microsoft
+   Graph, then the **Application permissions** tile (not Delegated),
+   and add `User.Read.All`, `Group.Read.All`,
+   `RoleManagement.Read.Directory` and `LicenseAssignment.Read.All`.
+   The connector lists the tenant's licence SKUs, which is what the
+   last one is for; `Organization.Read.All` covers it too. For
+   provisioning, use `Group.ReadWrite.All` and
+   `RoleManagement.ReadWrite.Directory` instead of the read ones.
+5. Press Grant admin consent and confirm. The button is greyed out
+   unless the signed-in account is a Global Administrator or
+   Privileged Role Administrator; Application Administrator is not
+   enough for Graph application permissions. Each row should then show
+   Granted in the Status column.
+6. Add a system with the Microsoft Entra ID connector and enter the
+   tenant id, the client id and the secret's value.
+
+The connector syncs users, groups, directory roles and licences. It
+does not report who manages whom, or titles and departments, so after
+each sync whomay reads those from Microsoft Graph with the same
+credentials and the org chart fills in from Entra's manager field.
+Untick "Read managers, titles and departments from Microsoft Graph" on
+the system to turn that off.
+
+Guests (users whose login contains `#EXT#`) are synced like members and
+appear under People as accounts with no person unless the people source
+knows them.
+
+If a sync fails with `Insufficient privileges to complete the
+operation`, the credentials are right (a token was issued) and a
+permission is missing or not consented. `failed to get users
+collection` means `User.Read.All`; `failed to get subscribed skus`
+means `LicenseAssignment.Read.All`. Check Enterprise applications,
+whomay, Permissions: it lists only what has actually been consented,
+with its type.
+
+From the command line:
+
+```sh
+ENTRA_BATON_MS365_TENANT_ID=… ENTRA_BATON_MS365_CLIENT_ID=… ENTRA_BATON_MS365_CLIENT_SECRET=… \
+docker compose run --rm server sync --system entra --name "Entra ID" --connector baton-ms365 --every 3600
+```
+
+## Slack
+
+1. At api.slack.com, press Create New App and choose "From an app
+   manifest". Pick the workspace and paste the manifest the system form
+   offers (bot scopes `users:read`, `users:read.email`,
+   `users.profile:read`, `team:read`, `usergroups:read`,
+   `channels:read`, `channels:join`, `groups:read`).
+2. Install the app to the workspace.
+3. Under OAuth & Permissions copy the Bot User OAuth Token, which starts
+   with `xoxb-`, and add a system with the Slack connector.
+
+The connector syncs users, the workspace, user groups (the @handles)
+and workspace roles (primary owner, owner, admin), so admins show up as
+grants an owner campaign can ask about. Deactivated users are recorded
+with the status `deleted`. Single-channel and multi-channel guests who
+are not in the people source appear under People as accounts with no
+person, which is the list of contractors and clients worth a look.
+
+Channel membership is not synced: the connector's README mentions
+channels, but the current release has no channel resource type. On a
+Business+ plan, a user token with the admin scopes in the "Business+
+user token" field adds Business+ roles and, with SSO, identity-provider
+groups.
+
+From the command line:
+
+```sh
+SLACK_BATON_TOKEN=xoxb-… docker compose run --rm server sync --system slack --name Slack --connector baton-slack --every 3600
+```
+
+## The demo connector
+
+`baton-demo` fabricates a small tenant and needs no credentials. Add a
+system with it to see the console with data, and delete the system
+when you are done: Edit it under Admin, Systems, press Delete system,
+and type its slug back.
+
+## Any other Baton connector
+
+Release tarballs for every connector are on the matching
+`ConductorOne/baton-*` GitHub repository. Put the binary on the
+server's `PATH` (for the image, a derived Dockerfile that copies it
+into `/usr/local/bin`), then under Admin, Connectors define a type:
+the binary's name, the `BATON_*` variables it reads and which are
+secret, any flags, and the steps to take at the provider. Systems using
+that type get the same form as the built-in ones. ADR-0013 explains the
+catalogue; ADR-0004 explains why whomay drives the gRPC service rather
+than reading c1z files.
+
+## Removing a system
+
+Edit the system under Admin, Systems and press Delete system. The
+console lists what goes with it (its accounts, resources and grants,
+the review items, leaver items and requests about them, and the people
+it created if it was a people source) and asks for the system's slug
+typed back before it does anything. The deletion lands in the audit log
+with who asked.
