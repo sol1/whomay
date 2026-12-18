@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import {
+  canOperate,
   useCampaigns,
   useCreateCampaign,
   useDecide,
@@ -15,7 +16,7 @@ import { TimeAgo } from "../components/TimeAgo";
 import { EmptyRow, ErrorNotice, Loading, TableWrap } from "../components/Table";
 
 export function ReviewsPage({ user }: { user: UserRow }) {
-  const admin = user.role === "admin";
+  const admin = canOperate(user);
   return (
     <>
       <p className="lede">

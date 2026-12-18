@@ -618,6 +618,7 @@ export function useCloseLeaverCase(id: string) {
 
 export type ConnectorType = Schemas["ConnectorType"];
 export type ConnectorSetting = Schemas["ConnectorSetting"];
+export type ConnectorPaste = Schemas["ConnectorPaste"];
 export type SettingKind = Schemas["SettingKind"];
 export type SettingStatus = Schemas["SettingStatus"];
 export type ConnectorEntry = Schemas["ConnectorEntry"];
@@ -723,6 +724,83 @@ export function useSaveSystemSettings() {
     onSuccess: (_data, { slug }) => {
       void client.invalidateQueries({ queryKey: ["systems", slug, "settings"] });
       void client.invalidateQueries({ queryKey: ["connectors"] });
+    },
+  });
+}
+
+// ---- roles and groups ----
+
+export type GroupRow = Schemas["GroupRow"];
+export type GroupInput = Schemas["GroupInput"];
+export type GroupMember = Schemas["GroupMember"];
+
+/** Configures whomay. */
+export const isAdmin = (u: UserRow) => u.role === "admin";
+/** Runs governance: admins and operators. */
+export const canOperate = (u: UserRow) => u.role === "admin" || u.role === "operator";
+
+export function useGroups() {
+  return useQuery({
+    queryKey: ["groups"],
+    queryFn: () => unwrap(api.GET("/api/v1/groups")),
+  });
+}
+
+export function useSaveGroup() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string | null; input: GroupInput }) =>
+      id
+        ? unwrap(api.PUT("/api/v1/groups/{id}", { params: { path: { id } }, body: input }))
+        : unwrap(api.POST("/api/v1/groups", { body: input })),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["groups"] });
+      void client.invalidateQueries({ queryKey: ["users"] });
+    },
+  });
+}
+
+export function useDeleteGroup() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => unwrap(api.DELETE("/api/v1/groups/{id}", { params: { path: { id } } })),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["groups"] });
+      void client.invalidateQueries({ queryKey: ["users"] });
+      void client.invalidateQueries({ queryKey: ["me"] });
+    },
+  });
+}
+
+export function useGroupMembers(id: string) {
+  return useQuery({
+    queryKey: ["groups", id, "members"],
+    queryFn: () => unwrap(api.GET("/api/v1/groups/{id}/members", { params: { path: { id } } })),
+  });
+}
+
+export function useAddGroupMember() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, user_id }: { id: string; user_id: string }) =>
+      unwrap(api.PUT("/api/v1/groups/{id}/members/{user_id}", { params: { path: { id, user_id } } })),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["groups"] });
+      void client.invalidateQueries({ queryKey: ["users"] });
+      void client.invalidateQueries({ queryKey: ["me"] });
+    },
+  });
+}
+
+export function useRemoveGroupMember() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, user_id }: { id: string; user_id: string }) =>
+      unwrap(api.DELETE("/api/v1/groups/{id}/members/{user_id}", { params: { path: { id, user_id } } })),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["groups"] });
+      void client.invalidateQueries({ queryKey: ["users"] });
+      void client.invalidateQueries({ queryKey: ["me"] });
     },
   });
 }

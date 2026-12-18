@@ -7,6 +7,7 @@
 
 pub mod auth;
 pub mod connectors;
+pub mod groups;
 pub mod leavers;
 pub mod oidc;
 pub mod owners;
@@ -41,7 +42,7 @@ use whomay_db::queries::{
 };
 use whomay_db::users::{Role, UserRow};
 
-use auth::Admin;
+use auth::{Admin, Operator};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -237,7 +238,7 @@ pub struct SyncStarted {
 )]
 async fn trigger_sync(
     State(state): State<AppState>,
-    _admin: Admin,
+    _admin: Operator,
     Path(slug): Path<String>,
 ) -> Result<(StatusCode, Json<SyncStarted>), ApiError> {
     let pool = pool(&state)?;
@@ -702,7 +703,7 @@ pub struct LinkIdentity {
 )]
 async fn link_identity(
     State(state): State<AppState>,
-    _admin: Admin,
+    _admin: Operator,
     Path(id): Path<Uuid>,
     Json(body): Json<LinkIdentity>,
 ) -> Result<Json<AccountRow>, ApiError> {
@@ -741,7 +742,7 @@ pub struct Classify {
 )]
 async fn classify_account(
     State(state): State<AppState>,
-    _admin: Admin,
+    _admin: Operator,
     Path(id): Path<Uuid>,
     Json(body): Json<Classify>,
 ) -> Result<Json<AccountRow>, ApiError> {
@@ -821,6 +822,13 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         auth::list_users,
         auth::create_user,
         auth::update_user,
+        groups::list_groups,
+        groups::create_group,
+        groups::update_group,
+        groups::delete_group,
+        groups::group_members,
+        groups::add_group_member,
+        groups::remove_group_member,
         overview,
         list_notifications,
         systems,
@@ -911,6 +919,9 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         auth::ChangePassword,
         auth::CreateUser,
         auth::UpdateUser,
+        whomay_db::groups::GroupRow,
+        whomay_db::groups::GroupInput,
+        whomay_db::groups::GroupMember,
         SystemInput,
         PersonRow,
         people::PersonDetail,
@@ -958,6 +969,7 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         leavers::RevokedAll,
         whomay_db::connectors::ConnectorType,
         whomay_db::connectors::ConnectorSetting,
+        whomay_db::connectors::ConnectorPaste,
         whomay_db::connectors::SettingKind,
         whomay_db::connectors::ConnectorKind,
         whomay_db::connectors::ConnectorInput,
@@ -1005,6 +1017,19 @@ pub fn router(state: AppState, web_dir: Option<&FsPath>) -> Router {
             get(auth::list_users).post(auth::create_user),
         )
         .route("/api/v1/users/{id}", put(auth::update_user))
+        .route(
+            "/api/v1/groups",
+            get(groups::list_groups).post(groups::create_group),
+        )
+        .route(
+            "/api/v1/groups/{id}",
+            put(groups::update_group).delete(groups::delete_group),
+        )
+        .route("/api/v1/groups/{id}/members", get(groups::group_members))
+        .route(
+            "/api/v1/groups/{id}/members/{user_id}",
+            put(groups::add_group_member).delete(groups::remove_group_member),
+        )
         .route("/api/v1/overview", get(overview))
         .route("/api/v1/notifications", get(list_notifications))
         .route("/api/v1/systems", get(systems).post(create_system))

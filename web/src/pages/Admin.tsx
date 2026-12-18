@@ -1,8 +1,15 @@
 import { useState, type FormEvent } from "react";
 import { Link, NavLink, useSearchParams } from "react-router";
 import {
+  isAdmin,
+  useAddGroupMember,
   useAuthConfig,
   useChangePassword,
+  useDeleteGroup,
+  useGroupMembers,
+  useGroups,
+  useRemoveGroupMember,
+  useSaveGroup,
   useConnectorCheck,
   useConnectors,
   useCreateUser,
@@ -22,8 +29,11 @@ import {
   useUsers,
   type ConnectorEntry,
   type ConnectorInput,
+  type ConnectorPaste,
   type ConnectorSetting,
   type ConnectorType,
+  type GroupInput,
+  type GroupRow,
   type MailSecurity,
   type Role,
   type SettingsPatch,
@@ -44,6 +54,7 @@ const TABS = [
   ["systems", "Systems"],
   ["connectors", "Connectors"],
   ["users", "Users"],
+  ["groups", "Groups"],
   ["mail", "Notifications"],
   ["settings", "Settings"],
   ["account", "Your account"],
@@ -51,8 +62,8 @@ const TABS = [
 
 export function AdminPage({ user }: { user: UserRow }) {
   const [params] = useSearchParams();
-  const tab = params.get("tab") ?? (user.role === "admin" ? "systems" : "account");
-  const admin = user.role === "admin";
+  const tab = params.get("tab") ?? (isAdmin(user) ? "systems" : "account");
+  const admin = isAdmin(user);
   return (
     <>
       <div className="page-head">
@@ -71,6 +82,7 @@ export function AdminPage({ user }: { user: UserRow }) {
       {admin && tab === "systems" && <Systems />}
       {admin && tab === "connectors" && <Connectors />}
       {admin && tab === "users" && <Users me={user} />}
+      {admin && tab === "groups" && <Groups />}
       {admin && tab === "mail" && <Notifications />}
       {admin && tab === "settings" && <SettingsTab />}
       {(tab === "account" || !admin) && <OwnAccount user={user} />}
@@ -203,6 +215,31 @@ function Readiness({ system }: { system: SystemSummary }) {
   return <span className="pill ok" title={c.version ? `${binary} ${c.version}` : binary}>Ready</span>;
 }
 
+/** Something to copy to the provider: a manifest, a policy, a scope list. */
+function Paste({ paste }: { paste: ConnectorPaste }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="paste">
+      <div className="actions-inline">
+        <span className="label">{paste.label}</span>
+        <button
+          type="button"
+          className="quiet small-button"
+          onClick={() => {
+            void navigator.clipboard.writeText(paste.text).then(() => {
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            });
+          }}
+        >
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </div>
+      <pre><code>{paste.text}</code></pre>
+    </div>
+  );
+}
+
 function EnvState({ status, required }: { status: SettingStatus | undefined; required: boolean }) {
   if (!status) return <span className="pill">Checking</span>;
   if (status.set) return <span className="pill ok">{status.source === "environment" ? "Set in the environment" : "Set"}</span>;
@@ -312,6 +349,14 @@ function SystemForm({ existing, types, onDone }: { existing: SystemSummary | nul
           </span>
         )}
       </label>
+      {type && (type.setup.length > 0 || type.pastes.length > 0) && (
+        <details className="setup" open={existing === null}>
+          <summary>How to set this up at {type.name}</summary>
+          {type.setup.length > 0 && <ol>{type.setup.map((step, i) => <li key={i}>{step}</li>)}</ol>}
+          {type.pastes.map((p) => <Paste key={p.label} paste={p} />)}
+          {type.docs_url && <p className="hint">The connector's own documentation: <a href={type.docs_url} target="_blank" rel="noreferrer">{type.docs_url}</a></p>}
+        </details>
+      )}
       {type?.notes && <div className="notice small">{type.notes}</div>}
       {!type && (
         <label>
@@ -523,6 +568,8 @@ function ConnectorForm({ existing, onDone }: { existing: ConnectorType | null; o
   const [settings, setSettings] = useState<ConnectorSetting[]>(
     existing?.settings ?? [{ ...blankSetting("secret"), key: "BATON_API_KEY", label: "API key", required: true }],
   );
+  const [setup, setSetup] = useState((existing?.setup ?? []).join("\n"));
+  const [pastes, setPastes] = useState<ConnectorPaste[]>(existing?.pastes ?? []);
   const save = useSaveConnector();
   const remove = useDeleteConnector();
   const id = existing?.id ?? null;
@@ -540,6 +587,8 @@ function ConnectorForm({ existing, onDone }: { existing: ConnectorType | null; o
       identity_source: identitySource,
       provisioning,
       settings,
+      setup: setup.split("\n").map((s) => s.trim()).filter(Boolean),
+      pastes: pastes.filter((p) => p.label.trim() && p.text.trim()),
     };
     save.mutate({ id, input }, { onSuccess: onDone });
   };
@@ -592,6 +641,23 @@ function ConnectorForm({ existing, onDone }: { existing: ConnectorType | null; o
           </div>
         ))}
         <div><button type="button" className="quiet" onClick={() => setSettings([...settings, blankSetting("secret")])}>Add a setting</button></div>
+      </div>
+      <label>
+        How to set it up at the provider, one step per line
+        <textarea value={setup} onChange={(e) => setSetup(e.target.value)} rows={4} placeholder={"Create an app at the provider\nGrant it read access to users and groups\nCopy its token into the field here"} />
+        <span className="hint">Shown to whoever adds a system with this connector.</span>
+      </label>
+      <div className="settings">
+        <span className="label">Things to paste at the provider</span>
+        <span className="hint">A manifest, a policy document, a scope list: whatever the provider wants pasted in. Each gets a copy button.</span>
+        {pastes.map((p, i) => (
+          <div key={i} className="paste-row">
+            <input type="text" value={p.label} onChange={(e) => setPastes(pastes.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} placeholder="App manifest" aria-label="Label" />
+            <textarea value={p.text} onChange={(e) => setPastes(pastes.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))} rows={6} placeholder="{ ... }" aria-label="Text" />
+            <div><button type="button" className="quiet" onClick={() => setPastes(pastes.filter((_, j) => j !== i))}>Remove</button></div>
+          </div>
+        ))}
+        <div><button type="button" className="quiet" onClick={() => setPastes([...pastes, { label: "", text: "" }])}>Add something to paste</button></div>
       </div>
       <label>
         Notes for admins
@@ -686,6 +752,9 @@ function SettingsForm({ current }: { current: SettingsView }) {
   const [clearClientSecret, setClearClientSecret] = useState(false);
   const [oidcName, setOidcName] = useState(current.oidc_name ?? "");
   const [autoCreate, setAutoCreate] = useState(current.oidc_auto_create);
+  const [groupsClaim, setGroupsClaim] = useState(current.oidc_groups_claim);
+  const [groupsScope, setGroupsScope] = useState(current.oidc_groups_scope);
+  const [requireGroup, setRequireGroup] = useState(current.oidc_require_group);
   const save = useSaveSettings();
   const testMail = useTestMail();
   const testOidc = useTestOidc();
@@ -703,6 +772,9 @@ function SettingsForm({ current }: { current: SettingsView }) {
       oidc_client_id: clientId.trim() || null,
       oidc_name: oidcName.trim() || null,
       oidc_auto_create: autoCreate,
+      oidc_groups_claim: groupsClaim.trim() || null,
+      oidc_groups_scope: groupsScope,
+      oidc_require_group: requireGroup,
     };
     if (clearMailPassword) patch.mail_password = null;
     else if (mailPassword) patch.mail_password = mailPassword;
@@ -785,6 +857,19 @@ function SettingsForm({ current }: { current: SettingsView }) {
         <input type="checkbox" checked={autoCreate} onChange={(e) => setAutoCreate(e.target.checked)} />
         <span>Let anyone the people source knows sign in, as a viewer <FromEnv current={current} field="oidc_auto_create" /><span className="hint block">Off: only logins that already exist, matched by subject or email.</span></span>
       </label>
+      <label>
+        Groups claim
+        <input type="text" value={groupsClaim} onChange={(e) => setGroupsClaim(e.target.value)} placeholder="groups" />
+        <span className="hint">The claim in the ID token that lists the person's groups. Map each name to a whomay group under Groups; membership follows every sign-in.</span>
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={groupsScope} onChange={(e) => setGroupsScope(e.target.checked)} />
+        <span>Ask the provider for the groups scope<span className="hint block">JumpCloud and Okta send groups only when asked. Entra puts them in the token on its own and rejects the scope, so turn this off there.</span></span>
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={requireGroup} onChange={(e) => setRequireGroup(e.target.checked)} />
+        <span>Only let in people one of the groups maps<span className="hint block">Everyone else is turned away at sign-in, whether or not a login exists for them.</span></span>
+      </label>
       <div className="actions-inline">
         <button type="button" className="quiet" disabled={!current.oidc_configured || testOidc.isPending} onClick={() => testOidc.mutate()} title={current.oidc_configured ? "Asks the provider for its configuration with the saved settings" : "Save an issuer, client id, client secret and base URL first"}>
           {testOidc.isPending ? "Checking…" : "Check the provider"}
@@ -799,6 +884,168 @@ function SettingsForm({ current }: { current: SettingsView }) {
         <button type="submit" disabled={save.isPending}>Save settings</button>
       </div>
     </form>
+  );
+}
+
+// ---- groups ----
+
+const ROLE_LABEL: Record<Role, string> = { admin: "Admin", operator: "Operator", viewer: "Viewer" };
+const ROLE_HELP: Record<Role, string> = {
+  admin: "configures whomay: settings, systems, connectors, users and groups",
+  operator: "runs governance: syncs, reviews, requests, leaver cases, owners, and whatever nobody else is set to decide",
+  viewer: "reads everything and acts on what is assigned to them",
+};
+
+function RolePill({ role }: { role: Role }) {
+  return <span className={`pill ${role === "admin" ? "warn" : role === "operator" ? "ok" : ""}`} title={ROLE_HELP[role]}>{ROLE_LABEL[role]}</span>;
+}
+
+function Groups() {
+  const q = useGroups();
+  const [editing, setEditing] = useState<GroupRow | null | "new">(null);
+  const [membersOf, setMembersOf] = useState<GroupRow | null>(null);
+  if (q.isPending) return <Loading what="groups" />;
+  if (q.isError) return <ErrorNotice error={q.error} />;
+  return (
+    <>
+      <p className="lede">
+        A group gives its members a role. An admin {ROLE_HELP.admin}; an operator {ROLE_HELP.operator}; a viewer {ROLE_HELP.viewer}. Name the identity provider's groups that map to each, and every sign-in keeps membership in step.
+      </p>
+      <div className="toolbar">
+        <button onClick={() => setEditing("new")}>Add a group</button>
+        <span className="count">{q.data.length} groups</span>
+      </div>
+      <TableWrap>
+        <thead>
+          <tr><th>Group</th><th>Gives</th><th>Provider groups</th><th className="num">Members</th><th></th></tr>
+        </thead>
+        <tbody>
+          {q.data.length === 0 && <EmptyRow cols={5}>No groups yet. Add one, name the provider group that maps to it, and sign-in does the rest.</EmptyRow>}
+          {q.data.map((g) => (
+            <tr key={g.id}>
+              <td>{g.name}{g.description && <div className="muted small">{g.description}</div>}</td>
+              <td><RolePill role={g.role} /></td>
+              <td className="small">
+                {g.idp_groups.length === 0
+                  ? <span className="muted">None: members are added here</span>
+                  : g.idp_groups.map((n, i) => <span key={n}>{i > 0 && " "}<code>{n}</code></span>)}
+              </td>
+              <td className="num">{g.members}</td>
+              <td className="num actions-inline">
+                <button className="quiet" onClick={() => setMembersOf(g)}>Members</button>
+                <button className="quiet" onClick={() => setEditing(g)}>Edit</button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </TableWrap>
+      {editing !== null && (
+        <GroupForm key={editing === "new" ? "new" : editing.id} existing={editing === "new" ? null : editing} onDone={() => setEditing(null)} />
+      )}
+      {membersOf && <GroupMembers key={membersOf.id} group={membersOf} onDone={() => setMembersOf(null)} />}
+    </>
+  );
+}
+
+function GroupForm({ existing, onDone }: { existing: GroupRow | null; onDone: () => void }) {
+  const [name, setName] = useState(existing?.name ?? "");
+  const [description, setDescription] = useState(existing?.description ?? "");
+  const [role, setRole] = useState<Role>(existing?.role ?? "viewer");
+  const [idp, setIdp] = useState((existing?.idp_groups ?? []).join("\n"));
+  const save = useSaveGroup();
+  const remove = useDeleteGroup();
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const input: GroupInput = {
+      name,
+      description,
+      role,
+      idp_groups: idp.split("\n").map((s) => s.trim()).filter(Boolean),
+    };
+    save.mutate({ id: existing?.id ?? null, input }, { onSuccess: onDone });
+  };
+  return (
+    <form className="form panel" onSubmit={submit}>
+      <h3>{existing ? `Edit ${existing.name}` : "Add a group"}</h3>
+      <label>
+        Name
+        <input type="text" value={name} onChange={(e) => setName(e.target.value)} required placeholder="Security team" />
+      </label>
+      <label>
+        What it is for
+        <input type="text" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Runs the quarterly reviews" />
+      </label>
+      <label>
+        Gives
+        <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
+          {(["viewer", "operator", "admin"] as Role[]).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}: {ROLE_HELP[r]}</option>)}
+        </select>
+      </label>
+      <label>
+        Provider groups, one per line
+        <textarea value={idp} onChange={(e) => setIdp(e.target.value)} rows={3} placeholder="whomay-operators" />
+        <span className="hint">The names (or ids) the identity provider sends in its groups claim. Anyone who signs in with one of them is a member until their next sign-in says otherwise. Case does not matter.</span>
+      </label>
+      {save.isError && <div className="notice bad">{save.error.message}</div>}
+      {remove.isError && <div className="notice bad">{remove.error.message}</div>}
+      <div className="actions">
+        <button type="submit" disabled={save.isPending}>{existing ? "Save changes" : "Add group"}</button>
+        <button type="button" className="quiet" onClick={onDone}>Cancel</button>
+        {existing && (
+          <button
+            type="button"
+            className="quiet danger"
+            style={{ marginLeft: "auto" }}
+            disabled={remove.isPending}
+            onClick={() => {
+              if (window.confirm(`Remove the group ${existing.name}? Its members keep their own roles.`)) remove.mutate(existing.id, { onSuccess: onDone });
+            }}
+          >
+            Remove group
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}
+
+function GroupMembers({ group, onDone }: { group: GroupRow; onDone: () => void }) {
+  const members = useGroupMembers(group.id);
+  const users = useUsers();
+  const add = useAddGroupMember();
+  const remove = useRemoveGroupMember();
+  const [picked, setPicked] = useState("");
+  const candidates = (users.data ?? []).filter((u) => !members.data?.some((m) => m.user_id === u.id));
+  return (
+    <div className="panel">
+      <h3>Members of {group.name}</h3>
+      <p className="muted">Each is {ROLE_LABEL[group.role].toLowerCase()} through this group. One from the identity provider is replaced at their next sign-in by whatever it says then; one added here stays.</p>
+      {members.isPending && <Loading what="members" />}
+      {members.isError && <ErrorNotice error={members.error} />}
+      {members.data && (
+        <TableWrap>
+          <tbody>
+            {members.data.length === 0 && <EmptyRow cols={3}>Nobody yet.</EmptyRow>}
+            {members.data.map((m) => (
+              <tr key={m.user_id}>
+                <td>{m.display_name} <span className="muted">{m.username}</span></td>
+                <td>{m.source === "idp" ? <span className="pill">From the identity provider</span> : <span className="pill">Added here</span>}</td>
+                <td className="num"><button className="quiet" disabled={remove.isPending} onClick={() => remove.mutate({ id: group.id, user_id: m.user_id })}>Remove</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </TableWrap>
+      )}
+      {(add.isError || remove.isError) && <div className="notice bad">{(add.error ?? remove.error)?.message}</div>}
+      <div className="actions-inline" style={{ marginTop: "0.75rem" }}>
+        <select value={picked} onChange={(e) => setPicked(e.target.value)}>
+          <option value="">Add a user…</option>
+          {candidates.map((u) => <option key={u.id} value={u.id}>{u.display_name} ({u.username})</option>)}
+        </select>
+        <button type="button" disabled={!picked || add.isPending} onClick={() => add.mutate({ id: group.id, user_id: picked }, { onSuccess: () => setPicked("") })}>Add</button>
+        <button type="button" className="quiet" onClick={onDone}>Close</button>
+      </div>
+    </div>
   );
 }
 
@@ -821,7 +1068,7 @@ function Users({ me }: { me: UserRow }) {
       </div>
       <TableWrap>
         <thead>
-          <tr><th>Username</th><th>Name</th><th>Is</th><th>Email</th><th>Role</th><th>Status</th><th>Last sign-in</th><th></th></tr>
+          <tr><th>Username</th><th>Name</th><th>Is</th><th>Email</th><th>Role</th><th>Groups</th><th>Status</th><th>Last sign-in</th><th></th></tr>
         </thead>
         <tbody>
           {q.data.map((u) => (
@@ -836,14 +1083,17 @@ function Users({ me }: { me: UserRow }) {
               </td>
               <td>
                 <select
-                  value={u.role}
+                  value={u.own_role}
                   disabled={u.id === me.id}
                   onChange={(e) => update.mutate({ id: u.id, role: e.target.value as Role })}
                 >
                   <option value="admin">Admin</option>
+                  <option value="operator">Operator</option>
                   <option value="viewer">Viewer</option>
                 </select>
+                {u.role !== u.own_role && <div className="muted small">Acts as {ROLE_LABEL[u.role].toLowerCase()}, through a group</div>}
               </td>
+              <td className="muted small">{u.groups.length ? u.groups.join(", ") : "—"}</td>
               <td>{u.disabled ? <StatusPill status="disabled" /> : <StatusPill status="enabled" />}{u.sso && <> <span className="pill" title="Signs in through the identity provider">SSO</span></>}</td>
               <td className="muted"><TimeAgo at={u.last_login_at} /></td>
               <td className="num actions-inline">
@@ -961,7 +1211,7 @@ function UserForm({ onDone }: { onDone: () => void }) {
       <label>Username<input type="text" value={username} onChange={(e) => setUsername(e.target.value)} required autoComplete="off" /></label>
       <label>Name<input type="text" value={displayName} onChange={(e) => setDisplayName(e.target.value)} /></label>
       <label>Password<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={10} autoComplete="new-password" /><span className="hint">At least 10 characters.</span></label>
-      <label>Role<select value={role} onChange={(e) => setRole(e.target.value as Role)}><option value="viewer">Viewer: read everything</option><option value="admin">Admin: also run syncs, manage systems and users</option></select></label>
+      <label>Role<select value={role} onChange={(e) => setRole(e.target.value as Role)}>{(["viewer", "operator", "admin"] as Role[]).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}: {ROLE_HELP[r]}</option>)}</select></label>
       {create.isError && <div className="notice bad">{create.error.message}</div>}
       <div className="actions">
         <button type="submit" disabled={create.isPending}>Add user</button>

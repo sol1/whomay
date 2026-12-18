@@ -35,6 +35,23 @@ pub struct CurrentUser(pub UserRow);
 #[derive(Debug, Clone)]
 pub struct Admin(pub UserRow);
 
+/// The signed-in user, who must be an admin or an operator: someone who
+/// runs governance rather than only taking part in it.
+#[derive(Debug, Clone)]
+pub struct Operator(pub UserRow);
+
+impl<S: Send + Sync> FromRequestParts<S> for Operator {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, ApiError> {
+        let CurrentUser(user) = CurrentUser::from_request_parts(parts, state).await?;
+        if !user.role.operates() {
+            return Err(ApiError::Forbidden);
+        }
+        Ok(Operator(user))
+    }
+}
+
 impl<S: Send + Sync> FromRequestParts<S> for CurrentUser {
     type Rejection = ApiError;
 
@@ -355,7 +372,8 @@ pub async fn update_user(
     Json(body): Json<UpdateUser>,
 ) -> Result<Json<UserRow>, ApiError> {
     let pool = state.pool.as_ref().ok_or(ApiError::NoDatabase)?;
-    if id == admin.0.id && (body.disabled == Some(true) || matches!(body.role, Some(Role::Viewer)))
+    if id == admin.0.id
+        && (body.disabled == Some(true) || matches!(body.role, Some(Role::Viewer | Role::Operator)))
     {
         return Err(ApiError::BadRequest(
             "you cannot disable or demote yourself".into(),

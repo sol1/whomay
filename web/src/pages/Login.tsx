@@ -9,6 +9,7 @@ const REASONS: Record<string, string> = {
   refused: "The identity provider did not let you sign in.",
   expired: "That sign-in took too long or was already used. Try again.",
   provider: "The identity provider could not be reached or answered badly. Try again, or sign in with a password.",
+  no_group: "Your sign-in worked, but none of your groups at the identity provider maps to a whomay group, and this whomay only lets in people who have one. Ask an admin.",
 };
 
 export function LoginPage() {

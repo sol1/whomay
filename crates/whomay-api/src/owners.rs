@@ -10,7 +10,7 @@ use uuid::Uuid;
 use whomay_db::owners::{self, OwnerRow, OwnerSource, OwnerSubject};
 use whomay_db::queries;
 
-use crate::auth::Admin;
+use crate::auth::Operator;
 use crate::{ApiError, AppState, ErrorBody, pool};
 
 /// Who owns something: the rows on it, and the ones that answer for it
@@ -99,7 +99,7 @@ pub struct OwnerChange {
 )]
 pub async fn add_owner(
     State(state): State<AppState>,
-    _admin: Admin,
+    _admin: Operator,
     Json(body): Json<OwnerChange>,
 ) -> Result<Json<OwnerSet>, ApiError> {
     let pool = pool(&state)?;
@@ -129,7 +129,7 @@ pub async fn add_owner(
 )]
 pub async fn remove_owner(
     State(state): State<AppState>,
-    _admin: Admin,
+    _admin: Operator,
     Json(body): Json<OwnerChange>,
 ) -> Result<Json<OwnerSet>, ApiError> {
     let pool = pool(&state)?;

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { useMergePeople, usePerson, useSetManager, type PersonDetail, type UserRow } from "../api/client";
+import { canOperate, useMergePeople, usePerson, useSetManager, type PersonDetail, type UserRow } from "../api/client";
 import { PersonPicker } from "../components/PersonPicker";
 import { StatusPill } from "../components/StatusPill";
 import { TimeAgo, absolute } from "../components/TimeAgo";
@@ -19,7 +19,7 @@ export function PersonPage({ user }: { user: UserRow }) {
   if (q.isPending) return <Loading what="person" />;
   if (q.isError) return <ErrorNotice error={q.error} />;
   const { person, accounts, lines, merged_into, owns, leaver_case } = q.data;
-  const admin = user.role === "admin";
+  const admin = canOperate(user);
   return (
     <>
       <div className="page-head">

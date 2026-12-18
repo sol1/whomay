@@ -252,6 +252,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_groups"];
+        put?: never;
+        post: operations["create_group"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["update_group"];
+        post?: never;
+        delete: operations["delete_group"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["group_members"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{id}/members/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["add_group_member"];
+        post?: never;
+        delete: operations["remove_group_member"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/leavers": {
         parameters: {
             query?: never;
@@ -1189,8 +1253,10 @@ export interface components {
             identity_source?: boolean;
             name: string;
             notes?: string | null;
+            pastes?: components["schemas"]["ConnectorPaste"][];
             provisioning?: boolean;
             settings?: components["schemas"]["ConnectorSetting"][];
+            setup?: string[];
             slug: string;
         };
         /**
@@ -1200,6 +1266,14 @@ export interface components {
          * @enum {string}
          */
         ConnectorKind: "baton";
+        /**
+         * @description Something to paste at the provider while setting up: an app manifest,
+         *     a policy document, a scope list.
+         */
+        ConnectorPaste: {
+            label: string;
+            text: string;
+        };
         ConnectorSetting: {
             help?: string | null;
             /**
@@ -1229,9 +1303,16 @@ export interface components {
             name: string;
             /** @description Anything the admin should know before relying on it. */
             notes?: string | null;
+            /** @description Things to paste at the provider, each with a label. */
+            pastes: components["schemas"]["ConnectorPaste"][];
             /** @description The connector can grant and revoke. */
             provisioning: boolean;
             settings: components["schemas"]["ConnectorSetting"][];
+            /**
+             * @description What to do at the other end before the system here can sync: one
+             *     step per entry, in order.
+             */
+            setup: string[];
             slug: string;
         };
         CreateCampaign: {
@@ -1338,6 +1419,34 @@ export interface components {
             /** Format: date-time */
             since: string;
             status: string;
+        };
+        GroupInput: {
+            description?: string;
+            idp_groups?: string[];
+            name: string;
+            role: components["schemas"]["Role"];
+        };
+        /** @description One member, and how they got there. */
+        GroupMember: {
+            display_name: string;
+            /** @description `manual` (added here) or `idp` (from the last sign-in). */
+            source: string;
+            /** Format: uuid */
+            user_id: string;
+            username: string;
+        };
+        GroupRow: {
+            description: string;
+            /** Format: uuid */
+            id: string;
+            /** @description Names the identity provider sends that make someone a member. */
+            idp_groups: string[];
+            /** Format: int64 */
+            members: number;
+            name: string;
+            /** @description What membership gives. */
+            role: components["schemas"]["Role"];
+            slug: string;
         };
         Health: {
             database: string;
@@ -1809,7 +1918,7 @@ export interface components {
             sent: number;
         };
         /** @enum {string} */
-        Role: "admin" | "viewer";
+        Role: "admin" | "operator" | "viewer";
         /** @description One search result: an account or a resource somewhere. */
         SearchHit: {
             /** @description Login or email for an account; the resource type for a resource. */
@@ -1863,8 +1972,11 @@ export interface components {
             oidc_auto_create?: boolean | null;
             oidc_client_id?: string | null;
             oidc_client_secret?: string | null;
+            oidc_groups_claim?: string | null;
+            oidc_groups_scope?: boolean | null;
             oidc_issuer?: string | null;
             oidc_name?: string | null;
+            oidc_require_group?: boolean | null;
         };
         /** @description What the console sees: every setting, secrets as whether they are set. */
         SettingsView: {
@@ -1884,10 +1996,13 @@ export interface components {
             oidc_client_id?: string | null;
             oidc_client_secret_set: boolean;
             oidc_configured: boolean;
+            oidc_groups_claim: string;
+            oidc_groups_scope: boolean;
             oidc_issuer?: string | null;
             oidc_name?: string | null;
             /** @description Where the identity provider must send the browser back to. */
             oidc_redirect_url?: string | null;
+            oidc_require_group: boolean;
         };
         /** @description The first admin, created from the console while no user exists. */
         Setup: {
@@ -2002,6 +2117,8 @@ export interface components {
             display_name: string;
             /** @description Where notifications go; their person's email when blank. */
             email?: string | null;
+            /** @description The groups they are in, by name. */
+            groups: string[];
             /** Format: uuid */
             id: string;
             /**
@@ -2015,6 +2132,9 @@ export interface components {
             last_login_at?: string | null;
             /** Format: uuid */
             org_id: string;
+            /** @description The role set on the user itself, before groups. */
+            own_role: components["schemas"]["Role"];
+            /** @description What they may do: the highest of their own role and their groups'. */
             role: components["schemas"]["Role"];
             /** @description Signs in through the identity provider. */
             sso: boolean;
@@ -2574,6 +2694,252 @@ export interface operations {
                 content?: never;
             };
             /** @description Unknown or built-in type */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_groups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Groups, with their role, provider names and member counts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupRow"][];
+                };
+            };
+            /** @description Admins only */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_group: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupInput"];
+            };
+        };
+        responses: {
+            /** @description Group created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupRow"];
+                };
+            };
+            /** @description No usable name */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Name taken */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_group: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Group id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupInput"];
+            };
+        };
+        responses: {
+            /** @description Group updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupRow"];
+                };
+            };
+            /** @description Unknown group */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Name taken */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_group: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Group id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Group removed; its members keep their own roles */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown group */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    group_members: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Group id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Members and how each got there */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupMember"][];
+                };
+            };
+            /** @description Unknown group */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    add_group_member: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Group id */
+                id: string;
+                /** @description User id */
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Added; the members now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupMember"][];
+                };
+            };
+            /** @description Unknown group or user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    remove_group_member: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Group id */
+                id: string;
+                /** @description User id */
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed; the members now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupMember"][];
+                };
+            };
+            /** @description Not a member */
             404: {
                 headers: {
                     [name: string]: unknown;

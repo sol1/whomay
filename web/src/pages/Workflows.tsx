@@ -1,5 +1,6 @@
 import { Link, NavLink, Outlet } from "react-router";
 import {
+  canOperate,
   useAwaiting,
   useCampaigns,
   useLeaverCases,
@@ -55,7 +56,7 @@ export function WorkflowsOverview({ user }: { user: UserRow }) {
   return (
     <>
       <Waiting user={user} />
-      <Catalogue admin={user.role === "admin"} />
+      <Catalogue admin={canOperate(user)} />
     </>
   );
 }

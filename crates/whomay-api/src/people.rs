@@ -12,7 +12,7 @@ use whomay_db::org::{self, Duplicate, LineRow, LineSource, OrgNode, PersonRef};
 use whomay_db::queries::{self, AccountWithSystem, PersonRow};
 use whomay_db::users::{self, UserRow};
 
-use crate::auth::Admin;
+use crate::auth::{Admin, Operator};
 use crate::{ApiError, AppState, ErrorBody, org, pool};
 
 #[derive(Deserialize, IntoParams)]
@@ -121,7 +121,7 @@ pub struct SetManager {
 )]
 pub async fn set_manager(
     State(state): State<AppState>,
-    _admin: Admin,
+    _admin: Operator,
     Path(id): Path<Uuid>,
     Json(body): Json<SetManager>,
 ) -> Result<Json<PersonRow>, ApiError> {
@@ -207,7 +207,7 @@ pub struct MergeInto {
 )]
 pub async fn merge(
     State(state): State<AppState>,
-    _admin: Admin,
+    _admin: Operator,
     Path(id): Path<Uuid>,
     Json(body): Json<MergeInto>,
 ) -> Result<Json<PersonRow>, ApiError> {

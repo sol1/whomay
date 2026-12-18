@@ -663,6 +663,335 @@
         }
       }
     },
+    "/api/v1/groups": {
+      "get": {
+        "tags": [
+          "groups"
+        ],
+        "operationId": "list_groups",
+        "responses": {
+          "200": {
+            "description": "Groups, with their role, provider names and member counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GroupRow"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admins only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "groups"
+        ],
+        "operationId": "create_group",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Group created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupRow"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No usable name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{id}": {
+      "put": {
+        "tags": [
+          "groups"
+        ],
+        "operationId": "update_group",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Group id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Group updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupRow"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "groups"
+        ],
+        "operationId": "delete_group",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Group id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Group removed; its members keep their own roles"
+          },
+          "404": {
+            "description": "Unknown group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{id}/members": {
+      "get": {
+        "tags": [
+          "groups"
+        ],
+        "operationId": "group_members",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Group id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Members and how each got there",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GroupMember"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{id}/members/{user_id}": {
+      "put": {
+        "tags": [
+          "groups"
+        ],
+        "operationId": "add_group_member",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Group id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Added; the members now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GroupMember"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown group or user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "groups"
+        ],
+        "operationId": "remove_group_member",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Group id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Removed; the members now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GroupMember"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/leavers": {
       "get": {
         "tags": [
@@ -3603,6 +3932,12 @@
               "null"
             ]
           },
+          "pastes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorPaste"
+            }
+          },
           "provisioning": {
             "type": "boolean"
           },
@@ -3610,6 +3945,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ConnectorSetting"
+            }
+          },
+          "setup": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           },
           "slug": {
@@ -3623,6 +3964,22 @@
         "enum": [
           "baton"
         ]
+      },
+      "ConnectorPaste": {
+        "type": "object",
+        "description": "Something to paste at the provider while setting up: an app manifest,\na policy document, a scope list.",
+        "required": [
+          "label",
+          "text"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
       },
       "ConnectorSetting": {
         "type": "object",
@@ -3670,6 +4027,8 @@
           "identity_source",
           "provisioning",
           "settings",
+          "setup",
+          "pastes",
           "builtin"
         ],
         "properties": {
@@ -3714,6 +4073,13 @@
             ],
             "description": "Anything the admin should know before relying on it."
           },
+          "pastes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorPaste"
+            },
+            "description": "Things to paste at the provider, each with a label."
+          },
           "provisioning": {
             "type": "boolean",
             "description": "The connector can grant and revoke."
@@ -3723,6 +4089,13 @@
             "items": {
               "$ref": "#/components/schemas/ConnectorSetting"
             }
+          },
+          "setup": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What to do at the other end before the system here can sync: one\nstep per entry, in order."
           },
           "slug": {
             "type": "string"
@@ -4019,6 +4392,98 @@
             "format": "date-time"
           },
           "status": {
+            "type": "string"
+          }
+        }
+      },
+      "GroupInput": {
+        "type": "object",
+        "required": [
+          "name",
+          "role"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "idp_groups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          }
+        }
+      },
+      "GroupMember": {
+        "type": "object",
+        "description": "One member, and how they got there.",
+        "required": [
+          "user_id",
+          "username",
+          "display_name",
+          "source"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "description": "`manual` (added here) or `idp` (from the last sign-in)."
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "GroupRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "description",
+          "role",
+          "idp_groups",
+          "members"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "idp_groups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names the identity provider sends that make someone a member."
+          },
+          "members": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role",
+            "description": "What membership gives."
+          },
+          "slug": {
             "type": "string"
           }
         }
@@ -5382,6 +5847,7 @@
         "type": "string",
         "enum": [
           "admin",
+          "operator",
           "viewer"
         ]
       },
@@ -5548,6 +6014,18 @@
               "null"
             ]
           },
+          "oidc_groups_claim": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "oidc_groups_scope": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "oidc_issuer": {
             "type": [
               "string",
@@ -5557,6 +6035,12 @@
           "oidc_name": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "oidc_require_group": {
+            "type": [
+              "boolean",
               "null"
             ]
           }
@@ -5571,6 +6055,9 @@
           "mail_configured",
           "oidc_client_secret_set",
           "oidc_auto_create",
+          "oidc_groups_claim",
+          "oidc_groups_scope",
+          "oidc_require_group",
           "oidc_configured",
           "from_env"
         ],
@@ -5639,6 +6126,12 @@
           "oidc_configured": {
             "type": "boolean"
           },
+          "oidc_groups_claim": {
+            "type": "string"
+          },
+          "oidc_groups_scope": {
+            "type": "boolean"
+          },
           "oidc_issuer": {
             "type": [
               "string",
@@ -5657,6 +6150,9 @@
               "null"
             ],
             "description": "Where the identity provider must send the browser back to."
+          },
+          "oidc_require_group": {
+            "type": "boolean"
           }
         }
       },
@@ -5991,6 +6487,8 @@
           "username",
           "display_name",
           "role",
+          "own_role",
+          "groups",
           "disabled",
           "created_at",
           "sso"
@@ -6012,6 +6510,13 @@
               "null"
             ],
             "description": "Where notifications go; their person's email when blank."
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The groups they are in, by name."
           },
           "id": {
             "type": "string",
@@ -6042,8 +6547,13 @@
             "type": "string",
             "format": "uuid"
           },
+          "own_role": {
+            "$ref": "#/components/schemas/Role",
+            "description": "The role set on the user itself, before groups."
+          },
           "role": {
-            "$ref": "#/components/schemas/Role"
+            "$ref": "#/components/schemas/Role",
+            "description": "What they may do: the highest of their own role and their groups'."
           },
           "sso": {
             "type": "boolean",

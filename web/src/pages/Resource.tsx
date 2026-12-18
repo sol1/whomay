@@ -1,5 +1,5 @@
 import { Link, useParams } from "react-router";
-import { useResource, type UserRow } from "../api/client";
+import { canOperate, useResource, type UserRow } from "../api/client";
 import { Owners } from "../components/Owners";
 import { PathChain } from "../components/PathChain";
 import { TimeAgo } from "../components/TimeAgo";
@@ -35,7 +35,7 @@ export function ResourcePage({ user }: { user: UserRow }) {
             observed since <TimeAgo at={resource.since} />.
             {" "}{entitlements.length} {entitlements.length === 1 ? "entitlement" : "entitlements"}, {holders} {holders === 1 ? "holder" : "holders"} in all.
           </p>
-          <Owners kind="resource" id={resource.id} admin={user.role === "admin"} />
+          <Owners kind="resource" id={resource.id} admin={canOperate(user)} />
           <dl className="facts">
             <dt>Identifier in {system.name}</dt><dd className="muted">{resource.external_id}</dd>
           </dl>

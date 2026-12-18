@@ -125,6 +125,7 @@ enum UserCommand {
 #[derive(ValueEnum, Clone, Copy, Debug)]
 enum RoleArg {
     Admin,
+    Operator,
     Viewer,
 }
 
@@ -132,6 +133,7 @@ impl From<RoleArg> for Role {
     fn from(r: RoleArg) -> Self {
         match r {
             RoleArg::Admin => Role::Admin,
+            RoleArg::Operator => Role::Operator,
             RoleArg::Viewer => Role::Viewer,
         }
     }

@@ -45,6 +45,14 @@ pub struct ConnectorSetting {
     pub placeholder: Option<String>,
 }
 
+/// Something to paste at the provider while setting up: an app manifest,
+/// a policy document, a scope list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ConnectorPaste {
+    pub label: String,
+    pub text: String,
+}
+
 /// What runs the connector. Only Baton binaries so far; a connector
 /// whomay implements itself (a REST client with field mapping) would be
 /// another kind.
@@ -72,6 +80,11 @@ pub struct ConnectorType {
     pub settings: Vec<ConnectorSetting>,
     /// Anything the admin should know before relying on it.
     pub notes: Option<String>,
+    /// What to do at the other end before the system here can sync: one
+    /// step per entry, in order.
+    pub setup: Vec<String>,
+    /// Things to paste at the provider, each with a label.
+    pub pastes: Vec<ConnectorPaste>,
     pub builtin: bool,
 }
 
@@ -93,6 +106,10 @@ pub struct ConnectorInput {
     pub settings: Vec<ConnectorSetting>,
     #[serde(default)]
     pub notes: Option<String>,
+    #[serde(default)]
+    pub setup: Vec<String>,
+    #[serde(default)]
+    pub pastes: Vec<ConnectorPaste>,
 }
 
 fn yes() -> bool {
@@ -116,6 +133,40 @@ fn setting(
     }
 }
 
+/// A Slack app with exactly the bot scopes `baton-slack` reads with.
+const SLACK_MANIFEST: &str = r##"{
+  "display_information": {
+    "name": "whomay",
+    "description": "Reads users, user groups and workspace roles for access governance",
+    "background_color": "#1f7a6e"
+  },
+  "features": {
+    "bot_user": {
+      "display_name": "whomay",
+      "always_online": false
+    }
+  },
+  "oauth_config": {
+    "scopes": {
+      "bot": [
+        "users:read",
+        "users:read.email",
+        "users.profile:read",
+        "team:read",
+        "usergroups:read",
+        "channels:read",
+        "channels:join",
+        "groups:read"
+      ]
+    }
+  },
+  "settings": {
+    "org_deploy_enabled": false,
+    "socket_mode_enabled": false,
+    "token_rotation_enabled": false
+  }
+}"##;
+
 /// The connectors whomay ships and knows the settings of.
 pub fn builtin() -> Vec<ConnectorType> {
     use SettingKind::*;
@@ -135,6 +186,12 @@ pub fn builtin() -> Vec<ConnectorType> {
                 setting(Env, "BATON_ORG_ID", "Organisation id", false, Some("Only for a multi-tenant portal key. Such keys list users but JumpCloud refuses the admin lookup the connector makes for each one, so an organisation key is better.")),
             ],
             notes: None,
+            setup: vec![
+                "In the JumpCloud admin console, make sure you are in the organisation to sync; a multi-tenant portal key will not do.".into(),
+                "Open the admin profile menu (your initials, top right), choose API Key, and generate one. Use an admin whose role is read-only, such as Read Only, unless whomay should grant and revoke here.".into(),
+                "Paste the key as the API key here. Leave the organisation id empty unless the key spans organisations.".into(),
+            ],
+            pastes: vec![],
             builtin: true,
         },
         ConnectorType {
@@ -153,7 +210,14 @@ pub fn builtin() -> Vec<ConnectorType> {
                 setting(Secret, "BATON_MS365_CLIENT_SECRET", "Client secret", true, Some("The secret's value, not its id.")),
                 setting(Config, "graph_profile", "Read managers, titles and departments from Microsoft Graph after each sync", false, Some("Needs User.Read.All, which the connector needs anyway.")),
             ],
-            notes: Some("Register an application in Entra, add a client secret, and grant the application permissions User.Read.All, Group.Read.All and RoleManagement.Read.Directory (the ReadWrite variants for provisioning), then press Grant admin consent.".into()),
+            notes: None,
+            setup: vec![
+                "In the Microsoft Entra admin center, open App registrations and press New registration. Name it whomay, keep it single tenant, and leave the redirect URI empty.".into(),
+                "On the app's Overview page copy the Directory (tenant) ID and the Application (client) ID into the fields here.".into(),
+                "Under Certificates & secrets, add a client secret and copy its Value, not its ID, into the client secret field here; it is shown once.".into(),
+                "Under API permissions, add Microsoft Graph application permissions User.Read.All, Group.Read.All and RoleManagement.Read.Directory (Group.ReadWrite.All and RoleManagement.ReadWrite.Directory if whomay should grant and revoke), then press Grant admin consent.".into(),
+            ],
+            pastes: vec![],
             builtin: true,
         },
         ConnectorType {
@@ -172,6 +236,15 @@ pub fn builtin() -> Vec<ConnectorType> {
                 setting(Flag, "--sso-enabled", "SSO is configured for the Business+ organisation", false, None),
             ],
             notes: Some("Channel membership is not synced: the current release has no channel resource type. Guests who are not in the people source appear as accounts with no person.".into()),
+            setup: vec![
+                "At api.slack.com/apps press Create New App and choose From a manifest. Pick the workspace, replace the manifest with the one below, and press Create.".into(),
+                "Press Install to Workspace (under Install App or OAuth & Permissions) and allow it.".into(),
+                "Copy the Bot User OAuth Token, which starts with xoxb-, into the token field here. On Business+, a user token with the admin scopes goes in the Business+ user token field.".into(),
+            ],
+            pastes: vec![ConnectorPaste {
+                label: "App manifest".into(),
+                text: SLACK_MANIFEST.into(),
+            }],
             builtin: true,
         },
         ConnectorType {
@@ -186,6 +259,8 @@ pub fn builtin() -> Vec<ConnectorType> {
             provisioning: true,
             settings: vec![],
             notes: None,
+            setup: vec![],
+            pastes: vec![],
             builtin: true,
         },
     ]
@@ -202,12 +277,14 @@ pub fn for_binary<'a>(types: &'a [ConnectorType], binary: &str) -> Option<&'a Co
     types.iter().find(|t| basename(&t.binary) == base)
 }
 
-const COLUMNS: &str = "id, slug, name, description, binary_name, docs_url, identity_source, provisioning, settings, notes";
+const COLUMNS: &str = "id, slug, name, description, binary_name, docs_url, identity_source, provisioning, settings, notes, setup, pastes";
 
 fn from_row(row: &sqlx::postgres::PgRow) -> sqlx::Result<ConnectorType> {
     let settings: serde_json::Value = row.try_get("settings")?;
     let settings =
         serde_json::from_value(settings).map_err(|e| sqlx::Error::Decode(Box::new(e)))?;
+    let pastes: serde_json::Value = row.try_get("pastes")?;
+    let pastes = serde_json::from_value(pastes).map_err(|e| sqlx::Error::Decode(Box::new(e)))?;
     Ok(ConnectorType {
         id: Some(row.try_get("id")?),
         slug: row.try_get("slug")?,
@@ -220,6 +297,8 @@ fn from_row(row: &sqlx::postgres::PgRow) -> sqlx::Result<ConnectorType> {
         provisioning: row.try_get("provisioning")?,
         settings,
         notes: row.try_get("notes")?,
+        setup: row.try_get("setup")?,
+        pastes,
         builtin: false,
     })
 }
@@ -253,8 +332,8 @@ pub async fn create_custom(
     input: &ConnectorInput,
 ) -> sqlx::Result<ConnectorType> {
     let sql = format!(
-        "insert into connector_type (org_id, slug, name, description, binary_name, docs_url, identity_source, provisioning, settings, notes)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        "insert into connector_type (org_id, slug, name, description, binary_name, docs_url, identity_source, provisioning, settings, notes, setup, pastes)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
          returning {COLUMNS}"
     );
     let row = sqlx::query(sqlx::AssertSqlSafe(sql))
@@ -268,6 +347,8 @@ pub async fn create_custom(
         .bind(input.provisioning)
         .bind(serde_json::to_value(&input.settings).unwrap_or_default())
         .bind(&input.notes)
+        .bind(&input.setup)
+        .bind(serde_json::to_value(&input.pastes).unwrap_or_default())
         .fetch_one(pool)
         .await?;
     from_row(&row)
@@ -282,7 +363,7 @@ pub async fn update_custom(
     let sql = format!(
         "update connector_type
             set name = $2, description = $3, binary_name = $4, docs_url = $5, identity_source = $6,
-                provisioning = $7, settings = $8, notes = $9, updated_at = now()
+                provisioning = $7, settings = $8, notes = $9, setup = $10, pastes = $11, updated_at = now()
           where id = $1
          returning {COLUMNS}"
     );
@@ -296,6 +377,8 @@ pub async fn update_custom(
         .bind(input.provisioning)
         .bind(serde_json::to_value(&input.settings).unwrap_or_default())
         .bind(&input.notes)
+        .bind(&input.setup)
+        .bind(serde_json::to_value(&input.pastes).unwrap_or_default())
         .fetch_optional(pool)
         .await?
         .as_ref()

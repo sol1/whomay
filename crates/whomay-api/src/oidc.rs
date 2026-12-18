@@ -31,6 +31,7 @@ use serde::Deserialize;
 use tokio::sync::RwLock;
 use whomay_db::PgPool;
 use whomay_db::auth::new_session_token;
+use whomay_db::groups;
 use whomay_db::settings::{self, Settings};
 use whomay_db::users;
 
@@ -47,6 +48,12 @@ pub struct OidcConfig {
     pub name: String,
     /// Create a viewer login for anyone the people source knows.
     pub auto_create: bool,
+    /// The claim that carries the provider's groups.
+    pub groups_claim: String,
+    /// Ask for the `groups` scope.
+    pub groups_scope: bool,
+    /// Turn away anyone no group maps.
+    pub require_group: bool,
 }
 
 impl OidcConfig {
@@ -70,6 +77,9 @@ impl OidcConfig {
             redirect_url: format!("{}/api/v1/auth/oidc/callback", base.trim_end_matches('/')),
             name: o.display_name(),
             auto_create: o.auto_create,
+            groups_claim: o.claim_name(),
+            groups_scope: o.groups_scope,
+            require_group: o.require_group,
         }))
     }
 }
@@ -188,7 +198,7 @@ pub async fn oidc_start(State(state): State<AppState>) -> Result<Response, ApiEr
         }
     };
     let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
-    let (url, csrf, nonce) = client
+    let mut request = client
         .authorize_url(
             CoreAuthenticationFlow::AuthorizationCode,
             CsrfToken::new_random,
@@ -196,8 +206,11 @@ pub async fn oidc_start(State(state): State<AppState>) -> Result<Response, ApiEr
         )
         .add_scope(Scope::new("email".into()))
         .add_scope(Scope::new("profile".into()))
-        .set_pkce_challenge(challenge)
-        .url();
+        .set_pkce_challenge(challenge);
+    if config.groups_scope {
+        request = request.add_scope(Scope::new("groups".into()));
+    }
+    let (url, csrf, nonce) = request.url();
     // Attempts older than this are abandoned.
     sqlx::query("delete from oidc_login where created_at < now() - interval '15 minutes'")
         .execute(pool)
@@ -304,6 +317,17 @@ pub async fn oidc_callback(
         .and_then(|n| n.get(None))
         .map(|n| n.to_string());
 
+    // The provider's groups, from the token that was just verified.
+    let sent = groups_in_claim(id_token, &config.groups_claim);
+    let mapped = groups::matching_claims(pool, org, &sent).await?;
+    if config.require_group && mapped.is_empty() {
+        tracing::warn!(
+            subject,
+            claims = sent.len(),
+            "sign-in refused: no group maps"
+        );
+        return Ok(back_with("no_group"));
+    }
     let user = find_or_create(pool, org, &config, &subject, email.as_deref(), name).await?;
     let user = match user {
         Ok(u) => u,
@@ -311,6 +335,11 @@ pub async fn oidc_callback(
     };
     if user.disabled {
         return Ok(back_with("disabled"));
+    }
+    let ids: Vec<uuid::Uuid> = mapped.iter().map(|g| g.id).collect();
+    groups::set_idp_memberships(pool, user.id, &ids).await?;
+    if !mapped.is_empty() {
+        tracing::info!(user = %user.username, groups = ?mapped.iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), "groups from the identity provider");
     }
     let (token, hash) = new_session_token();
     users::create_session(pool, user.id, &hash, SESSION_TTL).await?;
@@ -321,6 +350,33 @@ pub async fn oidc_callback(
     );
     *response.status_mut() = StatusCode::SEE_OTHER;
     Ok(response)
+}
+
+/// The values of one claim in a verified ID token, as a list: a JSON
+/// array of strings, or one string. The token's signature was checked by
+/// the caller; this only reads a claim the library has no field for.
+fn groups_in_claim<T: serde::Serialize>(id_token: &T, claim: &str) -> Vec<String> {
+    let Ok(serde_json::Value::String(jwt)) = serde_json::to_value(id_token) else {
+        return Vec::new();
+    };
+    let Some(payload) = jwt.split('.').nth(1) else {
+        return Vec::new();
+    };
+    use base64::Engine;
+    let Ok(bytes) = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(payload) else {
+        return Vec::new();
+    };
+    let Ok(claims) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return Vec::new();
+    };
+    match claims.get(claim) {
+        Some(serde_json::Value::Array(items)) => items
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect(),
+        Some(serde_json::Value::String(one)) => vec![one.clone()],
+        _ => Vec::new(),
+    }
 }
 
 /// The user for a verified sign-in, or the reason there is none.
@@ -373,4 +429,29 @@ async fn find_or_create(
     .await?;
     tracing::info!(user = %user.username, "viewer created from the identity provider");
     Ok(Ok(user))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::groups_in_claim;
+    use base64::Engine;
+
+    fn token(payload: serde_json::Value) -> String {
+        let b64 = |s: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(s);
+        format!(
+            "{}.{}.{}",
+            b64(br#"{"alg":"none"}"#),
+            b64(payload.to_string().as_bytes()),
+            b64(b"sig")
+        )
+    }
+
+    #[test]
+    fn groups_come_from_a_list_or_a_string_and_any_claim_name() {
+        let t = token(serde_json::json!({"sub": "x", "groups": ["Ops", "Admins"], "roles": "one"}));
+        assert_eq!(groups_in_claim(&t, "groups"), vec!["Ops", "Admins"]);
+        assert_eq!(groups_in_claim(&t, "roles"), vec!["one"]);
+        assert!(groups_in_claim(&t, "missing").is_empty());
+        assert!(groups_in_claim(&"not a token".to_string(), "groups").is_empty());
+    }
 }

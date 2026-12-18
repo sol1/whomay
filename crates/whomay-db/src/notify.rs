@@ -62,7 +62,7 @@ fn from_row(r: &sqlx::postgres::PgRow) -> Notification {
 pub enum Recipient {
     Person(Uuid),
     User(Uuid),
-    /// Every enabled admin user.
+    /// Every enabled admin or operator, by their own role or a group's.
     Admins,
 }
 
@@ -111,7 +111,10 @@ pub async fn enqueue(
         Recipient::Admins => sqlx::query(
             "select u.id, coalesce(u.email, i.primary_email) as email, u.identity_id
                from app_user u left join identity i on i.id = u.identity_id
-              where u.org_id = $1 and u.role = 'admin' and u.disabled_at is null",
+              where u.org_id = $1 and u.disabled_at is null
+                and (u.role in ('admin', 'operator')
+                     or exists (select 1 from app_user_group ug join app_group g on g.id = ug.group_id
+                                 where ug.user_id = u.id and g.role in ('admin', 'operator')))",
         )
         .bind(org_id)
         .fetch_all(pool)

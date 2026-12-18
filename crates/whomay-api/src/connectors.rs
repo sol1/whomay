@@ -233,6 +233,21 @@ fn normalise(
     input.description = input.description.trim().to_string();
     input.docs_url = input.docs_url.filter(|u| !u.trim().is_empty());
     input.notes = input.notes.filter(|n| !n.trim().is_empty());
+    input.setup = input
+        .setup
+        .iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    input.pastes = input
+        .pastes
+        .iter()
+        .map(|p| whomay_db::connectors::ConnectorPaste {
+            label: p.label.trim().to_string(),
+            text: p.text.trim().to_string(),
+        })
+        .filter(|p| !p.label.is_empty() && !p.text.is_empty())
+        .collect();
     let mut keys = Vec::new();
     for s in &mut input.settings {
         s.key = s.key.trim().to_string();

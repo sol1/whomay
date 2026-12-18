@@ -55,6 +55,12 @@ pub struct OidcSettings {
     pub name: Option<String>,
     /// Create a viewer login for anyone the people source knows.
     pub auto_create: bool,
+    /// The claim that carries the provider's groups; `groups` when unset.
+    pub groups_claim: Option<String>,
+    /// Ask for the `groups` scope (JumpCloud, Okta); off for Entra.
+    pub groups_scope: bool,
+    /// Turn away anyone no group maps.
+    pub require_group: bool,
 }
 
 impl OidcSettings {
@@ -64,6 +70,10 @@ impl OidcSettings {
 
     pub fn display_name(&self) -> String {
         self.name.clone().unwrap_or_else(|| "single sign-on".into())
+    }
+
+    pub fn claim_name(&self) -> String {
+        self.groups_claim.clone().unwrap_or_else(|| "groups".into())
     }
 }
 
@@ -242,6 +252,15 @@ pub async fn load(pool: &PgPool, org_id: Uuid) -> sqlx::Result<Settings> {
                 .get("oidc.auto_create")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(true),
+            groups_claim: string(&m, "oidc.groups_claim"),
+            groups_scope: m
+                .get("oidc.groups_scope")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true),
+            require_group: m
+                .get("oidc.require_group")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
         },
         from_env,
     })
@@ -264,6 +283,9 @@ pub struct SettingsView {
     pub oidc_client_secret_set: bool,
     pub oidc_name: Option<String>,
     pub oidc_auto_create: bool,
+    pub oidc_groups_claim: String,
+    pub oidc_groups_scope: bool,
+    pub oidc_require_group: bool,
     pub oidc_configured: bool,
     /// Where the identity provider must send the browser back to.
     pub oidc_redirect_url: Option<String>,
@@ -287,6 +309,9 @@ impl From<&Settings> for SettingsView {
             oidc_client_secret_set: s.oidc.client_secret.is_some(),
             oidc_name: s.oidc.name.clone(),
             oidc_auto_create: s.oidc.auto_create,
+            oidc_groups_claim: s.oidc.claim_name(),
+            oidc_groups_scope: s.oidc.groups_scope,
+            oidc_require_group: s.oidc.require_group,
             oidc_configured: s.oidc.configured() && s.base_url.is_some(),
             oidc_redirect_url: s.redirect_url(),
             from_env: s.from_env.clone(),
@@ -331,6 +356,12 @@ pub struct SettingsPatch {
     pub oidc_name: Option<Option<String>>,
     #[serde(default, deserialize_with = "some")]
     pub oidc_auto_create: Option<Option<bool>>,
+    #[serde(default, deserialize_with = "some")]
+    pub oidc_groups_claim: Option<Option<String>>,
+    #[serde(default, deserialize_with = "some")]
+    pub oidc_groups_scope: Option<Option<bool>>,
+    #[serde(default, deserialize_with = "some")]
+    pub oidc_require_group: Option<Option<bool>>,
 }
 
 impl SettingsPatch {
@@ -384,6 +415,15 @@ impl SettingsPatch {
         }
         if let Some(v) = &self.oidc_auto_create {
             out.push(("oidc.auto_create", v.map(|b| json!(b))));
+        }
+        if let Some(v) = text(&self.oidc_groups_claim) {
+            out.push(("oidc.groups_claim", v));
+        }
+        if let Some(v) = &self.oidc_groups_scope {
+            out.push(("oidc.groups_scope", v.map(|b| json!(b))));
+        }
+        if let Some(v) = &self.oidc_require_group {
+            out.push(("oidc.require_group", v.map(|b| json!(b))));
         }
         out
     }

@@ -9,7 +9,12 @@ use uuid::Uuid;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
+    /// Configures whomay: settings, systems, connectors, users, groups.
     Admin,
+    /// Runs governance: syncs, campaigns, cases, owners, and whatever
+    /// nobody else is set to decide.
+    Operator,
+    /// Reads everything and acts on what is assigned to them.
     Viewer,
 }
 
@@ -17,6 +22,7 @@ impl Role {
     pub fn as_str(self) -> &'static str {
         match self {
             Role::Admin => "admin",
+            Role::Operator => "operator",
             Role::Viewer => "viewer",
         }
     }
@@ -24,9 +30,32 @@ impl Role {
     pub fn parse(s: &str) -> Option<Role> {
         match s {
             "admin" => Some(Role::Admin),
+            "operator" => Some(Role::Operator),
             "viewer" => Some(Role::Viewer),
             _ => None,
         }
+    }
+
+    /// Higher wins when a user has several.
+    pub fn rank(self) -> i32 {
+        match self {
+            Role::Admin => 3,
+            Role::Operator => 2,
+            Role::Viewer => 1,
+        }
+    }
+
+    pub fn from_rank(rank: i32) -> Role {
+        match rank {
+            3 => Role::Admin,
+            2 => Role::Operator,
+            _ => Role::Viewer,
+        }
+    }
+
+    /// Admins and operators run governance.
+    pub fn operates(self) -> bool {
+        matches!(self, Role::Admin | Role::Operator)
     }
 }
 
@@ -37,7 +66,12 @@ pub struct UserRow {
     pub org_id: Uuid,
     pub username: String,
     pub display_name: String,
+    /// What they may do: the highest of their own role and their groups'.
     pub role: Role,
+    /// The role set on the user itself, before groups.
+    pub own_role: Role,
+    /// The groups they are in, by name.
+    pub groups: Vec<String>,
     pub disabled: bool,
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_login_at: Option<OffsetDateTime>,
@@ -57,15 +91,22 @@ pub struct UserRow {
 const USER_COLUMNS: &str =
     "u.id, u.org_id, u.username, u.display_name, u.role::text as role, u.disabled_at,
     u.last_login_at, u.created_at, u.identity_id, u.email, (u.oidc_subject is not null) as sso,
-    (select i.display_name from identity i where i.id = u.identity_id) as identity_name";
+    (select i.display_name from identity i where i.id = u.identity_id) as identity_name,
+    (select coalesce(max(case g.role when 'admin' then 3 when 'operator' then 2 else 1 end), 0)
+       from app_user_group ug join app_group g on g.id = ug.group_id where ug.user_id = u.id) as group_rank,
+    (select coalesce(array_agg(g.name order by g.name), '{}')
+       from app_user_group ug join app_group g on g.id = ug.group_id where ug.user_id = u.id) as group_names";
 
 fn user_from(r: &sqlx::postgres::PgRow) -> UserRow {
+    let own_role = Role::parse(r.get::<String, _>("role").as_str()).unwrap_or(Role::Viewer);
     UserRow {
         id: r.get("id"),
         org_id: r.get("org_id"),
         username: r.get("username"),
         display_name: r.get("display_name"),
-        role: Role::parse(r.get::<String, _>("role").as_str()).unwrap_or(Role::Viewer),
+        role: Role::from_rank(own_role.rank().max(r.get::<i32, _>("group_rank"))),
+        own_role,
+        groups: r.get("group_names"),
         disabled: r.get::<Option<OffsetDateTime>, _>("disabled_at").is_some(),
         last_login_at: r.get("last_login_at"),
         created_at: r.get("created_at"),

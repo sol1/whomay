@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { UNAUTHORIZED_EVENT, useLogout, useMe } from "./api/client";
+import { isAdmin, UNAUTHORIZED_EVENT, useLogout, useMe } from "./api/client";
 import { SearchForm } from "./components/SearchForm";
 import { HomePage } from "./pages/Home";
 import { SystemPage } from "./pages/System";
@@ -52,7 +52,7 @@ export default function App() {
             <NavLink to="/" end>Systems</NavLink>
             <NavLink to="/people">People</NavLink>
             <WorkflowsLink />
-            {user.role === "admin" && <NavLink to="/admin">Admin</NavLink>}
+            {isAdmin(user) && <NavLink to="/admin">Admin</NavLink>}
           </nav>
           {pathname !== "/" && <SearchForm key={pathname} />}
           <div className="whoami">

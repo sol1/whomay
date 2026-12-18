@@ -9,9 +9,8 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 use whomay_db::reviews::{self, Campaign, Decision, ReviewItem, ReviewKind};
-use whomay_db::users::Role;
 
-use crate::auth::{Admin, CurrentUser};
+use crate::auth::{CurrentUser, Operator};
 use crate::{ApiError, AppState, ErrorBody, org, pool};
 
 #[utoipa::path(
@@ -52,7 +51,7 @@ pub struct CreateCampaign {
 )]
 pub async fn create_campaign(
     State(state): State<AppState>,
-    admin: Admin,
+    admin: Operator,
     Json(body): Json<CreateCampaign>,
 ) -> Result<(StatusCode, Json<Campaign>), ApiError> {
     let pool = pool(&state)?;
@@ -155,7 +154,7 @@ pub async fn my_reviews(
 )]
 pub async fn close_campaign(
     State(state): State<AppState>,
-    admin: Admin,
+    admin: Operator,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Campaign>, ApiError> {
     let pool = pool(&state)?;
@@ -207,7 +206,7 @@ pub async fn decide_items(
         ));
     }
     // Admins decide anything; everyone else only what is assigned to them.
-    let only = if user.0.role == Role::Admin {
+    let only = if user.0.role.operates() {
         None
     } else {
         match user.0.identity_id {
@@ -237,7 +236,7 @@ pub async fn decide_items(
 )]
 pub async fn revoke_item(
     State(state): State<AppState>,
-    admin: Admin,
+    admin: Operator,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ReviewItem>, ApiError> {
     let pool = pool(&state)?;

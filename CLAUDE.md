@@ -51,8 +51,14 @@ workspace, PostgreSQL, web frontend. Pre-alpha.
   operations by function name, so `reviews::list` and `requests::list`
   would overwrite each other in the document.
 - Auth: local users in `app_user`, argon2id hashes, session cookie
-  `whomay_session` (hash stored). Handlers take `CurrentUser` or `Admin`
-  extractors; utoipa cannot parse destructured arguments, so bind them as
+  `whomay_session` (hash stored). Three roles: admin configures,
+  operator runs governance, viewer reads and acts on their own queue.
+  Handlers take `CurrentUser`, `Operator` (admin or operator) or `Admin`
+  extractors; in-handler checks use `Role::operates`; the console uses
+  `canOperate` and `isAdmin`. `UserRow.role` is the effective role (own
+  role or the highest of their groups'); groups live in `app_group` and
+  map to identity-provider groups at sign-in (`whomay_db::groups`,
+  ADR-0015). utoipa cannot parse destructured arguments, so bind them as
   `user: CurrentUser` and use `user.0`.
 - `crates/whomay-server`, `crates/whomay-agent`: binaries.
 - `migrations/`: numbered plain SQL. Never edit a migration after it is

@@ -1,6 +1,6 @@
 import { Suspense, lazy, useState } from "react";
 import { Link, useParams } from "react-router";
-import { useAccountAccess, useClassifyAccount, useLinkIdentity, usePerson, type Schemas, type UserRow } from "../api/client";
+import { canOperate, useAccountAccess, useClassifyAccount, useLinkIdentity, usePerson, type Schemas, type UserRow } from "../api/client";
 import { PersonPicker } from "../components/PersonPicker";
 
 type EffectiveAccess = Schemas["EffectiveAccess"];
@@ -74,8 +74,8 @@ export function AccountPage({ user }: { user: UserRow }) {
           <p className="subtitle">
             {str("primary_email") || str("login") ? <>Account <b>{str("primary_email") || str("login")}</b> in</> : <>Account in</>} <Link to={`/systems/${system.slug}`}>{system.name}</Link>.
           </p>
-          <PersonLink accountId={account.id} identityId={account.identity_id ?? null} manual={attrs.identity_link === "manual"} admin={user.role === "admin"} />
-          <ClassificationLine account={account} admin={user.role === "admin"} />
+          <PersonLink accountId={account.id} identityId={account.identity_id ?? null} manual={attrs.identity_link === "manual"} admin={canOperate(user)} />
+          <ClassificationLine account={account} admin={canOperate(user)} />
           <dl className="facts">
             {str("login") && <><dt>Login</dt><dd>{str("login")}</dd></>}
             {str("primary_email") && <><dt>Email</dt><dd>{str("primary_email")}</dd></>}

@@ -1,5 +1,6 @@
 import { Link, NavLink, useParams, useSearchParams } from "react-router";
 import {
+  canOperate,
   useAccounts,
   useGrants,
   useResources,
@@ -44,7 +45,7 @@ export function SystemPage({ user }: { user: UserRow }) {
             {system.connector ? <>Observed by <b>{system.connector}</b>. </> : "No connector configured. "}
             {system.accounts.toLocaleString()} accounts, {system.grants.toLocaleString()} current grants.
           </p>
-          <Owners kind="system" id={system.id} admin={user.role === "admin"} />
+          <Owners kind="system" id={system.id} admin={canOperate(user)} />
         </div>
         <div>
           <StatusPill status={system.last_sync?.status} />{" "}

@@ -9,10 +9,9 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 use whomay_db::requests::{self, Request, Scope};
-use whomay_db::users::Role;
 use whomay_db::{org as orgq, queries};
 
-use crate::auth::{Admin, CurrentUser};
+use crate::auth::{CurrentUser, Operator};
 use crate::{ApiError, AppState, ErrorBody, org, pool};
 
 #[derive(Deserialize, IntoParams)]
@@ -34,7 +33,7 @@ pub async fn list_requests(
     Query(q): Query<ListQuery>,
 ) -> Result<Json<Vec<Request>>, ApiError> {
     let pool = pool(&state)?;
-    let scope = if q.all && user.0.role == Role::Admin {
+    let scope = if q.all && user.0.role.operates() {
         Scope::All
     } else {
         Scope::Mine {
@@ -59,7 +58,7 @@ pub async fn awaiting_requests(
         Some(me) => requests::awaiting(pool, me).await?,
         None => vec![],
     };
-    if user.0.role == Role::Admin {
+    if user.0.role.operates() {
         for r in requests::awaiting_admins(pool, org(&state)?).await? {
             if !out.iter().any(|x| x.id == r.id) {
                 out.push(r);
@@ -117,7 +116,7 @@ pub async fn create_request(
         return Err(ApiError::NotFound(format!("person {target}")));
     }
     // Yourself, your reports, or anyone as an admin.
-    let allowed = user.0.role == Role::Admin
+    let allowed = user.0.role.operates()
         || Some(target) == me
         || (me.is_some() && person.manager.as_ref().map(|m| m.id) == me);
     if !allowed {
@@ -264,7 +263,7 @@ pub async fn approve_request(
     Json(body): Json<Approve>,
 ) -> Result<Json<Request>, ApiError> {
     let pool = pool(&state)?;
-    let admin = user.0.role == Role::Admin;
+    let admin = user.0.role.operates();
     if user.0.identity_id.is_none() && !admin {
         return Err(ApiError::Forbidden);
     }
@@ -316,7 +315,7 @@ pub struct Fulfil {
 )]
 pub async fn fulfil_request(
     State(state): State<AppState>,
-    admin: Admin,
+    admin: Operator,
     Path(id): Path<Uuid>,
     Json(body): Json<Fulfil>,
 ) -> Result<Json<Request>, ApiError> {
@@ -377,7 +376,7 @@ pub async fn cancel_request(
     Path(id): Path<Uuid>,
 ) -> Result<Json<Request>, ApiError> {
     let pool = pool(&state)?;
-    let only = (user.0.role != Role::Admin).then_some(user.0.id);
+    let only = (!user.0.role.operates()).then_some(user.0.id);
     if !requests::cancel(pool, id, only).await? {
         return Err(ApiError::NotFound("an open request of yours".into()));
     }

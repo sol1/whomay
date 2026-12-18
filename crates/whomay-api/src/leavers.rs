@@ -9,9 +9,8 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 use whomay_db::leavers::{self, ItemAction, LeaverCase, LeaverItem};
-use whomay_db::users::Role;
 
-use crate::auth::{Admin, CurrentUser};
+use crate::auth::{CurrentUser, Operator};
 use crate::{ApiError, AppState, ErrorBody, org, pool};
 
 #[derive(Deserialize, IntoParams)]
@@ -54,7 +53,7 @@ pub async fn my_leaver_items(
         Some(me) => leavers::open_items(pool, org_id, Some(me)).await?,
         None => vec![],
     };
-    if user.0.role == Role::Admin {
+    if user.0.role.operates() {
         out.extend(leavers::open_items(pool, org_id, None).await?);
     }
     Ok(Json(out))
@@ -105,7 +104,7 @@ pub struct CloseCase {
 )]
 pub async fn close_case(
     State(state): State<AppState>,
-    admin: Admin,
+    admin: Operator,
     Path(id): Path<Uuid>,
     Json(body): Json<CloseCase>,
 ) -> Result<Json<LeaverCase>, ApiError> {
@@ -157,7 +156,7 @@ pub async fn act_on_item(
         ));
     }
     // Admins act on anything; everyone else only on what is theirs.
-    let only = if user.0.role == Role::Admin {
+    let only = if user.0.role.operates() {
         None
     } else {
         match user.0.identity_id {
@@ -187,7 +186,7 @@ pub async fn act_on_item(
 async fn revoke(
     pool: &whomay_db::PgPool,
     item: &LeaverItem,
-    admin: &Admin,
+    admin: &Operator,
 ) -> Result<(), ApiError> {
     let Some(grant_id) = item.grant_id else {
         return Err(ApiError::BadRequest(
@@ -238,7 +237,7 @@ async fn revoke(
 )]
 pub async fn revoke_leaver_item(
     State(state): State<AppState>,
-    admin: Admin,
+    admin: Operator,
     Path(id): Path<Uuid>,
 ) -> Result<Json<LeaverItem>, ApiError> {
     let pool = pool(&state)?;
@@ -274,7 +273,7 @@ pub struct RevokedAll {
 )]
 pub async fn revoke_case(
     State(state): State<AppState>,
-    admin: Admin,
+    admin: Operator,
     Path(id): Path<Uuid>,
 ) -> Result<Json<RevokedAll>, ApiError> {
     let pool = pool(&state)?;

@@ -51,7 +51,10 @@ requests, approvals, certification campaigns, policy and simulation.
   (JumpCloud, Entra ID, Okta and the like), creating a viewer login for
   anyone the people source knows. Roles stay whomay's to give.
 - Scheduled syncs per system, with stale warnings, plus manual runs.
-- A web console with local login and two roles (admin, viewer): systems and
+- A web console with local login and three roles (admin configures,
+  operator runs governance, viewer reads and acts on their own queue),
+  and groups that carry a role and map to the identity provider's groups,
+  so single sign-on decides who may do what in whomay: systems and
   their syncs, people, accounts, resources, grants, and for any account or
   resource the answer to "who may, and how", every path direct and through
   groups, as a table and as a graph. Reviews, requests and leaver cases
@@ -133,8 +136,11 @@ system is built from the connector you pick: it asks for what that
 connector reads, offers its options, and allows provisioning only where
 the connector can do it. Admin, Connectors lists what the image ships,
 with versions, and lets you define a type for any other Baton connector
-(its binary, the variables it reads, its flags) so systems using it get
-the same form. ADR-0013 and ADR-0014.
+(its binary, the variables it reads, its flags, the steps to take at the
+provider and anything to paste there, such as an app manifest or a policy
+document) so systems using it get the same form. The built-in types carry
+those steps too: Slack's includes an app manifest with exactly the scopes
+it needs. ADR-0013 and ADR-0014.
 
 ## Microsoft Entra ID
 
@@ -223,6 +229,14 @@ database with secrets encrypted (ADR-0014):
   and scopes openid, email and profile; "Check the provider" runs
   discovery. Roles stay whomay's to give.
 
+Under Admin, Groups, a group gives its members a role and names the
+provider groups that map to it. At each sign-in the person's
+provider-sourced memberships are replaced by the groups that name one of
+the claims (the claim is `groups` unless told otherwise; JumpCloud and
+Okta need the groups scope asked for, Entra does not). Members added by
+hand stay. A setting turns away anyone no group maps. A user's role is
+the highest of their own and their groups'. ADR-0015.
+
 Each takes effect without a restart. The environment is a fallback for
 deployments that prefer it (`WHOMAY_BASE_URL`, `WHOMAY_SMTP_URL`,
 `WHOMAY_MAIL_FROM`, `WHOMAY_OIDC_ISSUER`, `WHOMAY_OIDC_CLIENT_ID`,
@@ -249,6 +263,7 @@ deployments that prefer it (`WHOMAY_BASE_URL`, `WHOMAY_SMTP_URL`,
 | `GET`/`PUT /api/v1/settings`, `POST /settings/mail/test`, `/settings/oidc/test` | the console's settings: base URL, mail, single sign-on; secrets as whether set; send a test message; run provider discovery (admin) |
 | `GET`/`PUT /api/v1/systems/{slug}/settings` | a system's connector variables held in the console, secret values withheld (admin) |
 | `POST /api/v1/auth/setup` | the first admin, while no user exists |
+| `GET`/`POST /api/v1/groups`, `PUT`/`DELETE /groups/{id}`, `GET /groups/{id}/members`, `PUT`/`DELETE /groups/{id}/members/{user_id}` | groups, their role and provider names, and their members (admin) |
 | `GET /api/v1/connectors`, `/connectors/check` | connector types, whether each binary is present and which settings the environment carries (admin) |
 | `POST /api/v1/connectors`, `PUT`/`DELETE /connectors/{id}` | define, change or remove an organisation's own connector type (admin) |
 | `GET /api/v1/leavers`, `/leavers/{id}`, `/leavers/mine` | leaver cases, their items, and the items waiting on the signed-in user |

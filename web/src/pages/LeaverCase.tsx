@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import {
+  canOperate,
   useCloseLeaverCase,
   useLeaverCase,
   useRevokeLeaverCase,
@@ -21,7 +22,7 @@ export function LeaverCasePage({ user }: { user: UserRow }) {
   if (q.isPending) return <Loading what="leaver case" />;
   if (q.isError) return <ErrorNotice error={q.error} />;
   const { case: c, items } = q.data;
-  const admin = user.role === "admin";
+  const admin = canOperate(user);
   const me = user.identity_id ?? null;
   const revocable = items.filter((i) => !i.cleared && !i.action && i.provisionable).length;
   const byAccount = new Map<string, LeaverItem[]>();

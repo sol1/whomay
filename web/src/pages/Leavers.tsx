@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import {
+  canOperate,
   useActOnLeaverItem,
   useLeaverCases,
   useMyLeaverItems,
@@ -122,7 +123,7 @@ export function ItemActions({ i, admin, mine }: { i: LeaverItem; admin: boolean;
 
 function Mine({ user }: { user: UserRow }) {
   const q = useMyLeaverItems();
-  const admin = user.role === "admin";
+  const admin = canOperate(user);
   if (q.isPending || q.isError || q.data.length === 0) return null;
   const byPerson = new Map<string, LeaverItem[]>();
   for (const i of q.data) {

@@ -1081,3 +1081,62 @@ label.inline.check.small {
   font-size: 0.9rem;
   font-weight: 400;
 }
+
+/* Setup help under a connector: steps, and things to paste at the provider. */
+
+details.setup {
+  border-left: 3px solid var(--may);
+  background: var(--surface);
+  padding: 0.6rem 1rem;
+  font-weight: 400;
+}
+
+details.setup summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+
+details.setup ol {
+  margin: 0.6rem 0 0;
+  padding-left: 1.25rem;
+}
+
+details.setup li {
+  margin-bottom: 0.4rem;
+}
+
+.paste {
+  margin-top: 0.75rem;
+}
+
+.paste pre {
+  margin-top: 0.3rem;
+  max-height: 22rem;
+  font-size: 0.85rem;
+}
+
+.paste-row {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--bg);
+  border-radius: var(--radius);
+  font-weight: 400;
+}
+
+.form .paste-row textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85rem;
+}
+
+/* Grid children must not widen the form past its card. */
+
+.form > * {
+  min-width: 0;
+}
+
+.paste pre,
+details.setup {
+  max-width: 100%;
+  overflow-x: auto;
+}

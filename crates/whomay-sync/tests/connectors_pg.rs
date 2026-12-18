@@ -43,6 +43,8 @@ async fn custom_connector_types_round_trip() {
             },
         ],
         notes: None,
+        setup: vec!["Make a token".into(), "  ".into()],
+        pastes: vec![],
     };
     let created = connectors::create_custom(&pool, org_id, &input)
         .await

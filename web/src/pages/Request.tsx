@@ -1,5 +1,5 @@
 import { Link, useParams } from "react-router";
-import { useCancelRequest, useFulfilRequest, useRequest, type UserRow } from "../api/client";
+import { canOperate, useCancelRequest, useFulfilRequest, useRequest, type UserRow } from "../api/client";
 import { StatusPill } from "../components/StatusPill";
 import { TimeAgo, absolute } from "../components/TimeAgo";
 import { ErrorNotice, Loading, TableWrap } from "../components/Table";
@@ -13,7 +13,7 @@ export function RequestPage({ user }: { user: UserRow }) {
   if (q.isPending) return <Loading what="request" />;
   if (q.isError) return <ErrorNotice error={q.error} />;
   const r = q.data;
-  const admin = user.role === "admin";
+  const admin = canOperate(user);
   const mine = r.approvals.some((a) => a.decision === "pending" && ((a.approver && a.approver.id === user.identity_id) || (!a.approver && admin)));
   const canCancel = (r.status === "pending" || r.status === "approved") && (admin || r.requested_by_id === user.id);
   return (

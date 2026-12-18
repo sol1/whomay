@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { Link, NavLink, useSearchParams } from "react-router";
-import { useDuplicates, useMergePeople, useOrgChart, useOrphans, usePeople, type Duplicate, type UserRow } from "../api/client";
+import { canOperate, useDuplicates, useMergePeople, useOrgChart, useOrphans, usePeople, type Duplicate, type UserRow } from "../api/client";
 import { OrgChart } from "../components/OrgChart";
 import { StatusPill } from "../components/StatusPill";
 import { TimeAgo } from "../components/TimeAgo";
@@ -18,7 +18,7 @@ export function PeoplePage({ user }: { user: UserRow }) {
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") ?? "all";
   const department = params.get("department");
-  const admin = user.role === "admin";
+  const admin = canOperate(user);
   return (
     <>
       <div className="page-head">

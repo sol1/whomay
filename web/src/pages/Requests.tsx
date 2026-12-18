@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import {
+  canOperate,
   useApproveRequest,
   useAwaiting,
   useCreateRequest,
@@ -19,7 +20,7 @@ import { EmptyRow, ErrorNotice, Loading, TableWrap } from "../components/Table";
 
 export function RequestsPage({ user }: { user: UserRow }) {
   const [params] = useSearchParams();
-  const admin = user.role === "admin";
+  const admin = canOperate(user);
   const [all, setAll] = useState(false);
   const [asking, setAsking] = useState(params.has("entitlement"));
   return (
@@ -185,7 +186,7 @@ function NewRequest({ user, onDone, initialEntitlement }: { user: UserRow; onDon
         {personId && person.data ? <Link to={`/people/${personId}`}>{person.data.person.display_name}</Link> : <span className="muted">nobody chosen</span>}{" "}
         <button type="button" className="quiet" onClick={() => setPicking((p) => !p)}>{personId ? "Someone else" : "Choose a person"}</button>
         {picking && <PersonPicker onPick={(id) => { setPersonId(id); setPicking(false); setAccountId(null); }} />}
-        {user.role !== "admin" && <div className="hint">Yourself or one of your reports.</div>}
+        {!canOperate(user) && <div className="hint">Yourself or one of your reports.</div>}
       </div>
       {!initialEntitlement && (
         <>

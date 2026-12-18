@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
-import { useCampaign, useCloseCampaign, useDecide, useRevokeItem, useSystems, type ReviewItem, type UserRow } from "../api/client";
+import { canOperate, useCampaign, useCloseCampaign, useDecide, useRevokeItem, useSystems, type ReviewItem, type UserRow } from "../api/client";
 import { TimeAgo, absolute } from "../components/TimeAgo";
 import { ErrorNotice, Loading } from "../components/Table";
 import { ItemGroup, Progress, groupItems } from "./Reviews";
@@ -15,7 +15,7 @@ export function CampaignPage({ user }: { user: UserRow }) {
   const close = useCloseCampaign();
   const revoke = useRevokeItem();
   const systems = useSystems();
-  const admin = user.role === "admin";
+  const admin = canOperate(user);
   const provisionable = (slug: string) => systems.data?.find((s) => s.slug === slug)?.provisioning ?? false;
   const reviewers = useMemo(() => reviewerList(q.data?.items ?? []), [q.data]);
   if (q.isPending) return <Loading what="campaign" />;
