@@ -39,3 +39,6 @@ version 3 (ADR-0016).
   hash-chained audit log.
 - Account status follows the connector's resource status, so
   deactivated Slack users are recorded as deleted.
+- The honesty box: the console asks admins for a one-off $50 and takes
+  a support key, signed by Sol1 and verified offline, or a "later" or
+  "never" answer. `whomay-server support` issues and checks keys.

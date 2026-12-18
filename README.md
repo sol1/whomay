@@ -118,11 +118,22 @@ Everything the console does goes through the HTTP API, described at
 [docs/api.md](docs/api.md). Every route but health, version, the OpenAPI
 document and login needs a session cookie.
 
+## Supporting whomay
+
+whomay is free software and Sol1 means to keep building it. The console
+asks each installation's admins for $50, once, for life, and gives a
+key in return that makes the ask go away. You can also choose to be
+reminded in a month, or never asked again; both are honoured, and both
+can be changed later under Admin, Settings. The key is checked offline
+against a public key in the build, so nothing phones home and nothing
+stops working without one. ADR-0017 explains.
+
 ## Documentation
 
 - [docs/connectors.md](docs/connectors.md): setting up JumpCloud, Entra
   ID and Slack.
 - [docs/api.md](docs/api.md): the API routes.
+- [docs/support-keys.md](docs/support-keys.md): issuing support keys.
 - [docs/adr](docs/adr): architecture decision records. Read these before
   changing how something works; they say why it works that way.
 - [docs/research](docs/research): the landscape and the design notes the

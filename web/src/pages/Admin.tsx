@@ -23,6 +23,8 @@ import {
   useSaveSystemSettings,
   useSetUserIdentity,
   useSettings,
+  useSupport,
+  useSupportAction,
   useSystemSettings,
   useSystems,
   useTestMail,
@@ -40,6 +42,7 @@ import {
   type Role,
   type SettingsPatch,
   type SettingsView,
+  type SupportState,
   type SettingKind,
   type SettingStatus,
   type SystemInput,
@@ -74,6 +77,7 @@ export function AdminPage({ user }: { user: UserRow }) {
           <p className="subtitle">{admin ? "Systems whomay watches, the connectors that reach them, who may sign in, how the console is reached, and your own account." : "Change your password."}</p>
         </div>
       </div>
+      {admin && <SupportIntro />}
       {admin && (
         <nav className="tabs" aria-label="Sections">
           {TABS.map(([key, label]) => (
@@ -754,7 +758,118 @@ function SettingsTab() {
   const q = useSettings();
   if (q.isPending) return <Loading what="settings" />;
   if (q.isError) return <ErrorNotice error={q.error} />;
-  return <SettingsForm key={JSON.stringify(q.data)} current={q.data} />;
+  return (
+    <>
+      <SettingsForm key={JSON.stringify(q.data)} current={q.data} />
+      <SupportSettings />
+    </>
+  );
+}
+
+// ---- support ----
+
+/** The key field and its button, shared by the intro and the settings. */
+function KeyEntry({ onSaved }: { onSaved?: () => void }) {
+  const act = useSupportAction();
+  const [key, setKey] = useState("");
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!key.trim()) return;
+    act.mutate({ action: "key", key }, { onSuccess: () => { setKey(""); onSaved?.(); } });
+  };
+  return (
+    <form className="key-entry" onSubmit={submit}>
+      <input
+        value={key}
+        onChange={(e) => setKey(e.target.value)}
+        placeholder="WHOMAY-…"
+        aria-label="Support key"
+        spellCheck={false}
+        autoComplete="off"
+      />
+      <button type="submit" disabled={act.isPending || !key.trim()}>Save key</button>
+      {act.isError && <span className="notice bad small">{act.error.message}</span>}
+    </form>
+  );
+}
+
+/** Sol1's ask, at the top of Admin until it is answered. */
+function SupportIntro() {
+  const q = useSupport();
+  const act = useSupportAction();
+  if (!q.data?.show) return null;
+  const s = q.data;
+  return (
+    <section className="panel support" aria-label="Support whomay">
+      <h3>Support whomay</h3>
+      <p>
+        whomay is free software, built and kept up by Sol1. If it earns its keep here, {s.price} once,
+        for this installation, for life, keeps it going. Paying gets you a key; save it below and this box is gone.
+      </p>
+      <div className="support-row">
+        <a className="button" href={s.url} target="_blank" rel="noreferrer">Get a key for {s.price}</a>
+        <KeyEntry />
+      </div>
+      <p className="muted small support-later">
+        Not now?{" "}
+        <button type="button" className="quiet small-button" disabled={act.isPending} onClick={() => act.mutate({ action: "later" })}>Ask me again in a month</button>
+        <button type="button" className="quiet small-button" disabled={act.isPending} onClick={() => act.mutate({ action: "never" })}>Don't ask again</button>
+      </p>
+    </section>
+  );
+}
+
+function supportLine(s: SupportState): string {
+  switch (s.status) {
+    case "supported":
+      return `Supported. Key ${s.key_id}, issued ${s.issued_on}. Thank you.`;
+    case "never":
+      return "You chose not to be asked again. A key can still be saved here.";
+    case "later":
+      return `The ask returns on ${s.snoozed_until ? new Date(s.snoozed_until).toLocaleDateString() : "a later date"}.`;
+    default:
+      return `Not supported yet. The ask shows at the top of Admin until a key is saved or you choose otherwise.`;
+  }
+}
+
+/** The same ask, as a setting: see where things stand, enter or remove a key, change the answer. */
+function SupportSettings() {
+  const q = useSupport();
+  const act = useSupportAction();
+  if (q.isPending) return null;
+  if (q.isError) return <ErrorNotice error={q.error} />;
+  const s = q.data;
+  return (
+    <section className="panel">
+      <h3>Support</h3>
+      <p className="hint block">
+        whomay is free software under the AGPL. Sol1 asks {s.price} once per installation, for life, and gives a
+        key in return. The key is checked here, offline; nothing is reported anywhere.
+      </p>
+      <p>{supportLine(s)}</p>
+      {s.key_problem && <p className="notice warn small">The saved key no longer checks out: {s.key_problem}</p>}
+      {s.status === "supported" ? (
+        <div className="actions-inline">
+          <button type="button" className="quiet" disabled={act.isPending} onClick={() => act.mutate({ action: "remove_key" })}>Remove key</button>
+        </div>
+      ) : (
+        <>
+          <div className="support-row">
+            <a className="button" href={s.url} target="_blank" rel="noreferrer">Get a key for {s.price}</a>
+            <KeyEntry />
+          </div>
+          <div className="actions-inline">
+            {s.status !== "ask" && (
+              <button type="button" className="quiet" disabled={act.isPending} onClick={() => act.mutate({ action: "ask" })}>Ask again</button>
+            )}
+            {s.status !== "never" && (
+              <button type="button" className="quiet" disabled={act.isPending} onClick={() => act.mutate({ action: "never" })}>Don't ask again</button>
+            )}
+          </div>
+        </>
+      )}
+    </section>
+  );
 }
 
 function FromEnv({ current, field }: { current: SettingsView; field: string }) {

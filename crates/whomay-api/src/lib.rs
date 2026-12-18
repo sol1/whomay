@@ -15,6 +15,7 @@ pub mod people;
 pub mod requests;
 pub mod reviews;
 pub mod settings;
+pub mod support;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path as FsPath;
@@ -869,6 +870,8 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         settings::test_oidc,
         settings::system_settings,
         settings::put_system_settings,
+        support::support_state,
+        support::support_act,
         oidc::oidc_start,
         oidc::oidc_callback,
         auth::logout,
@@ -974,6 +977,9 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         whomay_db::settings::MailSecurity,
         whomay_db::settings::SystemSetting,
         settings::TestResult,
+        whomay_db::support::SupportState,
+        whomay_db::support::SupportStatus,
+        support::SupportAction,
         whomay_db::notify::Notification,
         auth::ChangePassword,
         auth::CreateUser,
@@ -1122,6 +1128,10 @@ pub fn router(state: AppState, web_dir: Option<&FsPath>) -> Router {
             get(settings::get_settings).put(settings::put_settings),
         )
         .route("/api/v1/settings/mail/test", post(settings::test_mail))
+        .route(
+            "/api/v1/support",
+            get(support::support_state).put(support::support_act),
+        )
         .route("/api/v1/settings/oidc/test", post(settings::test_oidc))
         .route(
             "/api/v1/systems/{slug}/settings",

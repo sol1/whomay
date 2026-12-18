@@ -73,6 +73,44 @@ enum Command {
     /// Manage console users.
     #[command(subcommand)]
     User(UserCommand),
+    /// Support keys: Sol1's side of the honesty box, and a check.
+    #[command(subcommand)]
+    Support(SupportCommand),
+}
+
+#[derive(Subcommand, Debug)]
+enum SupportCommand {
+    /// Make a signing key. Writes its secret to --out (mode 0600) and
+    /// prints the public key to compile into whomay_core::support.
+    Keygen(SupportKeygenArgs),
+    /// Issue a support key, signed with the secret from --signing-key.
+    /// Prints the key and a ledger line (id, date, note).
+    Issue(SupportIssueArgs),
+    /// Check a key against the public keys in this build.
+    Verify(SupportVerifyArgs),
+}
+
+#[derive(Args, Debug)]
+struct SupportKeygenArgs {
+    /// Where to write the secret; refused if the file exists.
+    #[arg(long)]
+    out: std::path::PathBuf,
+}
+
+#[derive(Args, Debug)]
+struct SupportIssueArgs {
+    /// The secret written by keygen.
+    #[arg(long)]
+    signing_key: std::path::PathBuf,
+    /// Who or what the key is for, for the ledger line only.
+    #[arg(long)]
+    note: Option<String>,
+}
+
+#[derive(Args, Debug)]
+struct SupportVerifyArgs {
+    /// The key as the customer would paste it.
+    key: String,
 }
 
 #[derive(Args, Debug)]
@@ -184,6 +222,72 @@ async fn main() -> anyhow::Result<()> {
             Ok(())
         }
         Some(Command::User(cmd)) => user(cli.serve, cmd).await,
+        Some(Command::Support(cmd)) => support(cmd),
+    }
+}
+
+fn support(cmd: SupportCommand) -> anyhow::Result<()> {
+    use rand::RngCore;
+    use whomay_core::support as keys;
+    match cmd {
+        SupportCommand::Keygen(args) => {
+            let mut seed = [0u8; 32];
+            rand::rng().fill_bytes(&mut seed);
+            let signing = keys::signing_key(&seed);
+            let public = keys::public_key(&signing);
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
+            }
+            let mut file = options
+                .open(&args.out)
+                .map_err(|e| anyhow::anyhow!("cannot create {}: {e}", args.out.display()))?;
+            use std::io::Write;
+            writeln!(file, "{}", hex::encode(seed))?;
+            println!(
+                "secret written to {}; keep it out of the repository",
+                args.out.display()
+            );
+            println!("public key, hex:    {}", hex::encode(public));
+            let literal: Vec<String> = public.iter().map(|b| format!("0x{b:02x}")).collect();
+            println!("public key, Rust:   [{}]", literal.join(", "));
+            Ok(())
+        }
+        SupportCommand::Issue(args) => {
+            let text = std::fs::read_to_string(&args.signing_key)
+                .map_err(|e| anyhow::anyhow!("cannot read {}: {e}", args.signing_key.display()))?;
+            let bytes = hex::decode(text.trim())
+                .map_err(|_| anyhow::anyhow!("the signing key file is not 64 hex digits"))?;
+            let seed: [u8; 32] = bytes
+                .try_into()
+                .map_err(|_| anyhow::anyhow!("the signing key file is not 32 bytes"))?;
+            let signing = keys::signing_key(&seed);
+            let mut id = [0u8; 8];
+            rand::rng().fill_bytes(&mut id);
+            let today = time::OffsetDateTime::now_utc().date();
+            let key = keys::issue(&signing, id, today);
+            println!("{key}");
+            eprintln!(
+                "ledger: {}\t{}\t{}",
+                hex::encode(id),
+                today,
+                args.note.as_deref().unwrap_or("")
+            );
+            Ok(())
+        }
+        SupportCommand::Verify(args) => match keys::verify(&args.key) {
+            Ok(info) => {
+                println!("valid: id {} issued {}", info.id, info.issued_on);
+                Ok(())
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1)
+            }
+        },
     }
 }
 

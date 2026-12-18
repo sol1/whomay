@@ -667,6 +667,8 @@ export function useDeleteConnector() {
 
 export type SettingsView = Schemas["SettingsView"];
 export type SettingsPatch = Schemas["SettingsPatch"];
+export type SupportState = Schemas["SupportState"];
+export type SupportAction = Schemas["SupportAction"];
 export type MailSecurity = Schemas["MailSecurity"];
 export type SystemSetting = Schemas["SystemSetting"];
 export type TestResult = Schemas["TestResult"];
@@ -695,6 +697,24 @@ export function useSaveSettings() {
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ["settings"] });
       void client.invalidateQueries({ queryKey: ["auth", "config"] });
+    },
+  });
+}
+
+/** Where this installation stands with Sol1's ask for support. */
+export function useSupport() {
+  return useQuery({
+    queryKey: ["support"],
+    queryFn: () => unwrap(api.GET("/api/v1/support")),
+  });
+}
+
+export function useSupportAction() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: SupportAction) => unwrap(api.PUT("/api/v1/support", { body })),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["support"] });
     },
   });
 }

@@ -1166,3 +1166,53 @@ details.setup {
 .danger-zone .actions button.danger:disabled {
   opacity: 0.5;
 }
+
+/* The honesty box */
+
+.support {
+  border-left: 3px solid var(--may);
+  max-width: var(--measure);
+}
+
+.support p {
+  margin: 0.25rem 0 0.75rem;
+}
+
+.support-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.5rem 0;
+}
+
+.support-row a.button {
+  text-decoration: none;
+}
+
+.key-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 1 1 22rem;
+}
+
+.key-entry input {
+  flex: 1 1 18rem;
+  min-width: 0;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+}
+
+.key-entry .notice {
+  flex-basis: 100%;
+  padding: 0.4rem 0.75rem;
+}
+
+.support-later {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+}

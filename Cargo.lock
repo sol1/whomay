@@ -3903,6 +3903,8 @@ dependencies = [
 name = "whomay-core"
 version = "0.1.1"
 dependencies = [
+ "data-encoding",
+ "ed25519-dalek",
  "serde",
  "serde_json",
  "time",
@@ -3939,13 +3941,17 @@ dependencies = [
  "axum",
  "clap",
  "dotenvy",
+ "hex",
+ "rand 0.9.5",
  "rustls",
  "serde_json",
+ "time",
  "tokio",
  "tracing",
  "tracing-subscriber",
  "uuid",
  "whomay-api",
+ "whomay-core",
  "whomay-db",
  "whomay-sync",
 ]

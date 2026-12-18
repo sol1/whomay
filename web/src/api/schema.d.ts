@@ -860,6 +860,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/support": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["support_state"];
+        put: operations["support_act"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/systems": {
         parameters: {
             query?: never;
@@ -2055,6 +2071,44 @@ export interface components {
             password: string;
             username: string;
         };
+        /** @description What the admin does about the ask. */
+        SupportAction: {
+            /** @enum {string} */
+            action: "key";
+            key: string;
+        } | {
+            /** @enum {string} */
+            action: "later";
+        } | {
+            /** @enum {string} */
+            action: "never";
+        } | {
+            /** @enum {string} */
+            action: "ask";
+        } | {
+            /** @enum {string} */
+            action: "remove_key";
+        };
+        SupportState: {
+            /** @description The day the key was issued, as `YYYY-MM-DD`. */
+            issued_on?: string | null;
+            /** @description The key's id, when one is in place. */
+            key_id?: string | null;
+            /** @description A stored key that no longer verifies, in words. */
+            key_problem?: string | null;
+            price: string;
+            /** @description Whether the console should show the ask right now. */
+            show: boolean;
+            /** Format: date-time */
+            snoozed_until?: string | null;
+            status: components["schemas"]["SupportStatus"];
+            url: string;
+        };
+        /**
+         * @description Where the installation stands with the ask.
+         * @enum {string}
+         */
+        SupportStatus: "ask" | "later" | "never" | "supported";
         SyncRunRow: {
             error?: string | null;
             /** Format: date-time */
@@ -4277,6 +4331,77 @@ export interface operations {
             };
             /** @description The provider could not be reached or answered badly */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    support_state: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Where this installation stands with the ask */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupportState"];
+                };
+            };
+            /** @description Admins only */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    support_act: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupportAction"];
+            };
+        };
+        responses: {
+            /** @description The state after the action */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupportState"];
+                };
+            };
+            /** @description The key is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admins only */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

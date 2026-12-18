@@ -61,6 +61,11 @@ workspace, PostgreSQL, web frontend. Pre-alpha.
   map to identity-provider groups at sign-in (`whomay_db::groups`,
   ADR-0015). utoipa cannot parse destructured arguments, so bind them as
   `user: CurrentUser` and use `user.0`.
+- The honesty box (ADR-0017): `whomay_core::support` holds the key
+  format and Sol1's public keys, `whomay_db::support` the state in
+  `setting` (`support.*`), `whomay_api::support` the two routes, and the
+  console shows the ask at the top of Admin. The signing secret is never
+  in the repository; `whomay-server support` issues keys.
 - `crates/whomay-server`, `crates/whomay-agent`: binaries.
 - `migrations/`: numbered plain SQL. Never edit a migration after it is
   merged; add a new one.

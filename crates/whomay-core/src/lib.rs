@@ -8,6 +8,7 @@
 pub mod derive;
 pub mod ids;
 pub mod model;
+pub mod support;
 
 pub use ids::*;
 pub use model::*;
