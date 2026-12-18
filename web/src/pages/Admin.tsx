@@ -516,8 +516,8 @@ function DeleteSystem({ system, onDone, onCancel }: { system: SystemSummary; onD
         </p>
       )}
       <label>
-        Type the system's slug, <code>{system.slug}</code>, to confirm
-        <input type="text" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" placeholder={system.slug} />
+        <span>Type the system's slug, <code>{system.slug}</code>, to confirm</span>
+        <input type="text" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" placeholder={system.slug} aria-label="Confirmation" />
       </label>
       {remove.isError && <div className="notice bad">{remove.error.message}</div>}
       <div className="actions">
