@@ -23,7 +23,13 @@ workspace, PostgreSQL, web frontend. Pre-alpha.
   and Entra profile enrichment from Microsoft Graph (`entra.rs`, after
   every `baton-ms365` sync, because that connector omits the manager).
 - `crates/whomay-db` modules: `org` (reporting lines, merge), `owners`,
-  `reviews`, `requests`, `leavers`, `users`, `queries`. Anything that
+  `reviews`, `requests`, `leavers`, `users`, `queries`, `connectors` (the
+  connector catalogue: built-in types in `builtin()`, an organisation's
+  own in `connector_type`; a type names the `BATON_*` variables a
+  connector reads and never holds a value. Adding a shipped connector
+  means a Dockerfile entry, a type there and a README section; the
+  console form follows the type. `whomay_sync::catalog` checks the
+  machine against it. ADR-0013). Anything that
   points at a person by column must be listed in `MERGE_FOLLOWERS`.
 - Leaver cases are reconciled at the end of every correlation
   (`leavers::reconcile`): items are never cleared by hand, only by a sync

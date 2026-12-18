@@ -3,14 +3,24 @@ import { Link, NavLink, useSearchParams } from "react-router";
 import {
   useAuthConfig,
   useChangePassword,
+  useConnectorCheck,
+  useConnectors,
   useCreateUser,
+  useDeleteConnector,
   useNotifications,
+  useSaveConnector,
   useSaveSystem,
   useSetUserIdentity,
   useSystems,
   useUpdateUser,
   useUsers,
+  type ConnectorEntry,
+  type ConnectorInput,
+  type ConnectorSetting,
+  type ConnectorType,
   type Role,
+  type SettingKind,
+  type SettingStatus,
   type SystemInput,
   type SystemSummary,
   type UserRow,
@@ -23,6 +33,7 @@ import { schedule } from "./Home";
 
 const TABS = [
   ["systems", "Systems"],
+  ["connectors", "Connectors"],
   ["users", "Users"],
   ["mail", "Notifications"],
   ["account", "Your account"],
@@ -37,7 +48,7 @@ export function AdminPage({ user }: { user: UserRow }) {
       <div className="page-head">
         <div>
           <h1>{admin ? "Admin" : "Your account"}</h1>
-          <p className="subtitle">{admin ? "Systems whomay watches, who may sign in, and your own account." : "Change your password."}</p>
+          <p className="subtitle">{admin ? "Systems whomay watches, the connectors that reach them, who may sign in, and your own account." : "Change your password."}</p>
         </div>
       </div>
       {admin && (
@@ -48,6 +59,7 @@ export function AdminPage({ user }: { user: UserRow }) {
         </nav>
       )}
       {admin && tab === "systems" && <Systems />}
+      {admin && tab === "connectors" && <Connectors />}
       {admin && tab === "users" && <Users me={user} />}
       {admin && tab === "mail" && <Notifications />}
       {(tab === "account" || !admin) && <OwnAccount user={user} />}
@@ -67,6 +79,9 @@ const INTERVALS: [string, number | null][] = [
 
 type BatonConfig = { binary?: string; args?: string[]; env_prefix?: string | null };
 
+/** The dropdown's entry for a connector whomay has no type for. */
+const OTHER = "other";
+
 function batonOf(s: SystemSummary | null): BatonConfig {
   const c = (s?.config ?? {}) as { baton?: BatonConfig };
   return c.baton ?? {};
@@ -77,11 +92,45 @@ function patternOf(s: SystemSummary | null): string {
   return c.privileged_pattern ?? "";
 }
 
+function basename(binary: string): string {
+  return binary.split("/").pop() ?? binary;
+}
+
+/** The catalogue type a system runs through, matched on the binary's file name. */
+function typeFor(types: ConnectorType[], binary: string | null | undefined): ConnectorType | null {
+  if (!binary) return null;
+  const base = basename(binary);
+  return types.find((t) => basename(t.binary) === base) ?? null;
+}
+
+function defaultPrefix(slug: string): string {
+  return `${slug.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_`;
+}
+
+/** Which of a type's options and switches the stored arguments set, and what is left over. */
+function splitArgs(args: string[], settings: ConnectorSetting[]) {
+  const values: Record<string, string> = {};
+  const flags: Record<string, boolean> = {};
+  const rest: string[] = [];
+  for (const a of args) {
+    const eq = a.indexOf("=");
+    const key = eq === -1 ? a : a.slice(0, eq);
+    const s = settings.find((x) => x.key === key && (x.kind === "arg" || x.kind === "flag"));
+    if (!s) rest.push(a);
+    else if (s.kind === "flag") flags[key] = true;
+    else values[key] = eq === -1 ? "" : a.slice(eq + 1);
+  }
+  return { values, flags, rest };
+}
+
 function Systems() {
   const q = useSystems();
+  const connectors = useConnectors();
   const [editing, setEditing] = useState<SystemSummary | null | "new">(null);
-  if (q.isPending) return <Loading what="systems" />;
+  if (q.isPending || connectors.isPending) return <Loading what="systems" />;
   if (q.isError) return <ErrorNotice error={q.error} />;
+  if (connectors.isError) return <ErrorNotice error={connectors.error} />;
+  const catalogue = connectors.data.map((e) => e.connector);
   return (
     <>
       <div className="toolbar">
@@ -94,22 +143,30 @@ function Systems() {
         </thead>
         <tbody>
           {q.data.length === 0 && <EmptyRow cols={7}>No systems yet. Add one to start syncing.</EmptyRow>}
-          {q.data.map((s) => (
-            <tr key={s.id}>
-              <td><Link to={`/systems/${s.slug}`}>{s.name}</Link> <span className="muted">({s.slug})</span></td>
-              <td className="muted">{batonOf(s).binary ?? s.connector ?? "—"}</td>
-              <td>{s.identity_source ? "Yes" : <span className="muted">No</span>}</td>
-              <td>{s.provisioning ? "Yes" : <span className="muted">No</span>}</td>
-              <td className="muted">{schedule(s.sync_interval_secs)}</td>
-              <td className="muted">{s.next_sync_at ? <TimeAgo at={s.next_sync_at} /> : "—"}</td>
-              <td className="num"><button className="quiet" onClick={() => setEditing(s)}>Edit</button></td>
-            </tr>
-          ))}
+          {q.data.map((s) => {
+            const binary = batonOf(s).binary ?? s.connector;
+            const type = typeFor(catalogue, binary);
+            return (
+              <tr key={s.id}>
+                <td><Link to={`/systems/${s.slug}`}>{s.name}</Link> <span className="muted">({s.slug})</span></td>
+                <td>
+                  {type ? type.name : <span className="muted">{binary ?? "—"}</span>} <Readiness system={s} />
+                </td>
+                <td>{s.identity_source ? "Yes" : <span className="muted">No</span>}</td>
+                <td>{s.provisioning ? "Yes" : <span className="muted">No</span>}</td>
+                <td className="muted">{schedule(s.sync_interval_secs)}</td>
+                <td className="muted">{s.next_sync_at ? <TimeAgo at={s.next_sync_at} /> : "—"}</td>
+                <td className="num"><button className="quiet" onClick={() => setEditing(s)}>Edit</button></td>
+              </tr>
+            );
+          })}
         </tbody>
       </TableWrap>
       {editing !== null && (
         <SystemForm
+          key={editing === "new" ? "new" : editing.id}
           existing={editing === "new" ? null : editing}
+          types={connectors.data}
           onDone={() => setEditing(null)}
         />
       )}
@@ -117,34 +174,93 @@ function Systems() {
   );
 }
 
-function SystemForm({ existing, onDone }: { existing: SystemSummary | null; onDone: () => void }) {
+/** Whether a system's connector can run: the binary is present and its required settings are set. */
+function Readiness({ system }: { system: SystemSummary }) {
+  const baton = batonOf(system);
+  const binary = baton.binary ?? system.connector ?? "";
+  const check = useConnectorCheck(binary, system.slug, baton.env_prefix ?? null);
+  if (!binary || check.isPending || check.isError) return null;
+  const c = check.data;
+  if (!c.installed) return <span className="pill bad" title={`${binary} was not found on the server`}>Binary missing</span>;
+  if (c.missing.length > 0) {
+    return (
+      <span className="pill warn" title={c.missing.map((k) => c.prefix + k).join(", ")}>
+        Missing {c.missing.length === 1 ? "a setting" : `${c.missing.length} settings`}
+      </span>
+    );
+  }
+  return <span className="pill ok" title={c.version ? `${binary} ${c.version}` : binary}>Ready</span>;
+}
+
+function EnvState({ status, required }: { status: SettingStatus | undefined; required: boolean }) {
+  if (!status) return <span className="pill">Checking</span>;
+  if (status.set) return <span className="pill ok">Set</span>;
+  return <span className={`pill ${required ? "bad" : ""}`}>{required ? "Missing" : "Not set"}</span>;
+}
+
+function SystemForm({ existing, types, onDone }: { existing: SystemSummary | null; types: ConnectorEntry[]; onDone: () => void }) {
+  const catalogue = types.map((t) => t.connector);
   const baton = batonOf(existing);
-  const [slug, setSlug] = useState(existing?.slug ?? "");
-  const [name, setName] = useState(existing?.name ?? "");
-  const [binary, setBinary] = useState(baton.binary ?? "baton-");
-  const [args, setArgs] = useState((baton.args ?? []).join("\n"));
+  const initialType = existing ? typeFor(catalogue, baton.binary ?? existing.connector) : (catalogue[0] ?? null);
+  const initialSplit = splitArgs(baton.args ?? [], initialType?.settings ?? []);
+  const existingConfig = (existing?.config ?? {}) as Record<string, unknown>;
+
+  const [typeSlug, setTypeSlug] = useState<string>(initialType?.slug ?? OTHER);
+  const [slug, setSlug] = useState(existing?.slug ?? initialType?.slug ?? "");
+  const [name, setName] = useState(existing?.name ?? initialType?.name ?? "");
+  const [otherBinary, setOtherBinary] = useState(initialType ? "" : (baton.binary ?? existing?.connector ?? ""));
+  const [values, setValues] = useState<Record<string, string>>(initialSplit.values);
+  const [flags, setFlags] = useState<Record<string, boolean>>(initialSplit.flags);
+  const [rest, setRest] = useState(initialSplit.rest.join("\n"));
+  const [toggles, setToggles] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries((initialType?.settings ?? []).filter((s) => s.kind === "config").map((s) => [s.key, existingConfig[s.key] !== false])),
+  );
   const [envPrefix, setEnvPrefix] = useState(baton.env_prefix ?? "");
   const [identitySource, setIdentitySource] = useState(existing?.identity_source ?? false);
   const [provisioning, setProvisioning] = useState(existing?.provisioning ?? false);
   const [pattern, setPattern] = useState(patternOf(existing));
   const [interval, setInterval] = useState<number | null>(existing?.sync_interval_secs ?? null);
+  const [advanced, setAdvanced] = useState(Boolean(baton.env_prefix) || initialSplit.rest.length > 0);
   const save = useSaveSystem();
-  const prefix = envPrefix || `${slug.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_`;
+
+  const type = catalogue.find((t) => t.slug === typeSlug) ?? null;
+  // A system registered with a full path keeps it while its type is unchanged.
+  const binary = type ? (type.slug === initialType?.slug && baton.binary ? baton.binary : type.binary) : otherBinary.trim();
+  const prefix = envPrefix || defaultPrefix(slug);
+  const check = useConnectorCheck(binary, slug, envPrefix || null);
+  const settings = type?.settings ?? [];
+  const envSettings = settings.filter((s) => s.kind === "secret" || s.kind === "env");
+  const status = (key: string) => check.data?.settings.find((s) => s.key === key);
+
+  const chooseType = (next: string) => {
+    const t = catalogue.find((x) => x.slug === next) ?? null;
+    setTypeSlug(next);
+    // A new system takes the connector's name until the admin types one.
+    if (!existing && (slug === "" || slug === type?.slug)) setSlug(t?.slug ?? "");
+    if (!existing && (name === "" || name === type?.name)) setName(t?.name ?? "");
+    setValues({});
+    setFlags({});
+    setToggles(Object.fromEntries((t?.settings ?? []).filter((s) => s.kind === "config").map((s) => [s.key, true])));
+    if (t && !t.provisioning) setProvisioning(false);
+  };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    const args = [
+      ...settings.filter((s) => s.kind === "arg" && (values[s.key] ?? "").trim()).map((s) => `${s.key}=${values[s.key].trim()}`),
+      ...settings.filter((s) => s.kind === "flag" && flags[s.key]).map((s) => s.key),
+      ...rest.split("\n").map((a) => a.trim()).filter(Boolean),
+    ];
+    const config: Record<string, unknown> = {
+      baton: { binary, args, env_prefix: envPrefix || null },
+      ...(pattern.trim() ? { privileged_pattern: pattern.trim() } : {}),
+    };
+    for (const s of settings) if (s.kind === "config") config[s.key] = toggles[s.key] ?? true;
     const input: SystemInput = {
       slug,
       name,
-      connector: binary.split("/").pop() ?? binary,
-      config: {
-        baton: {
-          binary,
-          args: args.split("\n").map((a) => a.trim()).filter(Boolean),
-          env_prefix: envPrefix || null,
-        },
-        ...(pattern.trim() ? { privileged_pattern: pattern.trim() } : {}),
-      },
+      connector: basename(binary),
+      config,
       identity_source: identitySource,
       provisioning,
       sync_interval_secs: interval,
@@ -156,34 +272,90 @@ function SystemForm({ existing, onDone }: { existing: SystemSummary | null; onDo
     <form className="form panel" onSubmit={submit}>
       <h3>{existing ? `Edit ${existing.name}` : "Add a system"}</h3>
       <label>
+        Connector
+        <select value={typeSlug} onChange={(e) => chooseType(e.target.value)}>
+          {types.map((t) => (
+            <option key={t.connector.slug} value={t.connector.slug}>{t.connector.name}{t.installed ? "" : " (not installed)"}</option>
+          ))}
+          <option value={OTHER}>Another Baton connector</option>
+        </select>
+        {type && (
+          <span className="hint">
+            {type.description}
+            {type.docs_url && <> <a href={type.docs_url} target="_blank" rel="noreferrer">Connector documentation</a>.</>}
+          </span>
+        )}
+      </label>
+      {type?.notes && <div className="notice small">{type.notes}</div>}
+      {!type && (
+        <label>
+          Connector binary
+          <input type="text" value={otherBinary} onChange={(e) => setOtherBinary(e.target.value)} required placeholder="baton-github" />
+          <span className="hint">A Baton connector on the server's PATH, or a full path. Define it under Connectors to get a form for its settings.</span>
+        </label>
+      )}
+      <label>
         Slug
-        <input type="text" value={slug} onChange={(e) => setSlug(e.target.value)} disabled={existing !== null} required pattern="[a-z0-9_-]+" placeholder="jumpcloud" />
+        <input type="text" value={slug} onChange={(e) => setSlug(e.target.value)} disabled={existing !== null} required pattern="[a-z0-9_-]+" placeholder={type?.slug ?? "github"} />
       </label>
       <label>
         Name
-        <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="JumpCloud (Sol1)" />
+        <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder={type?.name ?? "GitHub"} />
       </label>
-      <label>
-        Connector binary
-        <input type="text" value={binary} onChange={(e) => setBinary(e.target.value)} required placeholder="baton-jumpcloud" />
-        <span className="hint">A Baton connector on the server's PATH, or a full path. The image ships <code>baton-jumpcloud</code>, <code>baton-ms365</code> (Microsoft Entra ID), <code>baton-slack</code> and <code>baton-demo</code>.</span>
-      </label>
-      <label>
-        Extra arguments, one per line
-        <textarea value={args} onChange={(e) => setArgs(e.target.value)} rows={2} placeholder="--org-id=…" />
-      </label>
-      <label>
-        Environment prefix
-        <input type="text" value={envPrefix} onChange={(e) => setEnvPrefix(e.target.value)} placeholder={prefix} />
-        <span className="hint">Secrets stay in the server's environment: <code>{prefix}BATON_API_KEY</code> reaches the connector as <code>BATON_API_KEY</code>.{binary.endsWith("baton-ms365") && <> Entra ID needs <code>{prefix}BATON_MS365_TENANT_ID</code>, <code>{prefix}BATON_MS365_CLIENT_ID</code> and <code>{prefix}BATON_MS365_CLIENT_SECRET</code>; whomay also uses them to read managers and titles from Microsoft Graph.</>}{binary.endsWith("baton-slack") && <> Slack needs <code>{prefix}BATON_TOKEN</code>, the app's Bot User OAuth Token.</>}</span>
-      </label>
+      {(envSettings.length > 0 || !type) && (
+        <div className="settings">
+          <span className="label">In the server's environment</span>
+          <span className="hint">Secrets stay out of the database: put each in <code>.env</code> and restart the server. Whomay only checks that they are set.</span>
+          {envSettings.map((s) => (
+            <div key={s.key} className="env-setting">
+              <div>
+                {s.label}{!s.required && <span className="muted"> (optional)</span>}
+                <div><code>{prefix}{s.key}</code></div>
+                {s.help && <div className="hint">{s.help}</div>}
+              </div>
+              <EnvState status={status(s.key)} required={Boolean(s.required)} />
+            </div>
+          ))}
+          {!type && !slug && <span className="hint">Give the system a slug to see which variables are set for it.</span>}
+          {!type && slug && check.data && (
+            <span className="hint">
+              {check.data.present.length > 0
+                ? <>Set under <code>{prefix}</code>: {check.data.present.map((k, i) => <span key={k}>{i > 0 && ", "}<code>{k}</code></span>)}.</>
+                : <>Nothing is set under <code>{prefix}</code> yet.</>}
+            </span>
+          )}
+        </div>
+      )}
+      {binary && check.data && !check.data.installed && (
+        <div className="notice warn small">{binary} was not found on the server. Syncs will fail until it is.</div>
+      )}
+      {settings.filter((s) => s.kind === "arg").map((s) => (
+        <label key={s.key}>
+          {s.label}{!s.required && <span className="muted"> (optional)</span>}
+          <input type="text" value={values[s.key] ?? ""} onChange={(e) => setValues({ ...values, [s.key]: e.target.value })} placeholder={s.placeholder ?? ""} required={Boolean(s.required)} />
+          {s.help && <span className="hint">{s.help}</span>}
+        </label>
+      ))}
+      {settings.filter((s) => s.kind === "flag" || s.kind === "config").map((s) => (
+        <label key={s.key} className="check">
+          <input
+            type="checkbox"
+            checked={s.kind === "flag" ? Boolean(flags[s.key]) : (toggles[s.key] ?? true)}
+            onChange={(e) => (s.kind === "flag" ? setFlags({ ...flags, [s.key]: e.target.checked }) : setToggles({ ...toggles, [s.key]: e.target.checked }))}
+          />
+          <span>{s.label}{s.help && <span className="hint block">{s.help}</span>}</span>
+        </label>
+      ))}
       <label className="check">
         <input type="checkbox" checked={identitySource} onChange={(e) => setIdentitySource(e.target.checked)} />
-        People source: accounts here create and maintain people
+        <span>People source: accounts here create and maintain people{type && !type.identity_source && <span className="hint block">Unusual for this connector.</span>}</span>
       </label>
       <label className="check">
-        <input type="checkbox" checked={provisioning} onChange={(e) => setProvisioning(e.target.checked)} />
-        Whomay may make changes here: grant approved requests and revoke what reviews remove
+        <input type="checkbox" checked={provisioning} disabled={type !== null && !type.provisioning} onChange={(e) => setProvisioning(e.target.checked)} />
+        <span>
+          Whomay may make changes here: grant approved requests and revoke what reviews remove
+          {type && !type.provisioning && <span className="hint block">This connector is read-only.</span>}
+        </span>
       </label>
       <label>
         Privileged account pattern
@@ -196,10 +368,207 @@ function SystemForm({ existing, onDone }: { existing: SystemSummary | null; onDo
           {INTERVALS.map(([label, secs]) => <option key={label} value={secs ?? ""}>{label}</option>)}
         </select>
       </label>
+      <div>
+        <button type="button" className="quiet" onClick={() => setAdvanced((a) => !a)}>{advanced ? "Hide advanced settings" : "Advanced settings"}</button>
+      </div>
+      {advanced && (
+        <>
+          <label>
+            Extra arguments, one per line
+            <textarea value={rest} onChange={(e) => setRest(e.target.value)} rows={2} placeholder="--some-flag=value" />
+          </label>
+          <label>
+            Environment prefix
+            <input type="text" value={envPrefix} onChange={(e) => setEnvPrefix(e.target.value)} placeholder={defaultPrefix(slug)} />
+            <span className="hint">Variables for this system start with this: <code>{prefix}BATON_X</code> reaches the connector as <code>BATON_X</code>.</span>
+          </label>
+        </>
+      )}
       {save.isError && <div className="notice bad">{save.error.message}</div>}
       <div className="actions">
         <button type="submit" disabled={save.isPending}>{existing ? "Save changes" : "Add system"}</button>
         <button type="button" className="quiet" onClick={onDone}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+// ---- connectors ----
+
+function Connectors() {
+  const q = useConnectors();
+  const [editing, setEditing] = useState<ConnectorEntry | null | "new">(null);
+  if (q.isPending) return <Loading what="connectors" />;
+  if (q.isError) return <ErrorNotice error={q.error} />;
+  return (
+    <>
+      <p className="lede">
+        What whomay can connect to. The built-in connectors ship in the image; define a type for any other Baton connector so systems that use it get a proper form. A type never holds a secret, only the names of the variables that do.
+      </p>
+      <div className="toolbar">
+        <button onClick={() => setEditing("new")}>Define a connector</button>
+        <span className="count">{q.data.length} connectors</span>
+      </div>
+      <TableWrap>
+        <thead>
+          <tr><th>Connector</th><th>Binary</th><th>Installed</th><th>Needs</th><th>Used by</th><th></th></tr>
+        </thead>
+        <tbody>
+          {q.data.map((e) => {
+            const env = e.connector.settings.filter((s) => s.kind === "secret" || s.kind === "env");
+            return (
+              <tr key={e.connector.slug}>
+                <td>
+                  {e.connector.name}{e.connector.builtin && <> <span className="pill">Built in</span></>}
+                  <div className="muted small">{e.connector.description}</div>
+                </td>
+                <td><code>{e.connector.binary}</code></td>
+                <td>
+                  {e.installed
+                    ? <span className="pill ok" title={e.path ?? undefined}>{e.version ?? "Found"}</span>
+                    : <span className="pill bad">Not found</span>}
+                </td>
+                <td className="small">
+                  {env.length === 0 && <span className="muted">Nothing</span>}
+                  {env.map((s) => <div key={s.key}><code>{s.key}</code>{!s.required && <span className="muted"> optional</span>}</div>)}
+                </td>
+                <td>
+                  {e.systems.length === 0 && <span className="muted">—</span>}
+                  {e.systems.map((s, i) => <span key={s.slug}>{i > 0 && ", "}<Link to={`/systems/${s.slug}`}>{s.name}</Link></span>)}
+                </td>
+                <td className="num">{!e.connector.builtin && <button className="quiet" onClick={() => setEditing(e)}>Edit</button>}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </TableWrap>
+      {editing !== null && (
+        <ConnectorForm
+          key={editing === "new" ? "new" : editing.connector.slug}
+          existing={editing === "new" ? null : editing.connector}
+          onDone={() => setEditing(null)}
+        />
+      )}
+    </>
+  );
+}
+
+const KINDS: [SettingKind, string][] = [
+  ["secret", "Secret in the environment"],
+  ["env", "Setting in the environment"],
+  ["arg", "Command-line option"],
+  ["flag", "Command-line switch"],
+  ["config", "Whomay config switch"],
+];
+
+function blankSetting(kind: SettingKind): ConnectorSetting {
+  return { key: "", label: "", kind, required: false, help: null, placeholder: null };
+}
+
+function ConnectorForm({ existing, onDone }: { existing: ConnectorType | null; onDone: () => void }) {
+  const [slug, setSlug] = useState(existing?.slug ?? "");
+  const [name, setName] = useState(existing?.name ?? "");
+  const [binary, setBinary] = useState(existing?.binary ?? "baton-");
+  const [description, setDescription] = useState(existing?.description ?? "");
+  const [docs, setDocs] = useState(existing?.docs_url ?? "");
+  const [notes, setNotes] = useState(existing?.notes ?? "");
+  const [identitySource, setIdentitySource] = useState(existing?.identity_source ?? true);
+  const [provisioning, setProvisioning] = useState(existing?.provisioning ?? false);
+  const [settings, setSettings] = useState<ConnectorSetting[]>(
+    existing?.settings ?? [{ ...blankSetting("secret"), key: "BATON_API_KEY", label: "API key", required: true }],
+  );
+  const save = useSaveConnector();
+  const remove = useDeleteConnector();
+  const id = existing?.id ?? null;
+  const update = (i: number, patch: Partial<ConnectorSetting>) => setSettings(settings.map((s, j) => (j === i ? { ...s, ...patch } : s)));
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const input: ConnectorInput = {
+      slug,
+      name,
+      binary,
+      description,
+      docs_url: docs.trim() || null,
+      notes: notes.trim() || null,
+      identity_source: identitySource,
+      provisioning,
+      settings,
+    };
+    save.mutate({ id, input }, { onSuccess: onDone });
+  };
+
+  return (
+    <form className="form panel wide" onSubmit={submit}>
+      <h3>{existing ? `Edit ${existing.name}` : "Define a connector"}</h3>
+      <label>
+        Slug
+        <input type="text" value={slug} onChange={(e) => setSlug(e.target.value)} disabled={existing !== null} required pattern="[a-z0-9_-]+" placeholder="github" />
+      </label>
+      <label>
+        Name
+        <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="GitHub" />
+      </label>
+      <label>
+        Binary
+        <input type="text" value={binary} onChange={(e) => setBinary(e.target.value)} required placeholder="baton-github" />
+        <span className="hint">On the server's PATH, or a full path. Binaries not in the image are mounted in, or added to an image built on top of whomay's.</span>
+      </label>
+      <label>
+        What it syncs
+        <input type="text" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Organisation members, teams and repository access" />
+      </label>
+      <label>
+        Documentation link
+        <input type="url" value={docs} onChange={(e) => setDocs(e.target.value)} placeholder="https://github.com/ConductorOne/baton-github" />
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={identitySource} onChange={(e) => setIdentitySource(e.target.checked)} />
+        Can be the source of people
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={provisioning} onChange={(e) => setProvisioning(e.target.checked)} />
+        Can grant and revoke
+      </label>
+      <div className="settings">
+        <span className="label">Settings</span>
+        <span className="hint">Environment settings are the <code>BATON_UPPER_CASE</code> names the connector reads; options and switches are <code>--flags</code> on its command line.</span>
+        {settings.map((s, i) => (
+          <div key={i} className="setting-row">
+            <input type="text" value={s.key} onChange={(e) => update(i, { key: e.target.value })} aria-label="Key" required placeholder={s.kind === "arg" || s.kind === "flag" ? "--option" : s.kind === "config" ? "key" : "BATON_SOMETHING"} />
+            <input type="text" value={s.label} onChange={(e) => update(i, { label: e.target.value })} aria-label="Label" placeholder="Label" />
+            <select value={s.kind} onChange={(e) => update(i, { kind: e.target.value as SettingKind })} aria-label="Kind">
+              {KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+            <label className="inline check"><input type="checkbox" checked={Boolean(s.required)} onChange={(e) => update(i, { required: e.target.checked })} /> Required</label>
+            <button type="button" className="quiet" onClick={() => setSettings(settings.filter((_, j) => j !== i))}>Remove</button>
+            <input type="text" className="span" value={s.help ?? ""} onChange={(e) => update(i, { help: e.target.value || null })} aria-label="Help" placeholder="Help for the admin filling it in (optional)" />
+          </div>
+        ))}
+        <div><button type="button" className="quiet" onClick={() => setSettings([...settings, blankSetting("secret")])}>Add a setting</button></div>
+      </div>
+      <label>
+        Notes for admins
+        <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} placeholder="Anything to know before relying on it" />
+      </label>
+      {save.isError && <div className="notice bad">{save.error.message}</div>}
+      {remove.isError && <div className="notice bad">{remove.error.message}</div>}
+      <div className="actions">
+        <button type="submit" disabled={save.isPending}>{existing ? "Save changes" : "Define connector"}</button>
+        <button type="button" className="quiet" onClick={onDone}>Cancel</button>
+        {id && (
+          <button
+            type="button"
+            className="quiet danger"
+            style={{ marginLeft: "auto" }}
+            disabled={remove.isPending}
+            onClick={() => {
+              if (window.confirm(`Remove the ${existing?.name} connector type? Systems using it keep running as a plain Baton connector.`)) remove.mutate(id, { onSuccess: onDone });
+            }}
+          >
+            Remove type
+          </button>
+        )}
       </div>
     </form>
   );

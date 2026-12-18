@@ -13,6 +13,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod catalog;
 pub mod classify;
 pub mod entra;
 pub mod ingest;

@@ -57,6 +57,7 @@ pub mod audit {
 }
 
 pub mod auth;
+pub mod connectors;
 pub mod leavers;
 pub mod notify;
 pub mod org;

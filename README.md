@@ -56,8 +56,10 @@ requests, approvals, certification campaigns, policy and simulation.
   resource the answer to "who may, and how", every path direct and through
   groups, as a table and as a graph. Reviews, requests and leaver cases
   live together under Workflows, with one list of everything waiting on
-  the signed-in person. Admins manage systems, schedules, users and manual
-  person links from the console.
+  the signed-in person. Admins add systems from a connector catalogue that
+  knows what each connector needs and checks the server has it, define
+  types for other Baton connectors, and manage schedules, users and
+  manual person links from the console.
 
 See `docs/research/` for the landscape and design, and `docs/adr/` for
 decisions.
@@ -111,6 +113,13 @@ printing a report of what was new, changed and closed. After that,
 Connector secrets never go in the database. A system's `BATON_*` settings
 are read from the server's environment with the upper-cased slug as prefix:
 `JUMPCLOUD_BATON_API_KEY` reaches `baton-jumpcloud` as `BATON_API_KEY`.
+Under Admin, Systems the form for a new system is built from the connector
+you pick: it lists the variables that connector reads and shows whether
+each is set, offers the connector's options, and allows provisioning only
+where the connector can do it. Admin, Connectors lists what the image
+ships, with versions, and lets you define a type for any other Baton
+connector (its binary, the variables it reads, its flags) so systems using
+it get the same form. ADR-0013.
 
 ## Microsoft Entra ID
 
@@ -218,6 +227,8 @@ sign-in stays as a fallback.
 | `GET /api/v1/search?q=` | people, accounts and resources by name, identifier, login or email |
 | `GET /api/v1/people`, `/people/{id}` | people and their accounts across systems; `?status=deprovisioned` for leavers |
 | `GET /api/v1/accounts/orphans` | accounts linked to nobody |
+| `GET /api/v1/connectors`, `/connectors/check` | connector types, whether each binary is present and which settings the environment carries (admin) |
+| `POST /api/v1/connectors`, `PUT`/`DELETE /connectors/{id}` | define, change or remove an organisation's own connector type (admin) |
 | `GET /api/v1/leavers`, `/leavers/{id}`, `/leavers/mine` | leaver cases, their items, and the items waiting on the signed-in user |
 | `POST /api/v1/leavers/items/{id}/act`, `…/revoke`, `/leavers/{id}/revoke-all`, `/leavers/{id}/close` | report a hand removal or keep an item; revoke through the connector; close a case (admin) |
 | `PUT /api/v1/accounts/{id}/identity` | link or unlink an account by hand (admin) |

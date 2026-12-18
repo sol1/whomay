@@ -219,6 +219,7 @@ main {
 
 input[type="search"],
 input[type="text"],
+input[type="url"],
 select {
   font: inherit;
   color: var(--ink);
@@ -613,6 +614,7 @@ dl.numbers .attention dd a {
 }
 
 .form input[type="text"],
+.form input[type="url"],
 .form input[type="password"],
 .form input[type="search"],
 .form textarea,
@@ -982,4 +984,60 @@ td.actions-col {
 
 .tabs a .badge {
   vertical-align: 1px;
+}
+
+/* System and connector forms: environment settings are shown, not typed. */
+
+.form.wide {
+  max-width: 46rem;
+}
+
+.form .label {
+  font-weight: 500;
+}
+
+.form .settings {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.form .hint.block {
+  display: block;
+  margin-top: 0.1rem;
+}
+
+.env-setting {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--bg);
+  border-radius: var(--radius);
+  font-weight: 400;
+}
+
+.env-setting code {
+  background: var(--surface);
+}
+
+.setting-row {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1.4fr auto auto;
+  gap: 0.4rem;
+  align-items: center;
+  padding: 0.5rem 0.75rem;
+  background: var(--bg);
+  border-radius: var(--radius);
+  font-weight: 400;
+}
+
+.setting-row .span {
+  grid-column: 1 / -1;
+}
+
+.form .setting-row input[type="text"],
+.form .setting-row select {
+  font-size: 0.9rem;
+  padding: 0.3rem 0.5rem;
 }

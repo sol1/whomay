@@ -365,6 +365,254 @@
         }
       }
     },
+    "/api/v1/connectors": {
+      "get": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "list_connectors",
+        "responses": {
+          "200": {
+            "description": "Built-in and organisation-defined connector types, with whether each binary is present",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ConnectorEntry"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admins only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "create_connector",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectorInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Connector type defined",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorType"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid slug, binary or setting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Slug or binary taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/connectors/check": {
+      "get": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "check_connector",
+        "parameters": [
+          {
+            "name": "binary",
+            "in": "query",
+            "description": "The binary a system would run, as a name on `PATH` or a path.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "in": "query",
+            "description": "The system's slug; decides the default environment prefix.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "prefix",
+            "in": "query",
+            "description": "An explicit environment prefix, when the system sets one.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Whether the binary is present and which of its settings the environment carries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorCheck"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admins only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/connectors/{id}": {
+      "put": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "update_connector",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Connector type id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectorInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Connector type updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorType"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid binary or setting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown or built-in type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Binary taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "delete_connector",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Connector type id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Connector type removed; systems using it keep running as a plain Baton connector"
+          },
+          "404": {
+            "description": "Unknown or built-in type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/leavers": {
       "get": {
         "tags": [
@@ -2908,6 +3156,255 @@
           }
         }
       },
+      "ConnectorCheck": {
+        "type": "object",
+        "description": "What the machine says about running one system's connector.",
+        "required": [
+          "installed",
+          "prefix",
+          "settings",
+          "present",
+          "missing"
+        ],
+        "properties": {
+          "installed": {
+            "type": "boolean"
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Required settings that are not set."
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prefix": {
+            "type": "string",
+            "description": "The prefix the system's environment variables carry."
+          },
+          "present": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every `BATON_*` name present under the prefix. Names only."
+          },
+          "settings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettingStatus"
+            },
+            "description": "The type's environment settings and whether each is set; empty for\na binary whomay has no type for."
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ConnectorEntry": {
+        "type": "object",
+        "description": "A connector type with what the machine says about it.",
+        "required": [
+          "connector",
+          "installed",
+          "systems"
+        ],
+        "properties": {
+          "connector": {
+            "$ref": "#/components/schemas/ConnectorType"
+          },
+          "installed": {
+            "type": "boolean",
+            "description": "The binary was found."
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "systems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SystemRef"
+            },
+            "description": "Systems that run through this connector."
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ConnectorInput": {
+        "type": "object",
+        "description": "A type the organisation defines, as the console sends it.",
+        "required": [
+          "slug",
+          "name",
+          "binary"
+        ],
+        "properties": {
+          "binary": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "docs_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "identity_source": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provisioning": {
+            "type": "boolean"
+          },
+          "settings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorSetting"
+            }
+          },
+          "slug": {
+            "type": "string"
+          }
+        }
+      },
+      "ConnectorKind": {
+        "type": "string",
+        "description": "What runs the connector. Only Baton binaries so far; a connector\nwhomay implements itself (a REST client with field mapping) would be\nanother kind.",
+        "enum": [
+          "baton"
+        ]
+      },
+      "ConnectorSetting": {
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "kind"
+        ],
+        "properties": {
+          "help": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "key": {
+            "type": "string",
+            "description": "`BATON_API_KEY` for secret and env, `--org-id` for arg and flag,\na `system.config` key for config."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SettingKind"
+          },
+          "label": {
+            "type": "string"
+          },
+          "placeholder": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ConnectorType": {
+        "type": "object",
+        "required": [
+          "slug",
+          "name",
+          "description",
+          "kind",
+          "binary",
+          "identity_source",
+          "provisioning",
+          "settings",
+          "builtin"
+        ],
+        "properties": {
+          "binary": {
+            "type": "string",
+            "description": "The binary's name on `PATH`, or a full path."
+          },
+          "builtin": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "docs_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Set for a type the organisation defined; built-in types have none."
+          },
+          "identity_source": {
+            "type": "boolean",
+            "description": "Accounts here can be the source of people."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ConnectorKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Anything the admin should know before relying on it."
+          },
+          "provisioning": {
+            "type": "boolean",
+            "description": "The connector can grant and revoke."
+          },
+          "settings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorSetting"
+            }
+          },
+          "slug": {
+            "type": "string"
+          }
+        }
+      },
       "CreateCampaign": {
         "type": "object",
         "required": [
@@ -4604,6 +5101,41 @@
           "mode": {
             "$ref": "#/components/schemas/LineSource",
             "description": "`manual` fixes the line in whomay; `source` hands it back to the\nidentity source, which is consulted again at once."
+          }
+        }
+      },
+      "SettingKind": {
+        "type": "string",
+        "description": "How a setting reaches the connector.",
+        "enum": [
+          "secret",
+          "env",
+          "arg",
+          "flag",
+          "config"
+        ]
+      },
+      "SettingStatus": {
+        "type": "object",
+        "required": [
+          "key",
+          "kind",
+          "required",
+          "set"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SettingKind"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "set": {
+            "type": "boolean",
+            "description": "The server's environment carries it."
           }
         }
       },

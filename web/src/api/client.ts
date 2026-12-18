@@ -613,3 +613,51 @@ export function useCloseLeaverCase(id: string) {
     onSuccess: () => invalidateLeavers(client),
   });
 }
+
+// ---- connectors ----
+
+export type ConnectorType = Schemas["ConnectorType"];
+export type ConnectorSetting = Schemas["ConnectorSetting"];
+export type SettingKind = Schemas["SettingKind"];
+export type SettingStatus = Schemas["SettingStatus"];
+export type ConnectorEntry = Schemas["ConnectorEntry"];
+export type ConnectorCheck = Schemas["ConnectorCheck"];
+export type ConnectorInput = Schemas["ConnectorInput"];
+
+export function useConnectors() {
+  return useQuery({
+    queryKey: ["connectors"],
+    queryFn: () => unwrap(api.GET("/api/v1/connectors")),
+    staleTime: 60_000,
+  });
+}
+
+/** Whether a binary is present and which of its environment settings are set, names only. */
+export function useConnectorCheck(binary: string, slug: string, prefix: string | null) {
+  return useQuery({
+    queryKey: ["connectors", "check", binary, slug, prefix ?? ""],
+    queryFn: () =>
+      unwrap(api.GET("/api/v1/connectors/check", { params: { query: { binary, slug, prefix: prefix ?? undefined } } })),
+    enabled: binary.trim().length > 0,
+    staleTime: 15_000,
+  });
+}
+
+export function useSaveConnector() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string | null; input: ConnectorInput }) =>
+      id
+        ? unwrap(api.PUT("/api/v1/connectors/{id}", { params: { path: { id } }, body: input }))
+        : unwrap(api.POST("/api/v1/connectors", { body: input })),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["connectors"] }),
+  });
+}
+
+export function useDeleteConnector() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => unwrap(api.DELETE("/api/v1/connectors/{id}", { params: { path: { id } } })),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["connectors"] }),
+  });
+}

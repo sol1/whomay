@@ -188,6 +188,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/connectors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_connectors"];
+        put?: never;
+        post: operations["create_connector"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connectors/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["check_connector"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connectors/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["update_connector"];
+        post?: never;
+        delete: operations["delete_connector"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/leavers": {
         parameters: {
             query?: never;
@@ -1023,6 +1071,86 @@ export interface components {
             /** @description Why it is closed with things still in it. */
             note?: string | null;
         };
+        /** @description What the machine says about running one system's connector. */
+        ConnectorCheck: {
+            installed: boolean;
+            /** @description Required settings that are not set. */
+            missing: string[];
+            path?: string | null;
+            /** @description The prefix the system's environment variables carry. */
+            prefix: string;
+            /** @description Every `BATON_*` name present under the prefix. Names only. */
+            present: string[];
+            /**
+             * @description The type's environment settings and whether each is set; empty for
+             *     a binary whomay has no type for.
+             */
+            settings: components["schemas"]["SettingStatus"][];
+            version?: string | null;
+        };
+        /** @description A connector type with what the machine says about it. */
+        ConnectorEntry: {
+            connector: components["schemas"]["ConnectorType"];
+            /** @description The binary was found. */
+            installed: boolean;
+            path?: string | null;
+            /** @description Systems that run through this connector. */
+            systems: components["schemas"]["SystemRef"][];
+            version?: string | null;
+        };
+        /** @description A type the organisation defines, as the console sends it. */
+        ConnectorInput: {
+            binary: string;
+            description?: string;
+            docs_url?: string | null;
+            identity_source?: boolean;
+            name: string;
+            notes?: string | null;
+            provisioning?: boolean;
+            settings?: components["schemas"]["ConnectorSetting"][];
+            slug: string;
+        };
+        /**
+         * @description What runs the connector. Only Baton binaries so far; a connector
+         *     whomay implements itself (a REST client with field mapping) would be
+         *     another kind.
+         * @enum {string}
+         */
+        ConnectorKind: "baton";
+        ConnectorSetting: {
+            help?: string | null;
+            /**
+             * @description `BATON_API_KEY` for secret and env, `--org-id` for arg and flag,
+             *     a `system.config` key for config.
+             */
+            key: string;
+            kind: components["schemas"]["SettingKind"];
+            label: string;
+            placeholder?: string | null;
+            required?: boolean;
+        };
+        ConnectorType: {
+            /** @description The binary's name on `PATH`, or a full path. */
+            binary: string;
+            builtin: boolean;
+            description: string;
+            docs_url?: string | null;
+            /**
+             * Format: uuid
+             * @description Set for a type the organisation defined; built-in types have none.
+             */
+            id?: string | null;
+            /** @description Accounts here can be the source of people. */
+            identity_source: boolean;
+            kind: components["schemas"]["ConnectorKind"];
+            name: string;
+            /** @description Anything the admin should know before relying on it. */
+            notes?: string | null;
+            /** @description The connector can grant and revoke. */
+            provisioning: boolean;
+            settings: components["schemas"]["ConnectorSetting"][];
+            slug: string;
+        };
         CreateCampaign: {
             /**
              * Format: date-time
@@ -1620,6 +1748,18 @@ export interface components {
              */
             mode: components["schemas"]["LineSource"];
         };
+        /**
+         * @description How a setting reaches the connector.
+         * @enum {string}
+         */
+        SettingKind: "secret" | "env" | "arg" | "flag" | "config";
+        SettingStatus: {
+            key: string;
+            kind: components["schemas"]["SettingKind"];
+            required: boolean;
+            /** @description The server's environment carries it. */
+            set: boolean;
+        };
         SyncRunRow: {
             error?: string | null;
             /** Format: date-time */
@@ -2056,6 +2196,197 @@ export interface operations {
             };
             /** @description Current password wrong */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_connectors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Built-in and organisation-defined connector types, with whether each binary is present */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorEntry"][];
+                };
+            };
+            /** @description Admins only */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_connector: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectorInput"];
+            };
+        };
+        responses: {
+            /** @description Connector type defined */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorType"];
+                };
+            };
+            /** @description Invalid slug, binary or setting */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Slug or binary taken */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    check_connector: {
+        parameters: {
+            query: {
+                /** @description The binary a system would run, as a name on `PATH` or a path. */
+                binary: string;
+                /** @description The system's slug; decides the default environment prefix. */
+                slug?: string;
+                /** @description An explicit environment prefix, when the system sets one. */
+                prefix?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whether the binary is present and which of its settings the environment carries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorCheck"];
+                };
+            };
+            /** @description Admins only */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_connector: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Connector type id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectorInput"];
+            };
+        };
+        responses: {
+            /** @description Connector type updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorType"];
+                };
+            };
+            /** @description Invalid binary or setting */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown or built-in type */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Binary taken */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_connector: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Connector type id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Connector type removed; systems using it keep running as a plain Baton connector */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown or built-in type */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

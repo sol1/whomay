@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 pub mod auth;
+pub mod connectors;
 pub mod leavers;
 pub mod oidc;
 pub mod owners;
@@ -860,6 +861,11 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         leavers::act_on_item,
         leavers::revoke_leaver_item,
         leavers::revoke_case,
+        connectors::list_connectors,
+        connectors::check_connector,
+        connectors::create_connector,
+        connectors::update_connector,
+        connectors::delete_connector,
         orphans,
         link_identity,
         classify_account
@@ -939,6 +945,14 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         leavers::CloseCase,
         leavers::Act,
         leavers::RevokedAll,
+        whomay_db::connectors::ConnectorType,
+        whomay_db::connectors::ConnectorSetting,
+        whomay_db::connectors::SettingKind,
+        whomay_db::connectors::ConnectorKind,
+        whomay_db::connectors::ConnectorInput,
+        connectors::ConnectorEntry,
+        connectors::ConnectorCheck,
+        connectors::SettingStatus,
         Classify,
         AccountWithSystem,
         LinkIdentity,
@@ -998,6 +1012,15 @@ pub fn router(state: AppState, web_dir: Option<&FsPath>) -> Router {
         .route("/api/v1/people/{id}/manager", put(people::set_manager))
         .route("/api/v1/people/{id}/merge", post(people::merge))
         .route("/api/v1/org-chart", get(people::org_chart))
+        .route(
+            "/api/v1/connectors",
+            get(connectors::list_connectors).post(connectors::create_connector),
+        )
+        .route("/api/v1/connectors/check", get(connectors::check_connector))
+        .route(
+            "/api/v1/connectors/{id}",
+            put(connectors::update_connector).delete(connectors::delete_connector),
+        )
         .route("/api/v1/leavers", get(leavers::list_cases))
         .route("/api/v1/leavers/mine", get(leavers::my_leaver_items))
         .route("/api/v1/leavers/{id}", get(leavers::case_detail))
