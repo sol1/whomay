@@ -126,7 +126,8 @@ key in return that makes the ask go away. You can also choose to be
 reminded in a month, or never asked again; both are honoured, and both
 can be changed later under Admin, Settings. The key is checked offline
 against a public key in the build, so nothing phones home and nothing
-stops working without one. ADR-0017 explains.
+stops working without one. ADR-0017 explains. Keys come from
+[whomay.dev/support](https://whomay.dev/support).
 
 ## Documentation
 

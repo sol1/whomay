@@ -18,6 +18,12 @@ above the old one, and release: keys already issued keep working.
 
 ## Issuing a key
 
+Most keys are sold and recorded by Sol1's licence server
+(`whomay-license`, which takes the payment, signs the key with this same
+secret and keeps the ledger). The command below is for a key issued by
+hand, against an invoice or as a gift; register it in the licence
+server's admin page afterwards so the ledger stays complete.
+
 ```sh
 whomay-server support issue --signing-key support-signing.key --note "Example Pty Ltd, invoice 123"
 ```

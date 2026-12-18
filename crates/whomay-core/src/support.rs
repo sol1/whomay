@@ -23,7 +23,7 @@ use time::{Date, Duration, Month};
 /// What Sol1 asks for, as shown in the console.
 pub const PRICE: &str = "$50";
 /// Where to pay and receive a key.
-pub const SUPPORT_URL: &str = "https://www.sol1.com.au/whomay";
+pub const SUPPORT_URL: &str = "https://whomay.dev/support";
 /// Every key starts with this.
 pub const PREFIX: &str = "WHOMAY-";
 
