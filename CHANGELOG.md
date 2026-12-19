@@ -24,7 +24,8 @@ move forward.
   the people source did not know yet, which made the first sign-in
   impossible before the first sync.
 - A single sign-on that matches no login is logged with the email and
-  subject the provider sent, so an admin can see what to fix.
+  subject the provider sent, so an admin can see what to fix. A sign-in whose groups map
+  nowhere, or whose token carried no groups claim, is logged too.
 - Signing out shows the login page again. The console's handling of a
   lost session fought its own session refetch and never settled.
 

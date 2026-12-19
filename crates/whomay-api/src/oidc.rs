@@ -375,6 +375,10 @@ pub async fn oidc_callback(
     groups::set_idp_memberships(pool, user.id, &ids).await?;
     if !mapped.is_empty() {
         tracing::info!(user = %user.username, groups = ?mapped.iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), "groups from the identity provider");
+    } else if sent.is_empty() {
+        tracing::info!(user = %user.username, claim = %config.groups_claim, "the token carried no groups claim, so no group membership was set");
+    } else {
+        tracing::info!(user = %user.username, sent = ?sent, "none of the provider's groups maps to a whomay group");
     }
     let (token, hash) = new_session_token();
     users::create_session(pool, user.id, &hash, SESSION_TTL).await?;
