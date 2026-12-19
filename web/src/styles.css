@@ -689,6 +689,9 @@ dl.numbers .attention dd a {
   display: flex;
   align-items: center;
   gap: 0.75rem;
+  /* Always at the right edge, so the links do not shift when the search
+     form (absent on the home page) comes and goes. */
+  margin-left: auto;
 }
 
 .whoami a {

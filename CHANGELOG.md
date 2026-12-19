@@ -10,6 +10,9 @@ move forward.
   the support ask: a link to help from Sol1, and a way to bring the ask
   back for anyone who decides to pay after dismissing it. The support
   state gains `help_url`.
+- The top bar no longer shifts between the home page and the others:
+  the account links stay at the right edge whether or not the search
+  form is shown.
 - Settings says on screen why "Send me a test message" is unavailable:
   settings not saved yet, or a login without an email address.
 - Single sign-on tolerates an issuer that differs from the provider's
