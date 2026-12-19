@@ -2090,6 +2090,8 @@ export interface components {
             action: "remove_key";
         };
         SupportState: {
+            /** @description Where to ask Sol1 for help, shown whatever the answer to the ask. */
+            help_url: string;
             /** @description The day the key was issued, as `YYYY-MM-DD`. */
             issued_on?: string | null;
             /** @description The key's id, when one is in place. */
@@ -2102,6 +2104,7 @@ export interface components {
             /** Format: date-time */
             snoozed_until?: string | null;
             status: components["schemas"]["SupportStatus"];
+            /** @description Where to pay and receive a key. */
             url: string;
         };
         /**

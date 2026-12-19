@@ -6502,9 +6502,14 @@
           "status",
           "show",
           "price",
-          "url"
+          "url",
+          "help_url"
         ],
         "properties": {
+          "help_url": {
+            "type": "string",
+            "description": "Where to ask Sol1 for help, shown whatever the answer to the ask."
+          },
           "issued_on": {
             "type": [
               "string",
@@ -6544,7 +6549,8 @@
             "$ref": "#/components/schemas/SupportStatus"
           },
           "url": {
-            "type": "string"
+            "type": "string",
+            "description": "Where to pay and receive a key."
           }
         }
       },

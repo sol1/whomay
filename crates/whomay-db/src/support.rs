@@ -49,7 +49,10 @@ pub struct SupportState {
     /// A stored key that no longer verifies, in words.
     pub key_problem: Option<String>,
     pub price: &'static str,
+    /// Where to pay and receive a key.
     pub url: &'static str,
+    /// Where to ask Sol1 for help, shown whatever the answer to the ask.
+    pub help_url: &'static str,
 }
 
 #[derive(Debug)]
@@ -136,6 +139,7 @@ pub async fn state_with(
         key_problem: None,
         price: support::PRICE,
         url: support::SUPPORT_URL,
+        help_url: support::HELP_URL,
     };
     if let Some(key) = key {
         match support::verify_with(&key, public_keys) {

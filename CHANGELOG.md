@@ -4,6 +4,13 @@ Notable changes, newest first. whomay is pre-alpha: until 1.0 a minor
 version may change the schema, the API and the console. Migrations only
 move forward.
 
+## Unreleased
+
+- Admin keeps one quiet line under its heading whatever the answer to
+  the support ask: a link to help from Sol1, and a way to bring the ask
+  back for anyone who decides to pay after dismissing it. The support
+  state gains `help_url`.
+
 ## 0.1.1 (2026-12-18)
 
 First public release, under the GNU Affero General Public License

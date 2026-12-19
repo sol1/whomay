@@ -20,6 +20,11 @@ the `setting` table (`support.key`, `support.decision`,
 `support.snoozed_until`). Admin, Settings shows where things stand and
 lets any of the three be changed later, so "never" is not final and a
 key can be entered after the fact.
+Whatever the answer, one quiet line stays under the Admin heading:
+a link to help from Sol1 (`whomay_core::support::HELP_URL`) and, until
+a key is saved, a way to bring the ask back for anyone who decides to
+pay after dismissing it. Dismissing the ask must never hide the way to
+pay or to reach Sol1.
 
 A key is an Ed25519 signature. The payload is a format version, a
 random eight-byte id and the day of issue; the signature is Sol1's,

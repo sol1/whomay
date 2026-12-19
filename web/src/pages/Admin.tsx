@@ -78,6 +78,7 @@ export function AdminPage({ user }: { user: UserRow }) {
         </div>
       </div>
       {admin && <SupportIntro />}
+      {admin && <SupportLinks />}
       {admin && (
         <nav className="tabs" aria-label="Sections">
           {TABS.map(([key, label]) => (
@@ -816,6 +817,28 @@ function SupportIntro() {
         <button type="button" className="quiet small-button" disabled={act.isPending} onClick={() => act.mutate({ action: "never" })}>Don't ask again</button>
       </p>
     </section>
+  );
+}
+
+/** One quiet line that stays whatever the answer: help from Sol1, and the way back to paying. */
+function SupportLinks() {
+  const q = useSupport();
+  const act = useSupportAction();
+  if (!q.data || q.data.show) return null;
+  const s = q.data;
+  return (
+    <p className="muted small support-links">
+      whomay is built and kept up by Sol1.{" "}
+      <a href={s.help_url} target="_blank" rel="noreferrer">Get support from Sol1</a>
+      {s.status === "supported" ? (
+        <>. Thank you for supporting it.</>
+      ) : (
+        <>
+          , or, if whomay earns its keep here,{" "}
+          <button type="button" className="linkish" disabled={act.isPending} onClick={() => act.mutate({ action: "ask" })}>pay for it</button>.
+        </>
+      )}
+    </p>
   );
 }
 

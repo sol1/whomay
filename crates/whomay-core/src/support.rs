@@ -24,6 +24,8 @@ use time::{Date, Duration, Month};
 pub const PRICE: &str = "$50";
 /// Where to pay and receive a key.
 pub const SUPPORT_URL: &str = "https://whomay.dev/support";
+/// Where to ask Sol1 for help with whomay itself, whatever the answer to the ask.
+pub const HELP_URL: &str = "https://whomay.dev/support/#help";
 /// Every key starts with this.
 pub const PREFIX: &str = "WHOMAY-";
 
