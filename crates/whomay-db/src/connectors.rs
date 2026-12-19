@@ -183,7 +183,7 @@ pub fn builtin() -> Vec<ConnectorType> {
             provisioning: true,
             settings: vec![
                 setting(Secret, "BATON_API_KEY", "API key", true, Some("Created inside the organisation being synced, with a read-only admin role.")),
-                setting(Env, "BATON_ORG_ID", "Organisation id", false, Some("Only for a multi-tenant portal key. Such keys list users but JumpCloud refuses the admin lookup the connector makes for each one, so an organisation key is better.")),
+                setting(Env, "BATON_ORG_ID", "Organisation id", false, Some("Leave empty with a key created inside the organisation: JumpCloud answers 401 when an organisation is named alongside such a key. Only a multi-tenant portal key takes one, and those fail later with 403 on the admin lookup the connector makes for every user, so an organisation key is the one to use.")),
             ],
             notes: None,
             setup: vec![

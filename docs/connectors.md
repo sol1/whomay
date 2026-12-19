@@ -22,7 +22,10 @@ every other system are matched to those people by email. Tick
 1. In the JumpCloud admin portal, create an API key inside the
    organisation you are syncing, for an administrator with a read-only
    role.
-2. Add a system with the JumpCloud connector and paste the key.
+2. Add a system with the JumpCloud connector and paste the key. Leave
+   the organisation id empty: naming one alongside a key created inside
+   the organisation makes JumpCloud answer 401 and the sync fails at its
+   first call, `failed to list directories: authentication failed`.
 
 A multi-tenant portal key can list users once you add
 `--arg --org-id=<id>` to the system, but JumpCloud refuses the
