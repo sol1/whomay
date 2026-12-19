@@ -10,6 +10,8 @@ move forward.
   the support ask: a link to help from Sol1, and a way to bring the ask
   back for anyone who decides to pay after dismissing it. The support
   state gains `help_url`.
+- Settings says on screen why "Send me a test message" is unavailable:
+  settings not saved yet, or a login without an email address.
 
 ## 0.1.1 (2026-12-18)
 

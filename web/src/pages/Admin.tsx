@@ -23,6 +23,7 @@ import {
   useSaveSystemSettings,
   useSetUserIdentity,
   useSettings,
+  useMe,
   useSupport,
   useSupportAction,
   useSystemSettings,
@@ -941,6 +942,7 @@ function SettingsForm({ current }: { current: SettingsView }) {
   const [requireGroup, setRequireGroup] = useState(current.oidc_require_group);
   const save = useSaveSettings();
   const testMail = useTestMail();
+  const me = useMe();
   const testOidc = useTestOidc();
 
   const submit = (e: FormEvent) => {
@@ -1013,6 +1015,10 @@ function SettingsForm({ current }: { current: SettingsView }) {
         <button type="button" className="quiet" disabled={!current.mail_configured || testMail.isPending} onClick={() => testMail.mutate()} title={current.mail_configured ? "Sends a test message to your own address with the saved settings" : "Save a mail server and a from address first"}>
           {testMail.isPending ? "Sending…" : "Send me a test message"}
         </button>
+        {!current.mail_configured && <span className="muted small">Save settings first: the test uses the saved mail server and From address.</span>}
+        {current.mail_configured && me.data && !me.data.email && !me.data.identity_id && (
+          <span className="muted small">Your login has no email to send to. Add one under Users.</span>
+        )}
         {testMail.isSuccess && <span className="muted small">{testMail.data.detail}</span>}
         {testMail.isError && <span className="attention small">{testMail.error.message}</span>}
       </div>
