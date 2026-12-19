@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router";
 import { useAuthConfig, useLogin, useSetup } from "../api/client";
 
 const REASONS: Record<string, string> = {
-  no_account: "Your sign-in worked, but whomay has no login for that email and the people source does not know it. Ask an admin to add you.",
+  no_account: "Your sign-in worked, but whomay has no login for that email, and this whomay only makes logins by hand. Ask an admin to add you.",
   no_email: "The identity provider did not say what your email is, so whomay cannot tell who you are.",
   disabled: "Your whomay login is disabled.",
   refused: "The identity provider did not let you sign in.",

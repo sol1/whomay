@@ -1057,7 +1057,7 @@ function SettingsForm({ current }: { current: SettingsView }) {
       </label>
       <label className="check">
         <input type="checkbox" checked={autoCreate} onChange={(e) => setAutoCreate(e.target.checked)} />
-        <span>Let anyone the people source knows sign in, as a viewer <FromEnv current={current} field="oidc_auto_create" /><span className="hint block">Off: only logins that already exist, matched by subject or email.</span></span>
+        <span>Make a viewer login for anyone the provider signs in <FromEnv current={current} field="oidc_auto_create" /><span className="hint block">Who may use whomay is then the provider's application assignment, plus the group requirement below. The login is tied to their person when the people source knows the email, else an admin ties it later under Users. Off: only logins that already exist, matched by subject or email.</span></span>
       </label>
       <label>
         Groups claim

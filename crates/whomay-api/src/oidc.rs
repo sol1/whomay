@@ -10,9 +10,9 @@
 //!
 //! Who gets in: a user already tied to the provider's subject; else a
 //! user whose email (or whose person's email) matches; else, when
-//! auto-create is on, anyone the people source knows by that email, who
-//! becomes a viewer linked to their person. Everyone else is turned away.
-//! Roles stay whomay's to give.
+//! auto-create is on, anyone the provider signs in, who becomes a viewer,
+//! tied to their person when the people source knows the email. Everyone
+//! else is turned away. Roles stay whomay's to give.
 
 use std::sync::Arc;
 
@@ -446,7 +446,9 @@ async fn find_or_create(
         );
         return Ok(Err("no_account"));
     }
-    // Only people the source knows get a login made for them.
+    // The provider vouched for them, so they get a viewer login. When the
+    // people source knows the email the login is tied to that person from
+    // the start; otherwise an admin can tie it later under Users.
     let person = sqlx::query_as::<_, (uuid::Uuid, String)>(
         "select id, display_name from identity
           where org_id = $1 and lower(primary_email) = $2 and upper_inf(validity)
@@ -457,26 +459,20 @@ async fn find_or_create(
     .bind(email)
     .fetch_optional(pool)
     .await?;
-    let Some((identity_id, person_name)) = person else {
-        tracing::warn!(
-            email,
-            subject,
-            "sign-in matched no login by subject or email, and the people source knows nobody by that email"
-        );
-        return Ok(Err("no_account"));
+    let (identity_id, person_name) = match person {
+        Some((id, n)) => (Some(id), Some(n)),
+        None => (None, None),
     };
-    let display_name = name.unwrap_or(person_name);
-    let user = users::create_sso_user(
-        pool,
-        org,
-        email,
-        &display_name,
-        email,
-        subject,
-        Some(identity_id),
-    )
-    .await?;
-    tracing::info!(user = %user.username, "viewer created from the identity provider");
+    let display_name = name
+        .or(person_name)
+        .unwrap_or_else(|| email.split('@').next().unwrap_or(email).to_string());
+    let user = users::create_sso_user(pool, org, email, &display_name, email, subject, identity_id)
+        .await?;
+    tracing::info!(
+        user = %user.username,
+        linked_to_person = identity_id.is_some(),
+        "viewer created from the identity provider"
+    );
     Ok(Ok(user))
 }
 

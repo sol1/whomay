@@ -30,9 +30,14 @@ authorization code with PKCE, discovered from the issuer URL. The state,
 nonce and verifier of an attempt live in a table for fifteen minutes; the
 provider's subject is stored on the user. A verified sign-in finds the
 user by subject, else by email (and ties them), else, when auto-create is
-on, makes a viewer for a person the people source knows by that email,
-linked to that person. Anyone else is turned away with a reason the login
-page explains. Roles are never taken from the provider: whomay's admins
+on, makes a viewer for whoever the provider vouches for, tied to the
+person the people source knows by that email when there is one and left
+for an admin to tie otherwise. Who may use whomay is then the provider's
+application assignment plus the group requirement (ADR-0015); an earlier
+rule that the people source had to know the person first made the first
+sign-in impossible before the first sync and added nothing the group
+requirement does not do better. Anyone else is turned away with a reason
+the login page explains. Roles are never taken from the provider: whomay's admins
 decide who is an admin. Users made this way have no usable password; local
 password sign-in remains for break-glass and for installations without a
 provider.

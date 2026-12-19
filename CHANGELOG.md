@@ -18,6 +18,11 @@ move forward.
   (`client_secret_post`, JumpCloud's default) as well as in the
   Authorization header: Settings, Client authentication, or
   `WHOMAY_OIDC_AUTH_METHOD`.
+- Auto-create makes a viewer login for anyone the identity provider
+  signs in, tied to their person when the people source knows the email
+  and left for an admin to tie otherwise. It used to turn away anyone
+  the people source did not know yet, which made the first sign-in
+  impossible before the first sync.
 - A single sign-on that matches no login is logged with the email and
   subject the provider sent, so an admin can see what to fix.
 - Signing out shows the login page again. The console's handling of a
