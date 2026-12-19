@@ -6,6 +6,15 @@ move forward.
 
 ## Unreleased
 
+- **Who may connect** (ADR-0019). A source can be a network control
+  (Knocknoc, a VPN, a zero-trust product): its resource types take the
+  `network` trait, from the source's "Network resource types" or from
+  the connector's own marking. A backing on such a resource is on the
+  connect layer; an app with one is gated, and its page separates who
+  can log in, who can connect, and who can do both. The person page
+  lists what each person can reach, with the targets the control
+  publishes. Leaver cases list network items first. Resources show the
+  address a source publishes for them.
 - **Apps** (ADR-0018). What people get access to, as the organisation
   names it, backed by what the sources show: an SSO application or a
   licence, a group's membership, every account in a source, or nothing

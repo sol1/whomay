@@ -14,6 +14,7 @@ import {
   type AppDetail,
   type BackingKind,
   type BackingRow,
+  type Layer,
   type UserRow,
 } from "../api/client";
 import { Owners } from "../components/Owners";
@@ -38,7 +39,9 @@ export function AppPage({ user }: { user: UserRow }) {
             {app.description || "No description yet."}{" "}
             {app.backings.length === 0
               ? <>A manual app: no source shows who holds it, so whomay only knows what workflows record.</>
-              : <>{app.holders.toLocaleString()} {app.holders === 1 ? "account holds" : "accounts hold"} it, {app.people.toLocaleString()} {app.people === 1 ? "person" : "people"}.</>}
+              : app.gated
+                ? <>Gated by a network control. {app.people_both.toLocaleString()} {app.people_both === 1 ? "person" : "people"} can both log in and connect; {app.people_login_only.toLocaleString()} can log in but not connect; <b className={app.people_connect_only ? "attention" : ""}>{app.people_connect_only.toLocaleString()} can connect but {app.people_connect_only === 1 ? "has" : "have"} no login</b>.</>
+                : <>{app.holders.toLocaleString()} {app.holders === 1 ? "account holds" : "accounts hold"} it, {app.people.toLocaleString()} {app.people === 1 ? "person" : "people"}.</>}
           </p>
           <Owners kind="app" id={app.id} admin={operator} />
         </div>
@@ -56,13 +59,13 @@ export function AppPage({ user }: { user: UserRow }) {
       )}
 
       <h2>Backings</h2>
-      <p>The access paths that mean "has this app". A person holds the app when any of them reaches one of their accounts.</p>
+      <p>The access paths that mean "has this app". A person holds the app when any of them reaches one of their accounts. A backing on a network control answers "may they connect"; every other one answers "may they log in".</p>
       <TableWrap>
         <thead>
-          <tr><th>Backing</th><th>Means</th><th>Source</th><th className="num">Accounts</th>{operator && <th></th>}</tr>
+          <tr><th>Backing</th><th>Layer</th><th>Means</th><th>Source</th><th className="num">Accounts</th>{operator && <th></th>}</tr>
         </thead>
         <tbody>
-          {app.backings.length === 0 && <EmptyRow cols={operator ? 5 : 4}>Nothing backs this app yet.</EmptyRow>}
+          {app.backings.length === 0 && <EmptyRow cols={operator ? 6 : 5}>Nothing backs this app yet.</EmptyRow>}
           {app.backings.map((b) => <BackingLine key={b.id} slug={app.slug} b={b} operator={operator} />)}
         </tbody>
       </TableWrap>
@@ -71,16 +74,17 @@ export function AppPage({ user }: { user: UserRow }) {
       <h2>Holders</h2>
       <TableWrap>
         <thead>
-          <tr><th>Person</th><th>Account</th><th>Source</th><th>Kind</th><th>Through</th></tr>
+          <tr><th>Person</th><th>Account</th><th>Source</th><th>Kind</th><th>Layer</th><th>Through</th></tr>
         </thead>
         <tbody>
-          {holders.length === 0 && <EmptyRow cols={5}>{app.backings.length === 0 ? "A manual app has no observed holders." : "Nobody holds this now."}</EmptyRow>}
+          {holders.length === 0 && <EmptyRow cols={6}>{app.backings.length === 0 ? "A manual app has no observed holders." : "Nobody holds this now."}</EmptyRow>}
           {holders.map((h) => (
             <tr key={h.account_id}>
               <td>{h.person ? <Link to={`/people/${h.person.id}`}>{h.person.display_name}</Link> : <span className="attention">nobody matched</span>}</td>
               <td><Link to={`/accounts/${h.account_id}`}>{h.account_name}</Link></td>
               <td><Link to={`/sources/${h.source.slug}`}>{h.source.name}</Link></td>
               <td>{h.classification === "privileged" ? <span className="pill warn">Privileged</span> : h.classification === "service" ? <span className="pill">Service</span> : <span className="muted">Regular</span>}</td>
+              <td><LayerPill layers={h.layers} /></td>
               <td className="muted">{h.via.map((id) => names.get(id) ?? "?").join(", ")}</td>
             </tr>
           ))}
@@ -90,14 +94,25 @@ export function AppPage({ user }: { user: UserRow }) {
   );
 }
 
+/** Login, Connect, or both, as a small marker. */
+export function LayerPill({ layers }: { layers: Layer[] }) {
+  const login = layers.includes("login");
+  const connect = layers.includes("connect");
+  if (login && connect) return <span className="pill ok" title="Can log in and can connect">Login and connect</span>;
+  if (connect) return <span className="pill warn" title="A network control lets them reach it">Connect</span>;
+  return <span className="pill" title="An account, binding or licence lets them in">Login</span>;
+}
+
 function means(b: BackingRow): string {
   switch (b.kind) {
     case "source":
       return "Having any account in the source";
     case "resource":
-      return `Any grant on ${b.detail ? `this ${b.detail.toLowerCase()}` : "this resource"}`;
+      return b.layer === "connect"
+        ? `May open ${b.detail ? `this ${b.detail.toLowerCase()}` : "this control"}`
+        : `Any grant on ${b.detail ? `this ${b.detail.toLowerCase()}` : "this resource"}`;
     case "entitlement":
-      return "Holding this entitlement";
+      return b.layer === "connect" ? "May open it through this entitlement" : "Holding this entitlement";
   }
 }
 
@@ -109,6 +124,7 @@ function BackingLine({ slug, b, operator }: { slug: string; b: BackingRow; opera
         {b.kind === "source" ? b.source.name : b.display_name}
         {!b.live && <> <span className="pill warn" title="The source no longer shows this; the backing reaches nobody until it comes back">Not in the source now</span></>}
       </td>
+      <td><LayerPill layers={[b.layer]} /></td>
       <td className="muted">{means(b)}</td>
       <td><Link to={`/sources/${b.source.slug}`}>{b.source.name}</Link></td>
       <td className="num">{b.holders.toLocaleString()}</td>

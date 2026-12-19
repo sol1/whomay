@@ -32,7 +32,32 @@ fn snapshot(domain: &str) -> Vec<Observation> {
             traits: vec!["group".into()],
             description: None,
         }),
+        // A network control's resource type: the trait is derived at ingest
+        // from the resources' profile (ADR-0019).
+        Observation::ResourceType(ObservedResourceType {
+            slug: "knoc".into(),
+            name: "Knoc".into(),
+            traits: vec!["app".into()],
+            description: None,
+        }),
     ];
+    let door = ResourceRef::new("knoc", "knoc-netbox");
+    out.push(Observation::Resource(ObservedResource {
+        r#ref: door.clone(),
+        display_name: "NetBox door".into(),
+        parent: None,
+        attrs: json!({"profile": {"network": true, "url": "https://netbox.example.test", "targets": [{"host": "netbox.example.test", "ports": [443]}]}}),
+        user: None,
+    }));
+    out.push(Observation::Entitlement(ObservedEntitlement {
+        resource: door.clone(),
+        external_id: "knoc-netbox:open".into(),
+        slug: "open".into(),
+        display_name: "open".into(),
+        description: None,
+        purpose: EntitlementPurpose::Permission,
+        attrs: json!({}),
+    }));
     for who in ["alice", "bob", "carol"] {
         let email = format!("{who}@{domain}");
         out.push(Observation::Resource(ObservedResource {
@@ -82,6 +107,17 @@ fn snapshot(domain: &str) -> Vec<Observation> {
     out.push(grant(&droids, "alice"));
     out.push(grant(&droids, "bob"));
     out.push(grant(&vpn, "bob"));
+    out.push(Observation::Grant(ObservedGrant {
+        external_id: "knoc-netbox:open:alice".into(),
+        entitlement: EntitlementRef {
+            resource: door.clone(),
+            external_id: "knoc-netbox:open".into(),
+            slug: "open".into(),
+        },
+        principal: ResourceRef::new("user", "alice"),
+        expands_via: vec![],
+        attrs: json!({}),
+    }));
     out
 }
 
@@ -288,6 +324,64 @@ async fn scenario(
             .any(|s| s.resource_external_id.as_deref() == Some("app-droids")
                 && s.source.slug == source)
     );
+
+    // The knoc got the network trait from its profile, and backing the app
+    // with it makes the app gated: alice is on both layers, bob and carol
+    // can log in but not connect.
+    let knoc_type_traits: Vec<String> = sqlx::query_scalar(
+        "select traits from resource_type where system_id = $1 and slug = 'knoc'",
+    )
+    .bind(system_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(knoc_type_traits.iter().any(|t| t == "network"));
+    let gate = apps::add_backing(
+        &pool,
+        org_id,
+        app.id,
+        &BackingInput {
+            kind: BackingKind::Resource,
+            source: source.clone(),
+            resource_external_id: Some("knoc-netbox".into()),
+            entitlement_external_id: None,
+        },
+        "tester",
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(gate.layer, apps::Layer::Connect);
+    let app = apps::by_slug(&pool, org_id, &app.slug)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(app.gated);
+    assert_eq!(
+        (
+            app.people_login,
+            app.people_connect,
+            app.people_both,
+            app.people_connect_only,
+            app.people_login_only
+        ),
+        (3, 1, 1, 0, 2)
+    );
+    let holders = apps::holders(&pool, org_id, app.id).await.unwrap();
+    let alice = holders.iter().find(|h| h.account_name == "ALICE").unwrap();
+    assert!(
+        alice.layers.contains(&apps::Layer::Login) && alice.layers.contains(&apps::Layer::Connect)
+    );
+    let alice_id = alice.person.as_ref().unwrap().id;
+    let reach = apps::reach_of(&pool, org_id, alice_id).await.unwrap();
+    assert_eq!(reach.len(), 1);
+    assert_eq!(reach[0].resource_name, "NetBox door");
+    assert_eq!(reach[0].url.as_deref(), Some("https://netbox.example.test"));
+    let held = apps::held_by(&pool, org_id, alice_id).await.unwrap();
+    assert!(held[0].login && held[0].connect);
+    apps::remove_backing(&pool, org_id, app.id, gate.id, "tester")
+        .await
+        .unwrap();
 
     // A person's apps, through which backings.
     let carol: Uuid = sqlx::query_scalar(

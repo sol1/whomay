@@ -118,8 +118,15 @@ pub async fn ingest_into(
     run_id: Uuid,
     observations: &[Observation],
 ) -> Result<IngestReport, IngestError> {
+    // Resource types the source's config, or the resources themselves,
+    // call network controls get the trait before anything is written.
+    let config: Value = sqlx::query_scalar("select config from system where id = $1")
+        .bind(system_id)
+        .fetch_one(pool)
+        .await?;
+    let observations = crate::network::mark(observations, &config);
     let mut tx = pool.begin().await?;
-    let result = apply(&mut tx, system_id, run_id, observations).await;
+    let result = apply(&mut tx, system_id, run_id, &observations).await;
     match result {
         Ok(report) => {
             tx.commit().await?;

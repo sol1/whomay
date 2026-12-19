@@ -25,6 +25,9 @@ workspace, PostgreSQL, web frontend. Pre-alpha.
   and JumpCloud administrator enrichment (`jumpcloud.rs`, after every
   `baton-jumpcloud` sync, because that connector names console admins
   who are not directory users by id alone; they come out privileged).
+  `network.rs` derives the `network` trait before ingest (ADR-0019):
+  from the source's `config.network_types` or from resources whose
+  profile says `network: true`.
 - `crates/whomay-db` modules: `apps` (ADR-0018: apps, their backings,
   derived holders and suggestions), `org` (reporting lines, merge), `owners`,
   `reviews`, `requests`, `leavers`, `users`, `queries`, `connectors` (the
@@ -116,6 +119,13 @@ workspace, PostgreSQL, web frontend. Pre-alpha.
   are derived in `apps.rs`, never stored. Owners take `subject_kind =
   'app'`. The top bar is Apps, People, Workflows, Admin; sources are an
   Admin tab.
+- Network controls (ADR-0019): a source whose resource types carry the
+  `network` trait answers "who may connect". A backing on such a
+  resource is on the `connect` layer, every other on `login`; the layer
+  is derived, never set. An app with a connect backing is gated and
+  counts people on each layer. Sessions (a Knocknoc grant, a VPN
+  connection) are usage on the standing grant, never grants of their
+  own. Leaver items on network resources come first.
 - Name: project and crates are `whomay`, lowercase. "Whomay" in prose.
   Never "WhoMay".
 - UI copy: sentence case, plain verbs, no all-caps labels, no middle-dot

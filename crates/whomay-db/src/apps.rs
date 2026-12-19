@@ -50,11 +50,31 @@ impl BackingKind {
     }
 }
 
+/// Which question a backing answers (ADR-0019): may they log in, or may
+/// they reach it. Derived from the `network` trait, never chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Layer {
+    Login,
+    Connect,
+}
+
+impl Layer {
+    fn of(network: bool) -> Self {
+        if network {
+            Layer::Connect
+        } else {
+            Layer::Login
+        }
+    }
+}
+
 /// One access path that means "has this app".
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct BackingRow {
     pub id: Uuid,
     pub kind: BackingKind,
+    pub layer: Layer,
     pub source: SystemRef,
     pub resource_external_id: Option<String>,
     pub entitlement_external_id: Option<String>,
@@ -84,6 +104,19 @@ pub struct AppRow {
     pub holders: i64,
     /// Distinct people among those accounts.
     pub people: i64,
+    /// Whether any backing is a network control: reaching it is a
+    /// question of its own.
+    pub gated: bool,
+    /// People reached through a login backing.
+    pub people_login: i64,
+    /// People reached through a connect backing.
+    pub people_connect: i64,
+    /// People on both layers: the ones who can actually use a gated app.
+    pub people_both: i64,
+    /// People who can connect but have no login behind it.
+    pub people_connect_only: i64,
+    /// People who can log in but cannot connect.
+    pub people_login_only: i64,
     pub owners: Vec<PersonRef>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
@@ -133,6 +166,8 @@ pub struct AppHolder {
     pub person: Option<PersonRef>,
     /// The backings that reach this account.
     pub via: Vec<Uuid>,
+    /// The layers those backings are on.
+    pub layers: Vec<Layer>,
 }
 
 /// Something that looks like an app and backs none yet.
@@ -157,30 +192,54 @@ pub struct AppHeld {
     pub name: String,
     /// Display names of the backings that reach one of their accounts.
     pub via: Vec<String>,
+    /// Whether a login backing reaches them.
+    pub login: bool,
+    /// Whether a connect backing reaches them.
+    pub connect: bool,
+}
+
+/// A network resource a person may open now (ADR-0019).
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct NetworkReach {
+    pub source: SystemRef,
+    pub resource_id: Uuid,
+    pub resource_name: String,
+    pub resource_type: String,
+    /// The control's own address for it, when it publishes one.
+    pub url: Option<String>,
+    /// Hosts, networks and ports in the control's words, as it gave them.
+    pub targets: serde_json::Value,
+    pub entitlement: String,
+    /// `direct`, `via group`, … as the grant says.
+    pub provenance: String,
+    pub account_id: Uuid,
+    pub account_name: String,
 }
 
 /// Every (app, backing, account) an app's backings reach now, for the
 /// apps of one organisation. `$1` is the organisation.
 const REACH: &str = "
-    select b.app_id, b.id as backing_id, a.id as account_id
+    select b.app_id, b.id as backing_id, a.id as account_id, false as network
       from application_backing b
       join application ap on ap.id = b.app_id and ap.org_id = $1
       join account a on b.kind = 'source' and a.system_id = b.system_id and upper_inf(a.validity)
     union
-    select b.app_id, b.id, g.principal_id
+    select b.app_id, b.id, g.principal_id, coalesce(rt.traits @> array['network'], false)
       from application_backing b
       join application ap on ap.id = b.app_id and ap.org_id = $1
       join resource r on b.kind = 'resource' and r.system_id = b.system_id
                      and r.external_id = b.resource_external_id and upper_inf(r.validity)
+      join resource_type rt on rt.id = r.resource_type_id
       join entitlement e on e.resource_id = r.id and upper_inf(e.validity)
       join access_grant g on g.entitlement_id = e.id and g.principal_kind = 'account'
                          and g.status = 'observed' and upper_inf(g.validity)
     union
-    select b.app_id, b.id, g.principal_id
+    select b.app_id, b.id, g.principal_id, coalesce(rt.traits @> array['network'], false)
       from application_backing b
       join application ap on ap.id = b.app_id and ap.org_id = $1
       join resource r on b.kind = 'entitlement' and r.system_id = b.system_id
                      and r.external_id = b.resource_external_id and upper_inf(r.validity)
+      join resource_type rt on rt.id = r.resource_type_id
       join entitlement e on e.resource_id = r.id and e.external_id = b.entitlement_external_id
                         and upper_inf(e.validity)
       join access_grant g on g.entitlement_id = e.id and g.principal_kind = 'account'
@@ -196,7 +255,8 @@ const BACKING_SELECT: &str = "
              else coalesce(e.display_name || ' on ' || r.display_name, b.entitlement_external_id)
            end as display_name,
            coalesce(rt.name, '') as detail,
-           (b.kind = 'source' or (b.kind = 'resource' and r.id is not null) or e.id is not null) as live
+           (b.kind = 'source' or (b.kind = 'resource' and r.id is not null) or e.id is not null) as live,
+           coalesce(rt.traits @> array['network'], false) as network
       from application_backing b
       join application ap on ap.id = b.app_id
       join system s on s.id = b.system_id
@@ -207,16 +267,23 @@ const BACKING_SELECT: &str = "
                              and e.external_id = b.entitlement_external_id and upper_inf(e.validity)
 ";
 
+#[derive(Default)]
+struct AppReach {
+    accounts: BTreeSet<Uuid>,
+    people: BTreeSet<Uuid>,
+    login_people: BTreeSet<Uuid>,
+    connect_people: BTreeSet<Uuid>,
+}
+
 struct Reach {
-    /// Distinct accounts per app, and the people among them.
-    per_app: BTreeMap<Uuid, (BTreeSet<Uuid>, BTreeSet<Uuid>)>,
+    per_app: BTreeMap<Uuid, AppReach>,
     per_backing: BTreeMap<Uuid, BTreeSet<Uuid>>,
 }
 
 async fn reach(pool: &PgPool, org_id: Uuid) -> sqlx::Result<Reach> {
     let sql = format!(
         "with reach as ({REACH})
-         select reach.app_id, reach.backing_id, reach.account_id, a.identity_id
+         select reach.app_id, reach.backing_id, reach.account_id, reach.network, a.identity_id
            from reach join account a on a.id = reach.account_id"
     );
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
@@ -232,10 +299,16 @@ async fn reach(pool: &PgPool, org_id: Uuid) -> sqlx::Result<Reach> {
         let backing: Uuid = r.get("backing_id");
         let account: Uuid = r.get("account_id");
         let person: Option<Uuid> = r.get("identity_id");
+        let network: bool = r.get("network");
         let entry = out.per_app.entry(app).or_default();
-        entry.0.insert(account);
+        entry.accounts.insert(account);
         if let Some(p) = person {
-            entry.1.insert(p);
+            entry.people.insert(p);
+            if network {
+                entry.connect_people.insert(p);
+            } else {
+                entry.login_people.insert(p);
+            }
         }
         out.per_backing.entry(backing).or_default().insert(account);
     }
@@ -251,6 +324,7 @@ fn backing_from(r: &sqlx::postgres::PgRow, holders: i64) -> BackingRow {
             slug: r.get("source_slug"),
             name: r.get("source_name"),
         },
+        layer: Layer::of(r.get("network")),
         resource_external_id: r.get("resource_external_id"),
         entitlement_external_id: r.get("entitlement_external_id"),
         display_name: r.get("display_name"),
@@ -316,19 +390,26 @@ fn assemble(
     rows.iter()
         .map(|r| {
             let id: Uuid = r.get("id");
-            let (holders, people) = reach
-                .per_app
-                .get(&id)
-                .map_or((0, 0), |(a, p)| (a.len() as i64, p.len() as i64));
+            let backings = backings.remove(&id).unwrap_or_default();
+            let gated = backings.iter().any(|b| b.layer == Layer::Connect);
+            let empty = AppReach::default();
+            let ar = reach.per_app.get(&id).unwrap_or(&empty);
+            let both = ar.login_people.intersection(&ar.connect_people).count() as i64;
             AppRow {
                 id,
                 slug: r.get("slug"),
                 name: r.get("name"),
                 description: r.get("description"),
                 instructions: r.get("instructions"),
-                backings: backings.remove(&id).unwrap_or_default(),
-                holders,
-                people,
+                holders: ar.accounts.len() as i64,
+                people: ar.people.len() as i64,
+                gated,
+                people_login: ar.login_people.len() as i64,
+                people_connect: ar.connect_people.len() as i64,
+                people_both: both,
+                people_connect_only: ar.connect_people.len() as i64 - both,
+                people_login_only: ar.login_people.len() as i64 - both,
+                backings,
                 owners: owners.remove(&id).unwrap_or_default(),
                 created_at: r.get("created_at"),
                 updated_at: r.get("updated_at"),
@@ -677,7 +758,7 @@ pub async fn remove_backing(
 pub async fn holders(pool: &PgPool, org_id: Uuid, app_id: Uuid) -> sqlx::Result<Vec<AppHolder>> {
     let sql = format!(
         "with reach as ({REACH})
-         select reach.account_id, reach.backing_id,
+         select reach.account_id, reach.backing_id, reach.network,
                 a.display_name as account_name, a.classification,
                 s.slug as source_slug, s.name as source_name,
                 p.id as p_id, p.display_name as p_display_name, p.primary_email as p_primary_email,
@@ -698,10 +779,14 @@ pub async fn holders(pool: &PgPool, org_id: Uuid, app_id: Uuid) -> sqlx::Result<
     for r in &rows {
         let account_id: Uuid = r.get("account_id");
         let backing_id: Uuid = r.get("backing_id");
+        let layer = Layer::of(r.get("network"));
         if let Some(last) = out.last_mut()
             && last.account_id == account_id
         {
             last.via.push(backing_id);
+            if !last.layers.contains(&layer) {
+                last.layers.push(layer);
+            }
             continue;
         }
         let person_id: Option<Uuid> = r.get("p_id");
@@ -715,6 +800,7 @@ pub async fn holders(pool: &PgPool, org_id: Uuid, app_id: Uuid) -> sqlx::Result<
             classification: r.get("classification"),
             person: person_id.map(|_| person_ref_from(r, "p_")),
             via: vec![backing_id],
+            layers: vec![layer],
         });
     }
     Ok(out)
@@ -772,7 +858,7 @@ pub async fn held_by(pool: &PgPool, org_id: Uuid, identity_id: Uuid) -> sqlx::Re
     let sql = format!(
         "with reach as ({REACH}),
          named as ({BACKING_SELECT})
-         select ap.id, ap.slug, ap.name, named.display_name as via
+         select ap.id, ap.slug, ap.name, named.display_name as via, bool_or(reach.network) as network
            from reach
            join account a on a.id = reach.account_id and a.identity_id = $2
            join application ap on ap.id = reach.app_id
@@ -789,10 +875,13 @@ pub async fn held_by(pool: &PgPool, org_id: Uuid, identity_id: Uuid) -> sqlx::Re
     for r in &rows {
         let id: Uuid = r.get("id");
         let via: String = r.get("via");
+        let network: bool = r.get("network");
         if let Some(last) = out.last_mut()
             && last.id == id
         {
             last.via.push(via);
+            last.login |= !network;
+            last.connect |= network;
             continue;
         }
         out.push(AppHeld {
@@ -800,9 +889,59 @@ pub async fn held_by(pool: &PgPool, org_id: Uuid, identity_id: Uuid) -> sqlx::Re
             slug: r.get("slug"),
             name: r.get("name"),
             via: vec![via],
+            login: !network,
+            connect: network,
         });
     }
     Ok(out)
+}
+
+/// The network resources a person's accounts may open now, with the
+/// targets the control publishes (ADR-0019).
+pub async fn reach_of(
+    pool: &PgPool,
+    org_id: Uuid,
+    identity_id: Uuid,
+) -> sqlx::Result<Vec<NetworkReach>> {
+    let rows = sqlx::query(
+        "select s.slug as source_slug, s.name as source_name,
+                r.id as resource_id, r.display_name as resource_name, rt.name as resource_type,
+                coalesce(r.attrs->'profile'->>'url', r.attrs->>'url') as url,
+                coalesce(r.attrs->'profile'->'targets', '[]'::jsonb) as targets,
+                e.display_name as entitlement, g.provenance::text as provenance,
+                a.id as account_id, a.display_name as account_name
+           from account a
+           join access_grant g on g.principal_kind = 'account' and g.principal_id = a.id
+                              and g.status = 'observed' and upper_inf(g.validity)
+           join entitlement e on e.id = g.entitlement_id and upper_inf(e.validity)
+           join resource r on r.id = e.resource_id and upper_inf(r.validity)
+           join resource_type rt on rt.id = r.resource_type_id and rt.traits @> array['network']
+           join system s on s.id = r.system_id and s.org_id = $1
+          where a.identity_id = $2 and upper_inf(a.validity)
+          order by s.name, r.display_name, e.display_name",
+    )
+    .bind(org_id)
+    .bind(identity_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| NetworkReach {
+            source: SystemRef {
+                slug: r.get("source_slug"),
+                name: r.get("source_name"),
+            },
+            resource_id: r.get("resource_id"),
+            resource_name: r.get("resource_name"),
+            resource_type: r.get("resource_type"),
+            url: r.get("url"),
+            targets: r.get("targets"),
+            entitlement: r.get("entitlement"),
+            provenance: r.get("provenance"),
+            account_id: r.get("account_id"),
+            account_name: r.get("account_name"),
+        })
+        .collect())
 }
 
 /// How many apps the organisation has defined.

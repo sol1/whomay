@@ -17,6 +17,7 @@ fn main() {
         "c1/connector/v2/entitlement.proto",
         "c1/connector/v2/grant.proto",
         "c1/connector/v2/annotation_trait.proto",
+        "c1/connector/v2/annotation_external_link.proto",
         "c1/connector/v2/annotation_resource_tree.proto",
         "c1/connector/v2/annotation_grant.proto",
         "c1/connector/v2/annotation_type_scoped_entitlements.proto",

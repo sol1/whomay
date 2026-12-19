@@ -30,7 +30,9 @@ schema, the API and the console to change between minor versions until
   it (an SSO application, a licence, a group's membership, every account
   in a source) or by nothing at all when nobody syncs it, and whomay
   derives who holds it. Sources show applications and licences as
-  suggested apps, one click to accept.
+  suggested apps, one click to accept. A network control (Knocknoc, a
+  VPN, a zero-trust product) is a source too, and an app behind one
+  shows who may connect as well as who may log in.
 - **People, not just accounts.** One source is the people source; its
   human accounts become people, and accounts everywhere else are matched
   to them by email. Reporting lines come from the source's manager

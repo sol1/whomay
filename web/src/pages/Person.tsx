@@ -5,6 +5,8 @@ import { PersonPicker } from "../components/PersonPicker";
 import { StatusPill } from "../components/StatusPill";
 import { TimeAgo, absolute } from "../components/TimeAgo";
 import { EmptyRow, ErrorNotice, Loading, TableWrap } from "../components/Table";
+import { LayerPill } from "./AppPage";
+import { targetsText } from "./Resource";
 
 /** The human-readable handle of an account: email, else login. */
 export function identifier(attrs: unknown): string {
@@ -18,7 +20,7 @@ export function PersonPage({ user }: { user: UserRow }) {
   const q = usePerson(id);
   if (q.isPending) return <Loading what="person" />;
   if (q.isError) return <ErrorNotice error={q.error} />;
-  const { person, accounts, apps, lines, merged_into, owns, leaver_case } = q.data;
+  const { person, accounts, apps, reach, lines, merged_into, owns, leaver_case } = q.data;
   const admin = canOperate(user);
   return (
     <>
@@ -91,18 +93,41 @@ export function PersonPage({ user }: { user: UserRow }) {
       <p>What this person holds, as the organisation names it. An app reaches them through the backings shown; <Link to="/apps">Apps</Link> says what backs each.</p>
       <TableWrap>
         <thead>
-          <tr><th>App</th><th>Through</th></tr>
+          <tr><th>App</th><th>Layer</th><th>Through</th></tr>
         </thead>
         <tbody>
-          {apps.length === 0 && <EmptyRow cols={2}>No app defined yet reaches this person's accounts.</EmptyRow>}
+          {apps.length === 0 && <EmptyRow cols={3}>No app defined yet reaches this person's accounts.</EmptyRow>}
           {apps.map((a) => (
             <tr key={a.id}>
               <td><Link to={`/apps/${a.slug}`}>{a.name}</Link></td>
+              <td><LayerPill layers={[...(a.login ? ["login" as const] : []), ...(a.connect ? ["connect" as const] : [])]} /></td>
               <td className="muted">{a.via.join(", ")}</td>
             </tr>
           ))}
         </tbody>
       </TableWrap>
+
+      {reach.length > 0 && (
+        <>
+          <h2>Can reach</h2>
+          <p>Network controls this person may open now: where their traffic is let through, whether or not an account waits behind it.</p>
+          <TableWrap>
+            <thead>
+              <tr><th>Control</th><th>Opens</th><th>Target</th><th>Through</th></tr>
+            </thead>
+            <tbody>
+              {reach.map((r) => (
+                <tr key={`${r.resource_id}-${r.entitlement}-${r.account_id}`}>
+                  <td><Link to={`/sources/${r.source.slug}`}>{r.source.name}</Link></td>
+                  <td><Link to={`/resources/${r.resource_id}`}>{r.resource_name}</Link> <span className="muted">({r.resource_type})</span></td>
+                  <td className="muted">{targetsText(r.url, r.targets)}</td>
+                  <td className="muted">{r.entitlement}{r.provenance !== "direct" && <>, {r.provenance.replace("_", " ")}</>}, as <Link to={`/accounts/${r.account_id}`}>{r.account_name}</Link></td>
+                </tr>
+              ))}
+            </tbody>
+          </TableWrap>
+        </>
+      )}
 
       {owns.length > 0 && (
         <>

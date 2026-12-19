@@ -151,6 +151,23 @@ that type get the same form as the built-in ones. ADR-0013 explains the
 catalogue; ADR-0004 explains why whomay drives the gRPC service rather
 than reading c1z files.
 
+## Network controls
+
+Some sources answer "who may connect" rather than "who may log in":
+Knocknoc, a VPN, a zero-trust product. whomay treats them as sources like
+any other and marks their resource types with the `network` trait
+(ADR-0019), derived at ingest: name the resource type slugs in the
+source's form under "Network resource types" (`network_types` in its
+config), or let the connector mark its resources with `network: true`
+in their profile, as the connectors Sol1 writes do. A network resource's
+profile may also carry `url` and `targets` (hosts, CIDRs, ports) in the
+control's own words; the console shows them and the person page lists
+what each person can reach.
+
+An app backed by a network resource is gated: its page separates who can
+log in, who can connect, and who can do both. Leaver cases list network
+items first.
+
 ## Removing a source
 
 Edit the source under Admin, Sources and press Delete source. The

@@ -48,6 +48,7 @@ export function AppsTable() {
             </td>
             <td className="muted">
               {a.backings.length === 0 ? <span className="pill" title="No source shows who holds this; workflows record it">Manual</span> : backedBy(a)}
+              {a.gated && <> <span className="pill" title="A network control decides who may reach it; the app page shows who can connect and who can log in">Gated</span></>}
               {a.backings.some((b) => !b.live) && <> <span className="pill warn" title="A backing points at something the source no longer shows">Stale backing</span></>}
             </td>
             <td className="num">{a.holders.toLocaleString()}</td>

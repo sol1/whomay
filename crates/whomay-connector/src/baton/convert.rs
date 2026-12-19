@@ -90,6 +90,13 @@ pub fn resource(r: &v2::Resource, is_user: bool) -> Option<ObservedResource> {
             attrs.insert("app_flags".into(), json!(flags));
         }
     }
+    // A link the source publishes for the resource: an SSO application's
+    // address, a knoc's URL. The join key between layers (ADR-0019).
+    if let Some(l) = decode::<v2::ExternalLink>(&r.annotations)
+        && let Some(u) = non_empty(&l.url)
+    {
+        attrs.insert("url".into(), json!(u));
+    }
     let user = if is_user {
         let mut u = user(decode::<v2::UserTrait>(&r.annotations).as_ref());
         // `Resource.status` is the current field and wins over the

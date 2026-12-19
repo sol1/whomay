@@ -38,6 +38,8 @@ export function ResourcePage({ user }: { user: UserRow }) {
           <Owners kind="resource" id={resource.id} admin={canOperate(user)} />
           <dl className="facts">
             <dt>Identifier in {system.name}</dt><dd className="muted">{resource.external_id}</dd>
+            {urlOf(resource.attrs) && <><dt>Address</dt><dd><a href={urlOf(resource.attrs)} target="_blank" rel="noreferrer">{urlOf(resource.attrs)}</a></dd></>}
+            {targetsOf(resource.attrs).length > 0 && <><dt>Lets traffic through to</dt><dd className="muted">{targetsText(null, targetsOf(resource.attrs))}</dd></>}
           </dl>
         </div>
       </div>
@@ -72,4 +74,36 @@ export function ResourcePage({ user }: { user: UserRow }) {
       ))}
     </>
   );
+}
+
+type Attrs = { url?: unknown; profile?: { url?: unknown; targets?: unknown } } | null | undefined;
+
+/** The address a source publishes for a resource, from its profile or its link. */
+export function urlOf(attrs: unknown): string | undefined {
+  const a = attrs as Attrs;
+  const u = a?.profile?.url ?? a?.url;
+  return typeof u === "string" && u ? u : undefined;
+}
+
+/** Network targets a control publishes for a resource, as it gave them. */
+export function targetsOf(attrs: unknown): unknown[] {
+  const a = attrs as Attrs;
+  return Array.isArray(a?.profile?.targets) ? a.profile.targets : [];
+}
+
+/** Hosts, networks and ports in one line; the URL when that is all there is. */
+export function targetsText(url: string | null | undefined, targets: unknown): string {
+  const list = Array.isArray(targets) ? targets : [];
+  const parts = list.map((t) => {
+    if (typeof t === "string") return t;
+    if (t && typeof t === "object") {
+      const o = t as { host?: unknown; cidr?: unknown; ports?: unknown; protocol?: unknown };
+      const where = typeof o.host === "string" ? o.host : typeof o.cidr === "string" ? o.cidr : "";
+      const ports = Array.isArray(o.ports) ? o.ports.join(",") : typeof o.ports === "string" ? o.ports : "";
+      return [where, ports && `:${ports}`, typeof o.protocol === "string" ? ` ${o.protocol}` : ""].join("");
+    }
+    return "";
+  }).filter(Boolean);
+  if (parts.length === 0) return url ?? "";
+  return url ? `${parts.join(", ")} (${url})` : parts.join(", ");
 }

@@ -4066,12 +4066,22 @@
           "id",
           "slug",
           "name",
-          "via"
+          "via",
+          "login",
+          "connect"
         ],
         "properties": {
+          "connect": {
+            "type": "boolean",
+            "description": "Whether a connect backing reaches them."
+          },
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "login": {
+            "type": "boolean",
+            "description": "Whether a login backing reaches them."
           },
           "name": {
             "type": "string"
@@ -4095,7 +4105,8 @@
           "account_id",
           "account_name",
           "source",
-          "via"
+          "via",
+          "layers"
         ],
         "properties": {
           "account_id": {
@@ -4110,6 +4121,13 @@
               "string",
               "null"
             ]
+          },
+          "layers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Layer"
+            },
+            "description": "The layers those backings are on."
           },
           "person": {
             "oneOf": [
@@ -4162,6 +4180,12 @@
           "backings",
           "holders",
           "people",
+          "gated",
+          "people_login",
+          "people_connect",
+          "people_both",
+          "people_connect_only",
+          "people_login_only",
           "owners",
           "created_at",
           "updated_at"
@@ -4179,6 +4203,10 @@
           },
           "description": {
             "type": "string"
+          },
+          "gated": {
+            "type": "boolean",
+            "description": "Whether any backing is a network control: reaching it is a\nquestion of its own."
           },
           "holders": {
             "type": "integer",
@@ -4206,6 +4234,31 @@
             "type": "integer",
             "format": "int64",
             "description": "Distinct people among those accounts."
+          },
+          "people_both": {
+            "type": "integer",
+            "format": "int64",
+            "description": "People on both layers: the ones who can actually use a gated app."
+          },
+          "people_connect": {
+            "type": "integer",
+            "format": "int64",
+            "description": "People reached through a connect backing."
+          },
+          "people_connect_only": {
+            "type": "integer",
+            "format": "int64",
+            "description": "People who can connect but have no login behind it."
+          },
+          "people_login": {
+            "type": "integer",
+            "format": "int64",
+            "description": "People reached through a login backing."
+          },
+          "people_login_only": {
+            "type": "integer",
+            "format": "int64",
+            "description": "People who can log in but cannot connect."
           },
           "slug": {
             "type": "string"
@@ -4373,6 +4426,7 @@
         "required": [
           "id",
           "kind",
+          "layer",
           "source",
           "display_name",
           "detail",
@@ -4405,6 +4459,9 @@
           },
           "kind": {
             "$ref": "#/components/schemas/BackingKind"
+          },
+          "layer": {
+            "$ref": "#/components/schemas/Layer"
           },
           "live": {
             "type": "boolean",
@@ -5359,6 +5416,14 @@
           "grant"
         ]
       },
+      "Layer": {
+        "type": "string",
+        "description": "Which question a backing answers (ADR-0019): may they log in, or may\nthey reach it. Derived from the `network` trait, never chosen.",
+        "enum": [
+          "login",
+          "connect"
+        ]
+      },
       "LeaverCase": {
         "type": "object",
         "required": [
@@ -5683,6 +5748,60 @@
             "type": "string",
             "format": "uuid",
             "description": "The person who stays."
+          }
+        }
+      },
+      "NetworkReach": {
+        "type": "object",
+        "description": "A network resource a person may open now (ADR-0019).",
+        "required": [
+          "source",
+          "resource_id",
+          "resource_name",
+          "resource_type",
+          "targets",
+          "entitlement",
+          "provenance",
+          "account_id",
+          "account_name"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "account_name": {
+            "type": "string"
+          },
+          "entitlement": {
+            "type": "string"
+          },
+          "provenance": {
+            "type": "string",
+            "description": "`direct`, `via group`, … as the grant says."
+          },
+          "resource_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "resource_name": {
+            "type": "string"
+          },
+          "resource_type": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SystemRef"
+          },
+          "targets": {
+            "description": "Hosts, networks and ports in the control's words, as it gave them."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The control's own address for it, when it publishes one."
           }
         }
       },
@@ -6021,7 +6140,8 @@
           "reports",
           "lines",
           "owns",
-          "apps"
+          "apps",
+          "reach"
         ],
         "properties": {
           "accounts": {
@@ -6082,6 +6202,13 @@
           },
           "person": {
             "$ref": "#/components/schemas/PersonRow"
+          },
+          "reach": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NetworkReach"
+            },
+            "description": "Network resources this person may open now (ADR-0019)."
           },
           "reports": {
             "type": "array",

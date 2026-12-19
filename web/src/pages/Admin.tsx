@@ -126,6 +126,11 @@ function patternOf(s: SystemSummary | null): string {
   return c.privileged_pattern ?? "";
 }
 
+function networkTypesOf(s: SystemSummary | null): string {
+  const c = (s?.config ?? {}) as { network_types?: string[] };
+  return (c.network_types ?? []).join(", ");
+}
+
 function basename(binary: string): string {
   return binary.split("/").pop() ?? binary;
 }
@@ -302,6 +307,7 @@ function SystemForm({ existing, types, onDone }: { existing: SystemSummary | nul
   const [identitySource, setIdentitySource] = useState(existing?.identity_source ?? false);
   const [provisioning, setProvisioning] = useState(existing?.provisioning ?? false);
   const [pattern, setPattern] = useState(patternOf(existing));
+  const [networkTypes, setNetworkTypes] = useState(networkTypesOf(existing));
   const [interval, setInterval] = useState<number | null>(existing?.sync_interval_secs ?? null);
   const [advanced, setAdvanced] = useState(Boolean(baton.env_prefix) || initialSplit.rest.length > 0);
   const [deleting, setDeleting] = useState(false);
@@ -342,6 +348,7 @@ function SystemForm({ existing, types, onDone }: { existing: SystemSummary | nul
     const config: Record<string, unknown> = {
       baton: { binary, args, env_prefix: envPrefix || null },
       ...(pattern.trim() ? { privileged_pattern: pattern.trim() } : {}),
+      ...(networkTypes.trim() ? { network_types: networkTypes.split(",").map((t) => t.trim()).filter(Boolean) } : {}),
     };
     for (const s of settings) if (s.kind === "config") config[s.key] = toggles[s.key] ?? true;
     const input: SystemInput = {
@@ -487,6 +494,11 @@ function SystemForm({ existing, types, onDone }: { existing: SystemSummary | nul
         Privileged account pattern
         <input type="text" value={pattern} onChange={(e) => setPattern(e.target.value)} placeholder={"\\+[^@\\s]*admin[^@\\s]*(@|$)"} />
         <span className="hint">A regular expression matched against each account's login, email and name. Matching accounts are privileged: they join the person behind the regular account instead of making a person. Empty uses the default, a plus tag containing “admin”.</span>
+      </label>
+      <label>
+        Network resource types
+        <input type="text" value={networkTypes} onChange={(e) => setNetworkTypes(e.target.value)} placeholder="knoc, segment" />
+        <span className="hint">Resource type slugs of this source whose grants mean "may connect" rather than "may log in": a knoc, a VPN network, a zero-trust segment. Connectors Sol1 writes mark their own; name them here for any other. Comma-separated.</span>
       </label>
       <label>
         Schedule

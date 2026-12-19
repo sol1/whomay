@@ -20,6 +20,7 @@ pub mod entra;
 pub mod ingest;
 pub mod jumpcloud;
 pub mod mail;
+pub mod network;
 pub mod people;
 pub mod provision;
 pub mod scheduler;

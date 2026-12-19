@@ -1023,6 +1023,8 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         whomay_db::apps::AppHolder,
         whomay_db::apps::Suggestion,
         whomay_db::apps::AppHeld,
+        whomay_db::apps::Layer,
+        whomay_db::apps::NetworkReach,
         apps::AppDetail,
         whomay_db::reviews::Campaign,
         whomay_db::reviews::ReviewKind,

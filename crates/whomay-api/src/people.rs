@@ -64,6 +64,8 @@ pub struct PersonDetail {
     pub owns: Vec<whomay_db::owners::Owned>,
     /// Apps this person holds now, through their accounts.
     pub apps: Vec<whomay_db::apps::AppHeld>,
+    /// Network resources this person may open now (ADR-0019).
+    pub reach: Vec<whomay_db::apps::NetworkReach>,
     /// For a leaver: the case tracking what they still hold.
     pub leaver_case: Option<whomay_db::leavers::LeaverCase>,
 }
@@ -97,6 +99,7 @@ pub async fn person_detail(
         lines: org::line_history(pool, id).await?,
         owns: whomay_db::owners::owned_by(pool, id).await?,
         apps: whomay_db::apps::held_by(pool, org, id).await?,
+        reach: whomay_db::apps::reach_of(pool, org, id).await?,
         leaver_case: whomay_db::leavers::case_for_person(pool, id).await?,
         merged_into,
         person,

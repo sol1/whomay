@@ -1239,8 +1239,12 @@ export interface components {
         };
         /** @description An app a person holds, and through which backings. */
         AppHeld: {
+            /** @description Whether a connect backing reaches them. */
+            connect: boolean;
             /** Format: uuid */
             id: string;
+            /** @description Whether a login backing reaches them. */
+            login: boolean;
             name: string;
             slug: string;
             /** @description Display names of the backings that reach one of their accounts. */
@@ -1252,6 +1256,8 @@ export interface components {
             account_id: string;
             account_name: string;
             classification?: string | null;
+            /** @description The layers those backings are on. */
+            layers: components["schemas"]["Layer"][];
             person?: components["schemas"]["PersonRef"] | null;
             source: components["schemas"]["SystemRef"];
             /** @description The backings that reach this account. */
@@ -1267,6 +1273,11 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             description: string;
+            /**
+             * @description Whether any backing is a network control: reaching it is a
+             *     question of its own.
+             */
+            gated: boolean;
             /**
              * Format: int64
              * @description Distinct current accounts any backing reaches.
@@ -1286,6 +1297,31 @@ export interface components {
              * @description Distinct people among those accounts.
              */
             people: number;
+            /**
+             * Format: int64
+             * @description People on both layers: the ones who can actually use a gated app.
+             */
+            people_both: number;
+            /**
+             * Format: int64
+             * @description People reached through a connect backing.
+             */
+            people_connect: number;
+            /**
+             * Format: int64
+             * @description People who can connect but have no login behind it.
+             */
+            people_connect_only: number;
+            /**
+             * Format: int64
+             * @description People reached through a login backing.
+             */
+            people_login: number;
+            /**
+             * Format: int64
+             * @description People who can log in but cannot connect.
+             */
+            people_login_only: number;
             slug: string;
             /** Format: date-time */
             updated_at: string;
@@ -1350,6 +1386,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["BackingKind"];
+            layer: components["schemas"]["Layer"];
             /** @description Whether the source currently shows the thing. */
             live: boolean;
             resource_external_id?: string | null;
@@ -1678,6 +1715,12 @@ export interface components {
         ItemAction: "revoked" | "manual" | "kept";
         /** @enum {string} */
         ItemKind: "account" | "grant";
+        /**
+         * @description Which question a backing answers (ADR-0019): may they log in, or may
+         *     they reach it. Derived from the `network` trait, never chosen.
+         * @enum {string}
+         */
+        Layer: "login" | "connect";
         LeaverCase: {
             /**
              * Format: int64
@@ -1798,6 +1841,24 @@ export interface components {
              * @description The person who stays.
              */
             into: string;
+        };
+        /** @description A network resource a person may open now (ADR-0019). */
+        NetworkReach: {
+            /** Format: uuid */
+            account_id: string;
+            account_name: string;
+            entitlement: string;
+            /** @description `direct`, `via group`, … as the grant says. */
+            provenance: string;
+            /** Format: uuid */
+            resource_id: string;
+            resource_name: string;
+            resource_type: string;
+            source: components["schemas"]["SystemRef"];
+            /** @description Hosts, networks and ports in the control's words, as it gave them. */
+            targets: unknown;
+            /** @description The control's own address for it, when it publishes one. */
+            url?: string | null;
         };
         Notification: {
             /** Format: int32 */
@@ -1949,6 +2010,8 @@ export interface components {
             /** @description Sources, resources, entitlements and apps this person owns. */
             owns: components["schemas"]["Owned"][];
             person: components["schemas"]["PersonRow"];
+            /** @description Network resources this person may open now (ADR-0019). */
+            reach: components["schemas"]["NetworkReach"][];
             /** @description People reporting to this person now. */
             reports: components["schemas"]["PersonRef"][];
         };

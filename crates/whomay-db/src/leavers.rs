@@ -313,8 +313,8 @@ fn item_from(r: &sqlx::postgres::PgRow) -> LeaverItem {
 }
 
 /// Order: by system, then the account before its grants, then by what.
-const ITEM_ORDER: &str =
-    "s.name, a.display_name, (li.kind = 'grant'), r.display_name, e.display_name";
+/// Network items first (ADR-0019): quickest to cut, most consequential.
+const ITEM_ORDER: &str = "coalesce(rt.traits @> array['network'], false) desc, s.name, a.display_name, (li.kind = 'grant'), r.display_name, e.display_name";
 
 /// Every item of a case.
 pub async fn case_items(pool: &PgPool, case_id: Uuid) -> sqlx::Result<Vec<LeaverItem>> {
