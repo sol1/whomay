@@ -1,4 +1,4 @@
-//! Owners of systems, resources and entitlements.
+//! Owners of sources, resources, entitlements and apps.
 
 use axum::{
     Json,
@@ -31,6 +31,7 @@ async fn owner_set(
         OwnerSubject::System => direct.clone(),
         OwnerSubject::Resource => owners::resource_owners(pool, id).await?,
         OwnerSubject::Entitlement => owners::entitlement_owners(pool, id).await?,
+        OwnerSubject::App => direct.clone(),
     };
     Ok(OwnerSet { direct, resolved })
 }
@@ -45,6 +46,12 @@ async fn subject_exists(
         OwnerSubject::Resource => queries::resource(pool, id).await?.is_some(),
         OwnerSubject::Entitlement => {
             sqlx::query_scalar::<_, bool>("select exists (select 1 from entitlement where id = $1)")
+                .bind(id)
+                .fetch_one(pool)
+                .await?
+        }
+        OwnerSubject::App => {
+            sqlx::query_scalar::<_, bool>("select exists (select 1 from application where id = $1)")
                 .bind(id)
                 .fetch_one(pool)
                 .await?

@@ -116,7 +116,7 @@ workspace, PostgreSQL, web frontend. Pre-alpha.
 docker compose up -d db
 cargo test --workspace            # DATABASE_URL and WHOMAY_BATON_DEMO enable the integration tests
 cargo run -p whomay-server
-cargo run -p whomay-server -- sync --system demo --connector /path/to/baton-demo
+cargo run -p whomay-server -- sync --source demo --connector /path/to/baton-demo
 docker compose up --build         # UI, API and the connectors, on 127.0.0.1:8080
 cd web && npm run dev             # frontend dev server, proxies /api to 8080
 ```

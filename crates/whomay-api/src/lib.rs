@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod apps;
 pub mod auth;
 pub mod connectors;
 pub mod groups;
@@ -26,7 +27,7 @@ use axum::{
     http::StatusCode,
     middleware,
     response::{IntoResponse, Response},
-    routing::{get, post, put},
+    routing::{delete, get, post, put},
 };
 use serde::{Deserialize, Serialize};
 use tower_http::services::{ServeDir, ServeFile};
@@ -196,7 +197,7 @@ async fn version() -> Json<Version> {
 
 #[utoipa::path(
     get,
-    path = "/api/v1/systems",
+    path = "/api/v1/sources",
     responses((status = 200, description = "Integrated systems with their last sync", body = Vec<SystemSummary>))
 )]
 async fn systems(State(state): State<AppState>) -> Result<Json<Vec<SystemSummary>>, ApiError> {
@@ -205,7 +206,7 @@ async fn systems(State(state): State<AppState>) -> Result<Json<Vec<SystemSummary
 
 #[utoipa::path(
     get,
-    path = "/api/v1/systems/{slug}/syncs",
+    path = "/api/v1/sources/{slug}/syncs",
     params(("slug" = String, Path, description = "System slug")),
     responses(
         (status = 200, description = "Sync runs, newest first", body = Vec<SyncRunRow>),
@@ -229,7 +230,7 @@ pub struct SyncStarted {
 
 #[utoipa::path(
     post,
-    path = "/api/v1/systems/{slug}/sync",
+    path = "/api/v1/sources/{slug}/sync",
     params(("slug" = String, Path, description = "System slug")),
     responses(
         (status = 202, description = "Sync started in the background", body = SyncStarted),
@@ -272,7 +273,7 @@ async fn trigger_sync(
 
 #[utoipa::path(
     get,
-    path = "/api/v1/systems/{slug}/accounts",
+    path = "/api/v1/sources/{slug}/accounts",
     params(("slug" = String, Path, description = "System slug")),
     responses(
         (status = 200, description = "Current accounts in the system", body = Vec<AccountRow>),
@@ -296,7 +297,7 @@ pub struct GrantsQuery {
 
 #[utoipa::path(
     get,
-    path = "/api/v1/systems/{slug}/grants",
+    path = "/api/v1/sources/{slug}/grants",
     params(("slug" = String, Path, description = "System slug"), GrantsQuery),
     responses(
         (status = 200, description = "Current grants, newest first", body = Vec<GrantRow>),
@@ -459,7 +460,7 @@ pub struct ResourcesQuery {
 
 #[utoipa::path(
     get,
-    path = "/api/v1/systems/{slug}/resources",
+    path = "/api/v1/sources/{slug}/resources",
     params(("slug" = String, Path, description = "System slug"), ResourcesQuery),
     responses(
         (status = 200, description = "Current resources in the system", body = Vec<ResourceRow>),
@@ -594,7 +595,7 @@ async fn search(
 
 #[utoipa::path(
     post,
-    path = "/api/v1/systems",
+    path = "/api/v1/sources",
     request_body = SystemInput,
     responses(
         (status = 201, description = "System registered", body = SystemRow),
@@ -622,7 +623,7 @@ async fn create_system(
 
 #[utoipa::path(
     put,
-    path = "/api/v1/systems/{slug}",
+    path = "/api/v1/sources/{slug}",
     params(("slug" = String, Path, description = "System slug")),
     request_body = SystemInput,
     responses(
@@ -646,7 +647,7 @@ async fn update_system(
 
 #[utoipa::path(
     get,
-    path = "/api/v1/systems/{slug}/removal",
+    path = "/api/v1/sources/{slug}/removal",
     params(("slug" = String, Path, description = "System slug")),
     responses(
         (status = 200, description = "What deleting the system would take with it", body = Removal),
@@ -671,7 +672,7 @@ pub struct DeleteSystem {
 
 #[utoipa::path(
     delete,
-    path = "/api/v1/systems/{slug}",
+    path = "/api/v1/sources/{slug}",
     params(("slug" = String, Path, description = "System slug")),
     request_body = DeleteSystem,
     responses(
@@ -909,6 +910,14 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         people::duplicates,
         people::merge,
         people::set_user_identity,
+        apps::list_apps,
+        apps::app_suggestions,
+        apps::create_app,
+        apps::app_detail,
+        apps::update_app,
+        apps::delete_app,
+        apps::add_backing,
+        apps::remove_backing,
         owners::get_owners,
         owners::add_owner,
         owners::remove_owner,
@@ -1006,6 +1015,15 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         whomay_db::owners::Owned,
         owners::OwnerSet,
         owners::OwnerChange,
+        whomay_db::apps::AppRow,
+        whomay_db::apps::AppInput,
+        whomay_db::apps::BackingKind,
+        whomay_db::apps::BackingRow,
+        whomay_db::apps::BackingInput,
+        whomay_db::apps::Holder,
+        whomay_db::apps::Suggestion,
+        whomay_db::apps::AppHeld,
+        apps::AppDetail,
         whomay_db::reviews::Campaign,
         whomay_db::reviews::ReviewKind,
         whomay_db::reviews::Decision,
@@ -1096,18 +1114,31 @@ pub fn router(state: AppState, web_dir: Option<&FsPath>) -> Router {
             put(groups::add_group_member).delete(groups::remove_group_member),
         )
         .route("/api/v1/overview", get(overview))
-        .route("/api/v1/notifications", get(list_notifications))
-        .route("/api/v1/systems", get(systems).post(create_system))
+        .route("/api/v1/apps", get(apps::list_apps).post(apps::create_app))
+        .route("/api/v1/apps/suggestions", get(apps::app_suggestions))
         .route(
-            "/api/v1/systems/{slug}",
+            "/api/v1/apps/{slug}",
+            get(apps::app_detail)
+                .put(apps::update_app)
+                .delete(apps::delete_app),
+        )
+        .route("/api/v1/apps/{slug}/backings", post(apps::add_backing))
+        .route(
+            "/api/v1/apps/{slug}/backings/{id}",
+            delete(apps::remove_backing),
+        )
+        .route("/api/v1/notifications", get(list_notifications))
+        .route("/api/v1/sources", get(systems).post(create_system))
+        .route(
+            "/api/v1/sources/{slug}",
             put(update_system).delete(delete_system),
         )
-        .route("/api/v1/systems/{slug}/removal", get(removal_preview))
-        .route("/api/v1/systems/{slug}/syncs", get(system_syncs))
-        .route("/api/v1/systems/{slug}/sync", post(trigger_sync))
-        .route("/api/v1/systems/{slug}/accounts", get(system_accounts))
-        .route("/api/v1/systems/{slug}/grants", get(system_grants))
-        .route("/api/v1/systems/{slug}/resources", get(system_resources))
+        .route("/api/v1/sources/{slug}/removal", get(removal_preview))
+        .route("/api/v1/sources/{slug}/syncs", get(system_syncs))
+        .route("/api/v1/sources/{slug}/sync", post(trigger_sync))
+        .route("/api/v1/sources/{slug}/accounts", get(system_accounts))
+        .route("/api/v1/sources/{slug}/grants", get(system_grants))
+        .route("/api/v1/sources/{slug}/resources", get(system_resources))
         .route("/api/v1/accounts/orphans", get(orphans))
         .route("/api/v1/accounts/{id}/access", get(account_access))
         .route("/api/v1/accounts/{id}/identity", put(link_identity))
@@ -1134,7 +1165,7 @@ pub fn router(state: AppState, web_dir: Option<&FsPath>) -> Router {
         )
         .route("/api/v1/settings/oidc/test", post(settings::test_oidc))
         .route(
-            "/api/v1/systems/{slug}/settings",
+            "/api/v1/sources/{slug}/settings",
             get(settings::system_settings).put(settings::put_system_settings),
         )
         .route(
@@ -1244,7 +1275,7 @@ mod tests {
 
     #[tokio::test]
     async fn data_routes_need_a_database_before_anything_else() {
-        let (status, body) = get_json("/api/v1/systems").await;
+        let (status, body) = get_json("/api/v1/sources").await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(body["error"], "no database configured");
     }
@@ -1271,8 +1302,8 @@ mod tests {
         for path in [
             "/healthz",
             "/api/v1/version",
-            "/api/v1/systems",
-            "/api/v1/systems/{slug}/sync",
+            "/api/v1/sources",
+            "/api/v1/sources/{slug}/sync",
             "/api/v1/accounts/{id}/access",
             "/api/v1/resources/{id}",
             "/api/v1/search",

@@ -99,7 +99,7 @@ From the command line:
 
 ```sh
 ENTRA_BATON_MS365_TENANT_ID=… ENTRA_BATON_MS365_CLIENT_ID=… ENTRA_BATON_MS365_CLIENT_SECRET=… \
-docker compose run --rm server sync --system entra --name "Entra ID" --connector baton-ms365 --every 3600
+docker compose run --rm server sync --source entra --name "Entra ID" --connector baton-ms365 --every 3600
 ```
 
 ## Slack
@@ -129,7 +129,7 @@ groups.
 From the command line:
 
 ```sh
-SLACK_BATON_TOKEN=xoxb-… docker compose run --rm server sync --system slack --name Slack --connector baton-slack --every 3600
+SLACK_BATON_TOKEN=xoxb-… docker compose run --rm server sync --source slack --name Slack --connector baton-slack --every 3600
 ```
 
 ## The demo connector

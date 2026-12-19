@@ -860,6 +860,8 @@ pub async fn set_account_classification(
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct Overview {
     pub systems: i64,
+    /// Apps the organisation has defined (ADR-0018).
+    pub apps: i64,
     pub accounts: i64,
     pub grants: i64,
     pub people: i64,
@@ -883,6 +885,7 @@ pub async fn overview(pool: &PgPool, org_id: Uuid) -> sqlx::Result<Overview> {
     let row = sqlx::query(
         "select
             (select count(*) from system where org_id = $1) as systems,
+            (select count(*) from application where org_id = $1) as apps,
             (select count(*) from account a join system s on s.id = a.system_id
               where s.org_id = $1 and upper_inf(a.validity)) as accounts,
             (select count(*) from access_grant g join entitlement e on e.id = g.entitlement_id
@@ -909,6 +912,7 @@ pub async fn overview(pool: &PgPool, org_id: Uuid) -> sqlx::Result<Overview> {
         unowned_resources: crate::owners::unowned_resources(pool, org_id).await?,
         open_leaver_cases: crate::leavers::open_cases(pool, org_id).await?,
         systems: row.get("systems"),
+        apps: row.get("apps"),
         accounts: row.get("accounts"),
         grants: row.get("grants"),
         people: row.get("people"),

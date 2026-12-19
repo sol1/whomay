@@ -1,4 +1,4 @@
-//! Owners: who answers for a system, a resource or an entitlement.
+//! Owners: who answers for a source, a resource, an entitlement or an app.
 //!
 //! Resolution walks up: an entitlement's owners, else its resource's, else
 //! its system's. Connector rows are derived from ownership grants; manual
@@ -14,9 +14,13 @@ use crate::org::{PersonRef, person_ref_from};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum OwnerSubject {
+    /// A source (the table is still called `system`).
     System,
     Resource,
     Entitlement,
+    /// An app (ADR-0018). Nothing resolves through an app: its owners
+    /// are its own.
+    App,
 }
 
 impl OwnerSubject {
@@ -25,6 +29,7 @@ impl OwnerSubject {
             OwnerSubject::System => "system",
             OwnerSubject::Resource => "resource",
             OwnerSubject::Entitlement => "entitlement",
+            OwnerSubject::App => "app",
         }
     }
 
@@ -33,6 +38,7 @@ impl OwnerSubject {
             "system" => Some(OwnerSubject::System),
             "resource" => Some(OwnerSubject::Resource),
             "entitlement" => Some(OwnerSubject::Entitlement),
+            "app" => Some(OwnerSubject::App),
             _ => None,
         }
     }
@@ -201,7 +207,7 @@ pub struct Owned {
     pub id: Uuid,
     pub display_name: String,
     /// The resource type for a resource; the entitlement's resource for
-    /// an entitlement; empty for a system.
+    /// an entitlement; the slug for an app; empty for a source.
     pub detail: String,
     pub system: crate::queries::SystemRef,
     pub source: OwnerSource,
@@ -211,12 +217,13 @@ pub struct Owned {
 pub async fn owned_by(pool: &PgPool, identity_id: Uuid) -> sqlx::Result<Vec<Owned>> {
     let rows = sqlx::query(
         "select o.subject_kind::text as kind, o.subject_id as id, o.source::text as source,
-                coalesce(s.name, r.display_name, e.display_name, '?') as display_name,
-                coalesce(rt.name, er.display_name, '') as detail,
+                coalesce(s.name, r.display_name, e.display_name, a.name, '?') as display_name,
+                coalesce(rt.name, er.display_name, a.slug, '') as detail,
                 coalesce(s.slug, rs.slug, ers.slug, '') as system_slug,
                 coalesce(s.name, rs.name, ers.name, '') as system_name
            from owner o
            left join system s on o.subject_kind = 'system' and s.id = o.subject_id
+           left join application a on o.subject_kind = 'app' and a.id = o.subject_id
            left join resource r on o.subject_kind = 'resource' and r.id = o.subject_id
            left join resource_type rt on rt.id = r.resource_type_id
            left join system rs on rs.id = r.system_id

@@ -2,7 +2,7 @@
 # (baton-ms365), Slack and the demo.
 #
 #   docker compose up --build          # UI and API on http://127.0.0.1:8080
-#   docker compose run --rm server sync --system jumpcloud --connector baton-jumpcloud
+#   docker compose run --rm server sync --source jumpcloud --connector baton-jumpcloud
 
 FROM rust:1.98-bookworm AS build
 WORKDIR /src

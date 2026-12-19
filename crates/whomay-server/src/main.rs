@@ -115,15 +115,15 @@ struct SupportVerifyArgs {
 
 #[derive(Args, Debug)]
 struct SyncArgs {
-    /// System slug, e.g. jumpcloud.
-    #[arg(long)]
-    system: String,
+    /// Source slug, e.g. jumpcloud. (`--system` still works.)
+    #[arg(long, visible_alias = "system")]
+    source: String,
 
     /// Path or name of the Baton connector binary, e.g. baton-jumpcloud.
     #[arg(long)]
     connector: Option<String>,
 
-    /// Display name for the system. Defaults to the slug.
+    /// Display name for the source. Defaults to the slug.
     #[arg(long)]
     name: Option<String>,
 
@@ -136,7 +136,7 @@ struct SyncArgs {
     #[arg(long)]
     env_prefix: Option<String>,
 
-    /// Accounts in this system create and maintain people.
+    /// Accounts in this source create and maintain people.
     #[arg(long)]
     identity_source: bool,
 
@@ -380,8 +380,8 @@ async fn sync(serve: ServeArgs, args: SyncArgs) -> anyhow::Result<()> {
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_else(|| binary.clone());
             let input = SystemInput {
-                slug: args.system.clone(),
-                name: args.name.clone().unwrap_or_else(|| args.system.clone()),
+                slug: args.source.clone(),
+                name: args.name.clone().unwrap_or_else(|| args.source.clone()),
                 connector: Some(connector_name),
                 config: json!({
                     "baton": {
@@ -396,12 +396,12 @@ async fn sync(serve: ServeArgs, args: SyncArgs) -> anyhow::Result<()> {
             };
             whomay_db::queries::upsert_system(&pool, org, &input).await?
         }
-        None => whomay_db::queries::system_by_slug(&pool, &args.system)
+        None => whomay_db::queries::system_by_slug(&pool, &args.source)
             .await?
             .ok_or_else(|| {
                 anyhow::anyhow!(
                     "system {} does not exist; pass --connector to create it",
-                    args.system
+                    args.source
                 )
             })?,
     };

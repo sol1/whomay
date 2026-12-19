@@ -60,8 +60,10 @@ pub struct PersonDetail {
     pub lines: Vec<LineRow>,
     /// The person this one was merged into, when it was.
     pub merged_into: Option<PersonRef>,
-    /// Systems, resources and entitlements this person owns.
+    /// Sources, resources, entitlements and apps this person owns.
     pub owns: Vec<whomay_db::owners::Owned>,
+    /// Apps this person holds now, through their accounts.
+    pub apps: Vec<whomay_db::apps::AppHeld>,
     /// For a leaver: the case tracking what they still hold.
     pub leaver_case: Option<whomay_db::leavers::LeaverCase>,
 }
@@ -80,6 +82,7 @@ pub async fn person_detail(
     Path(id): Path<Uuid>,
 ) -> Result<Json<PersonDetail>, ApiError> {
     let pool = pool(&state)?;
+    let org = org(&state)?;
     let person = queries::person(pool, id)
         .await?
         .ok_or_else(|| ApiError::NotFound(format!("person {id}")))?;
@@ -93,6 +96,7 @@ pub async fn person_detail(
         reports: org::direct_reports(pool, id).await?,
         lines: org::line_history(pool, id).await?,
         owns: whomay_db::owners::owned_by(pool, id).await?,
+        apps: whomay_db::apps::held_by(pool, org, id).await?,
         leaver_case: whomay_db::leavers::case_for_person(pool, id).await?,
         merged_into,
         person,

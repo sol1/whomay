@@ -178,7 +178,7 @@ pub async fn test_oidc(
 
 #[utoipa::path(
     get,
-    path = "/api/v1/systems/{slug}/settings",
+    path = "/api/v1/sources/{slug}/settings",
     params(("slug" = String, Path, description = "System slug")),
     responses(
         (status = 200, description = "The connector variables the console holds for the system; secret values withheld", body = Vec<SystemSetting>),
@@ -212,7 +212,7 @@ async fn list_system(
 
 #[utoipa::path(
     put,
-    path = "/api/v1/systems/{slug}/settings",
+    path = "/api/v1/sources/{slug}/settings",
     params(("slug" = String, Path, description = "System slug")),
     request_body(content = BTreeMap<String, Option<String>>, description = "Variables to set, by name (BATON_...); null clears one"),
     responses(

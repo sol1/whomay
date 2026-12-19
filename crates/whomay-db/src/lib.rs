@@ -110,6 +110,7 @@ pub mod audit {
     }
 }
 
+pub mod apps;
 pub mod auth;
 pub mod connectors;
 pub mod groups;
