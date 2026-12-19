@@ -100,6 +100,7 @@ see the console with data.
 | JumpCloud | `baton-jumpcloud` | users, user groups, applications, directories | no |
 | Microsoft Entra ID | `baton-ms365`, plus Microsoft Graph for managers and profiles | users, groups, directory roles, licences | group and role members, when enabled |
 | Slack | `baton-slack` | users with guest and admin flags, workspace, user groups, workspace roles | no |
+| Knocknoc | `baton-knocknoc` | users, groups, knocs with their targets, agents; a network control | no |
 | Demo | `baton-demo` | a fabricated tenant | no |
 
 Setup for each, including the permissions to grant and the pitfalls, is

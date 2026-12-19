@@ -173,6 +173,29 @@ pub fn builtin() -> Vec<ConnectorType> {
     vec![
         ConnectorType {
             id: None,
+            slug: "knocknoc".into(),
+            name: "Knocknoc".into(),
+            description: "Who may open which knocs: a network control, so its grants mean \"may connect\" rather than \"may log in\" (ADR-0019).".into(),
+            kind: ConnectorKind::Baton,
+            binary: "baton-knocknoc".into(),
+            docs_url: Some("https://github.com/sol1/baton-knocknoc".into()),
+            identity_source: false,
+            provisioning: false,
+            settings: vec![
+                setting(Env, "BATON_URL", "Knocknoc URL", true, Some("The Knocknoc server, such as https://knocknoc.example.com.")),
+                setting(Secret, "BATON_API_KEY", "API key", true, Some("A Knocknoc API key with the directory.read scope.")),
+                setting(Env, "BATON_INCLUDE_HIDDEN", "Include hidden knocs", false, Some("true to also sync knocs hidden from admins. Off by default.")),
+            ],
+            notes: Some("Knocknoc's own grants are sessions, not access rights; whomay reads the standing assignments of users and groups to knocs. The connector marks knocs as network controls itself, so no network resource types need naming here.".into()),
+            setup: vec![
+                "In the Knocknoc admin portal, open API Keys and create a key with the directory.read scope. Until Knocknoc ships that scope, the connector cannot read the directory.".into(),
+                "Paste the key as the API key here and give the server's URL.".into(),
+            ],
+            pastes: vec![],
+            builtin: true,
+        },
+        ConnectorType {
+            id: None,
             slug: "jumpcloud".into(),
             name: "JumpCloud".into(),
             description: "Users, user groups and the directory's admin roles. The usual source of people.".into(),

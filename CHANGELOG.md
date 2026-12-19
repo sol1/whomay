@@ -15,6 +15,10 @@ move forward.
   lists what each person can reach, with the targets the control
   publishes. Leaver cases list network items first. Resources show the
   address a source publishes for them.
+- Knocknoc is a built-in connector type (`baton-knocknoc`, in its own
+  repository), waiting on Knocknoc's `directory.read` API-key scope. App
+  holders, suggestions and reach now follow grants through group
+  memberships the way effective access always has.
 - **Apps** (ADR-0018). What people get access to, as the organisation
   names it, backed by what the sources show: an SSO application or a
   licence, a group's membership, every account in a source, or nothing

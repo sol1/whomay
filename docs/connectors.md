@@ -151,6 +151,31 @@ that type get the same form as the built-in ones. ADR-0013 explains the
 catalogue; ADR-0004 explains why whomay drives the gRPC service rather
 than reading c1z files.
 
+## Knocknoc
+
+[Knocknoc](https://knocknoc.io) is a network control: a user who may open
+a knoc has their address let through an ACL on a firewall, load balancer
+or cloud account for a while. whomay reads it with
+[`baton-knocknoc`](https://github.com/sol1/baton-knocknoc), which emits
+users, groups, knocs and agents, with the standing assignments of users
+and groups to knocs as grants. Knocs come out as applications marked as
+network controls, with their URL and targets, so an app backed by one is
+gated and shows who may connect (ADR-0019). Knocknoc's own grants are
+sessions, not access rights, and are not synced.
+
+1. In the Knocknoc admin portal, create an API key with the
+   `directory.read` scope. That scope is a feature request against
+   Knocknoc at the time of writing; the connector cannot read the
+   directory without it.
+2. Add a source with the Knocknoc connector, give the server's URL and
+   paste the key. Leave "Include hidden knocs" off unless the knocs
+   hidden from admins should be governed too.
+
+```sh
+KNOCKNOC_BATON_URL=https://knocknoc.example.com KNOCKNOC_BATON_API_KEY=… \
+  docker compose run --rm server sync --source knocknoc --name Knocknoc --connector baton-knocknoc --every 3600
+```
+
 ## Network controls
 
 Some sources answer "who may connect" rather than "who may log in":

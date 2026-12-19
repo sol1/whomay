@@ -107,6 +107,18 @@ fn snapshot(domain: &str) -> Vec<Observation> {
     out.push(grant(&droids, "alice"));
     out.push(grant(&droids, "bob"));
     out.push(grant(&vpn, "bob"));
+    // The VPN group may open the door too: its members hold it via the group.
+    out.push(Observation::Grant(ObservedGrant {
+        external_id: "knoc-netbox:open:grp-vpn".into(),
+        entitlement: EntitlementRef {
+            resource: door.clone(),
+            external_id: "knoc-netbox:open".into(),
+            slug: "open".into(),
+        },
+        principal: vpn.clone(),
+        expands_via: vec![],
+        attrs: json!({}),
+    }));
     out.push(Observation::Grant(ObservedGrant {
         external_id: "knoc-netbox:open:alice".into(),
         entitlement: EntitlementRef {
@@ -357,6 +369,7 @@ async fn scenario(
         .unwrap()
         .unwrap();
     assert!(app.gated);
+    // alice opens the door directly, bob through the VPN group; carol cannot connect.
     assert_eq!(
         (
             app.people_login,
@@ -365,7 +378,7 @@ async fn scenario(
             app.people_connect_only,
             app.people_login_only
         ),
-        (3, 1, 1, 0, 2)
+        (3, 2, 2, 0, 1)
     );
     let holders = apps::holders(&pool, org_id, app.id).await.unwrap();
     let alice = holders.iter().find(|h| h.account_name == "ALICE").unwrap();
@@ -379,6 +392,18 @@ async fn scenario(
     assert_eq!(reach[0].url.as_deref(), Some("https://netbox.example.test"));
     let held = apps::held_by(&pool, org_id, alice_id).await.unwrap();
     assert!(held[0].login && held[0].connect);
+    let bob_id = holders
+        .iter()
+        .find(|h| h.account_name == "BOB")
+        .unwrap()
+        .person
+        .as_ref()
+        .unwrap()
+        .id;
+    let bob_reach = apps::reach_of(&pool, org_id, bob_id).await.unwrap();
+    assert_eq!(bob_reach.len(), 1);
+    assert_eq!(bob_reach[0].provenance, "via group");
+    assert_eq!(reach[0].provenance, "direct");
     apps::remove_backing(&pool, org_id, app.id, gate.id, "tester")
         .await
         .unwrap();

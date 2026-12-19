@@ -210,31 +210,54 @@ pub struct NetworkReach {
     /// Hosts, networks and ports in the control's words, as it gave them.
     pub targets: serde_json::Value,
     pub entitlement: String,
-    /// `direct`, `via group`, … as the grant says.
+    /// `direct` when a grant names the account, `via group` when it
+    /// reaches them through a membership.
     pub provenance: String,
     pub account_id: Uuid,
     pub account_name: String,
 }
 
+/// Every current observed grant, walked down to the accounts that hold
+/// it: a grant to an account directly, or to a group's membership
+/// entitlement, whose holders then hold it in turn, and so on. The same
+/// expansion `whomay_core::derive` does in Rust for one principal, here
+/// as a recursive CTE over the organisation (`$1`). `depth` is 0 for a
+/// direct grant.
+const EFFECTIVE: &str = "
+    effective(account_id, entitlement_id, depth) as (
+        select g.principal_id, g.entitlement_id, 0
+          from access_grant g
+          join entitlement e on e.id = g.entitlement_id
+          join resource r on r.id = e.resource_id
+          join system s on s.id = r.system_id and s.org_id = $1
+         where g.principal_kind = 'account' and g.status = 'observed' and upper_inf(g.validity)
+        union
+        select effective.account_id, g.entitlement_id, effective.depth + 1
+          from access_grant g
+          join effective on g.principal_kind = 'entitlement' and g.principal_id = effective.entitlement_id
+         where g.status = 'observed' and upper_inf(g.validity) and effective.depth < 8
+    )
+";
+
 /// Every (app, backing, account) an app's backings reach now, for the
-/// apps of one organisation. `$1` is the organisation.
+/// apps of one organisation. `$1` is the organisation. Expects the
+/// `effective` CTE in scope.
 const REACH: &str = "
     select b.app_id, b.id as backing_id, a.id as account_id, false as network
       from application_backing b
       join application ap on ap.id = b.app_id and ap.org_id = $1
       join account a on b.kind = 'source' and a.system_id = b.system_id and upper_inf(a.validity)
     union
-    select b.app_id, b.id, g.principal_id, coalesce(rt.traits @> array['network'], false)
+    select b.app_id, b.id, effective.account_id, coalesce(rt.traits @> array['network'], false)
       from application_backing b
       join application ap on ap.id = b.app_id and ap.org_id = $1
       join resource r on b.kind = 'resource' and r.system_id = b.system_id
                      and r.external_id = b.resource_external_id and upper_inf(r.validity)
       join resource_type rt on rt.id = r.resource_type_id
       join entitlement e on e.resource_id = r.id and upper_inf(e.validity)
-      join access_grant g on g.entitlement_id = e.id and g.principal_kind = 'account'
-                         and g.status = 'observed' and upper_inf(g.validity)
+      join effective on effective.entitlement_id = e.id
     union
-    select b.app_id, b.id, g.principal_id, coalesce(rt.traits @> array['network'], false)
+    select b.app_id, b.id, effective.account_id, coalesce(rt.traits @> array['network'], false)
       from application_backing b
       join application ap on ap.id = b.app_id and ap.org_id = $1
       join resource r on b.kind = 'entitlement' and r.system_id = b.system_id
@@ -242,8 +265,7 @@ const REACH: &str = "
       join resource_type rt on rt.id = r.resource_type_id
       join entitlement e on e.resource_id = r.id and e.external_id = b.entitlement_external_id
                         and upper_inf(e.validity)
-      join access_grant g on g.entitlement_id = e.id and g.principal_kind = 'account'
-                         and g.status = 'observed' and upper_inf(g.validity)
+      join effective on effective.entitlement_id = e.id
 ";
 
 const BACKING_SELECT: &str = "
@@ -282,7 +304,7 @@ struct Reach {
 
 async fn reach(pool: &PgPool, org_id: Uuid) -> sqlx::Result<Reach> {
     let sql = format!(
-        "with reach as ({REACH})
+        "with recursive {EFFECTIVE}, reach as ({REACH})
          select reach.app_id, reach.backing_id, reach.account_id, reach.network, a.identity_id
            from reach join account a on a.id = reach.account_id"
     );
@@ -757,7 +779,7 @@ pub async fn remove_backing(
 /// the person behind it and the backings that reach it.
 pub async fn holders(pool: &PgPool, org_id: Uuid, app_id: Uuid) -> sqlx::Result<Vec<AppHolder>> {
     let sql = format!(
-        "with reach as ({REACH})
+        "with recursive {EFFECTIVE}, reach as ({REACH})
          select reach.account_id, reach.backing_id, reach.network,
                 a.display_name as account_name, a.classification,
                 s.slug as source_slug, s.name as source_name,
@@ -810,13 +832,13 @@ pub async fn holders(pool: &PgPool, org_id: Uuid, app_id: Uuid) -> sqlx::Result<
 /// the `app` or `license_profile` trait, and sources that are not people
 /// sources. Most held first.
 pub async fn suggestions(pool: &PgPool, org_id: Uuid) -> sqlx::Result<Vec<Suggestion>> {
-    let rows = sqlx::query(
-        "select 'resource' as kind, s.slug as source_slug, s.name as source_name,
+    let sql = format!(
+        "with recursive {EFFECTIVE}
+         select 'resource' as kind, s.slug as source_slug, s.name as source_name,
                 r.external_id as resource_external_id, r.display_name, rt.name as detail,
-                (select count(distinct g.principal_id)
+                (select count(distinct effective.account_id)
                    from entitlement e
-                   join access_grant g on g.entitlement_id = e.id and g.principal_kind = 'account'
-                                      and g.status = 'observed' and upper_inf(g.validity)
+                   join effective on effective.entitlement_id = e.id
                   where e.resource_id = r.id and upper_inf(e.validity)) as holders
            from resource r
            join resource_type rt on rt.id = r.resource_type_id
@@ -831,11 +853,12 @@ pub async fn suggestions(pool: &PgPool, org_id: Uuid) -> sqlx::Result<Vec<Sugges
            from system s
           where s.org_id = $1 and not s.identity_source
             and not exists (select 1 from application_backing b where b.system_id = s.id and b.kind = 'source')
-         order by holders desc, display_name",
-    )
-    .bind(org_id)
-    .fetch_all(pool)
-    .await?;
+         order by holders desc, display_name"
+    );
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(org_id)
+        .fetch_all(pool)
+        .await?;
     Ok(rows
         .iter()
         .map(|r| Suggestion {
@@ -856,7 +879,7 @@ pub async fn suggestions(pool: &PgPool, org_id: Uuid) -> sqlx::Result<Vec<Sugges
 /// The apps one person holds now, through which backings.
 pub async fn held_by(pool: &PgPool, org_id: Uuid, identity_id: Uuid) -> sqlx::Result<Vec<AppHeld>> {
     let sql = format!(
-        "with reach as ({REACH}),
+        "with recursive {EFFECTIVE}, reach as ({REACH}),
          named as ({BACKING_SELECT})
          select ap.id, ap.slug, ap.name, named.display_name as via, bool_or(reach.network) as network
            from reach
@@ -903,27 +926,30 @@ pub async fn reach_of(
     org_id: Uuid,
     identity_id: Uuid,
 ) -> sqlx::Result<Vec<NetworkReach>> {
-    let rows = sqlx::query(
-        "select s.slug as source_slug, s.name as source_name,
+    let sql = format!(
+        "with recursive {EFFECTIVE}
+         select s.slug as source_slug, s.name as source_name,
                 r.id as resource_id, r.display_name as resource_name, rt.name as resource_type,
                 coalesce(r.attrs->'profile'->>'url', r.attrs->>'url') as url,
                 coalesce(r.attrs->'profile'->'targets', '[]'::jsonb) as targets,
-                e.display_name as entitlement, g.provenance::text as provenance,
+                e.display_name as entitlement,
+                case when min(effective.depth) = 0 then 'direct' else 'via group' end as provenance,
                 a.id as account_id, a.display_name as account_name
            from account a
-           join access_grant g on g.principal_kind = 'account' and g.principal_id = a.id
-                              and g.status = 'observed' and upper_inf(g.validity)
-           join entitlement e on e.id = g.entitlement_id and upper_inf(e.validity)
+           join effective on effective.account_id = a.id
+           join entitlement e on e.id = effective.entitlement_id and upper_inf(e.validity)
            join resource r on r.id = e.resource_id and upper_inf(r.validity)
            join resource_type rt on rt.id = r.resource_type_id and rt.traits @> array['network']
            join system s on s.id = r.system_id and s.org_id = $1
           where a.identity_id = $2 and upper_inf(a.validity)
-          order by s.name, r.display_name, e.display_name",
-    )
-    .bind(org_id)
-    .bind(identity_id)
-    .fetch_all(pool)
-    .await?;
+          group by s.slug, s.name, r.id, r.display_name, rt.name, r.attrs, e.display_name, a.id, a.display_name
+          order by s.name, r.display_name, e.display_name"
+    );
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(org_id)
+        .bind(identity_id)
+        .fetch_all(pool)
+        .await?;
     Ok(rows
         .iter()
         .map(|r| NetworkReach {
