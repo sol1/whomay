@@ -57,7 +57,12 @@ async function unwrap<T>(
   call: Promise<{ data?: T; error?: unknown; response: Response }>,
 ): Promise<T> {
   const { data, error, response } = await call;
-  if (response.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+  // The session query's own 401 is the signal the app gates on, and a
+  // failed login or logout is not a lost session: none of those fires the
+  // event, or the app would refetch the session while it is still fetching.
+  if (response.status === 401 && !/\/api\/v1\/auth\/(me|login|logout)$/.test(new URL(response.url, window.location.href).pathname)) {
+    window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+  }
   if (error !== undefined || (data === undefined && response.status !== 204)) {
     const message =
       typeof error === "object" && error && "error" in error
@@ -107,7 +112,12 @@ export function useLogout() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: () => unwrap(api.POST("/api/v1/auth/logout")),
-    onSettled: () => client.invalidateQueries(),
+    // Refetch the session first, so the app shows the login page, then
+    // drop everything else: the next person to sign in starts clean.
+    onSettled: async () => {
+      await client.invalidateQueries({ queryKey: ["me"] });
+      client.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" });
+    },
   });
 }
 
@@ -670,6 +680,7 @@ export type SettingsPatch = Schemas["SettingsPatch"];
 export type SupportState = Schemas["SupportState"];
 export type SupportAction = Schemas["SupportAction"];
 export type MailSecurity = Schemas["MailSecurity"];
+export type OidcAuthMethod = Schemas["OidcAuthMethod"];
 export type SystemSetting = Schemas["SystemSetting"];
 export type TestResult = Schemas["TestResult"];
 

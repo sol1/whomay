@@ -46,6 +46,19 @@ impl MailSettings {
     }
 }
 
+/// How the client secret reaches the provider's token endpoint. Providers
+/// enforce the method their application record names and refuse the other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum OidcAuthMethod {
+    /// HTTP Basic on the token request: `client_secret_basic`, the one
+    /// every provider must support and most default to.
+    #[default]
+    Basic,
+    /// In the request body: `client_secret_post`, JumpCloud's default.
+    Post,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OidcSettings {
     pub issuer: Option<String>,
@@ -61,6 +74,8 @@ pub struct OidcSettings {
     pub groups_scope: bool,
     /// Turn away anyone no group maps.
     pub require_group: bool,
+    /// How the client secret is sent to the token endpoint.
+    pub auth_method: OidcAuthMethod,
 }
 
 impl OidcSettings {
@@ -162,6 +177,13 @@ fn env_map() -> HashMap<String, Value> {
         );
         m.insert("oidc.auto_create".into(), json!(on));
     }
+    if let Some(v) = get("WHOMAY_OIDC_AUTH_METHOD") {
+        let method = match v.to_ascii_lowercase().as_str() {
+            "post" | "client_secret_post" => OidcAuthMethod::Post,
+            _ => OidcAuthMethod::Basic,
+        };
+        m.insert("oidc.auth_method".into(), json!(method));
+    }
     m
 }
 
@@ -261,6 +283,10 @@ pub async fn load(pool: &PgPool, org_id: Uuid) -> sqlx::Result<Settings> {
                 .get("oidc.require_group")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
+            auth_method: m
+                .get("oidc.auth_method")
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .unwrap_or_default(),
         },
         from_env,
     })
@@ -286,6 +312,7 @@ pub struct SettingsView {
     pub oidc_groups_claim: String,
     pub oidc_groups_scope: bool,
     pub oidc_require_group: bool,
+    pub oidc_auth_method: OidcAuthMethod,
     pub oidc_configured: bool,
     /// Where the identity provider must send the browser back to.
     pub oidc_redirect_url: Option<String>,
@@ -312,6 +339,7 @@ impl From<&Settings> for SettingsView {
             oidc_groups_claim: s.oidc.claim_name(),
             oidc_groups_scope: s.oidc.groups_scope,
             oidc_require_group: s.oidc.require_group,
+            oidc_auth_method: s.oidc.auth_method,
             oidc_configured: s.oidc.configured() && s.base_url.is_some(),
             oidc_redirect_url: s.redirect_url(),
             from_env: s.from_env.clone(),
@@ -362,6 +390,8 @@ pub struct SettingsPatch {
     pub oidc_groups_scope: Option<Option<bool>>,
     #[serde(default, deserialize_with = "some")]
     pub oidc_require_group: Option<Option<bool>>,
+    #[serde(default, deserialize_with = "some")]
+    pub oidc_auth_method: Option<Option<OidcAuthMethod>>,
 }
 
 impl SettingsPatch {
@@ -424,6 +454,9 @@ impl SettingsPatch {
         }
         if let Some(v) = &self.oidc_require_group {
             out.push(("oidc.require_group", v.map(|b| json!(b))));
+        }
+        if let Some(v) = &self.oidc_auth_method {
+            out.push(("oidc.auth_method", v.map(|m| json!(m))));
         }
         out
     }

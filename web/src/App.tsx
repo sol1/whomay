@@ -27,7 +27,7 @@ export default function App() {
   const client = useQueryClient();
 
   useEffect(() => {
-    const onUnauthorized = () => void client.invalidateQueries({ queryKey: ["me"] });
+    const onUnauthorized = () => void client.invalidateQueries({ queryKey: ["me"] }, { cancelRefetch: false });
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
   }, [client]);

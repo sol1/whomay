@@ -1645,6 +1645,12 @@ export interface components {
             to_email: string;
             to_name?: string | null;
         };
+        /**
+         * @description How the client secret reaches the provider's token endpoint. Providers
+         *     enforce the method their application record names and refuse the other.
+         * @enum {string}
+         */
+        OidcAuthMethod: "basic" | "post";
         OrgChart: {
             /**
              * @description Every current person with their manager; the tree is built from
@@ -2030,6 +2036,7 @@ export interface components {
             mail_port?: number | null;
             mail_security?: components["schemas"]["MailSecurity"] | null;
             mail_username?: string | null;
+            oidc_auth_method?: components["schemas"]["OidcAuthMethod"] | null;
             oidc_auto_create?: boolean | null;
             oidc_client_id?: string | null;
             oidc_client_secret?: string | null;
@@ -2053,6 +2060,7 @@ export interface components {
             mail_port?: number | null;
             mail_security: components["schemas"]["MailSecurity"];
             mail_username?: string | null;
+            oidc_auth_method: components["schemas"]["OidcAuthMethod"];
             oidc_auto_create: boolean;
             oidc_client_id?: string | null;
             oidc_client_secret_set: boolean;

@@ -40,6 +40,7 @@ import {
   type GroupInput,
   type GroupRow,
   type MailSecurity,
+  type OidcAuthMethod,
   type Role,
   type SettingsPatch,
   type SettingsView,
@@ -749,6 +750,7 @@ const ENV_KEYS: Record<string, string> = {
   mail_username: "mail.username",
   mail_password: "mail.password",
   mail_from: "mail.from",
+  oidc_auth_method: "oidc.auth_method",
   oidc_issuer: "oidc.issuer",
   oidc_client_id: "oidc.client_id",
   oidc_client_secret: "oidc.client_secret",
@@ -940,6 +942,7 @@ function SettingsForm({ current }: { current: SettingsView }) {
   const [groupsClaim, setGroupsClaim] = useState(current.oidc_groups_claim);
   const [groupsScope, setGroupsScope] = useState(current.oidc_groups_scope);
   const [requireGroup, setRequireGroup] = useState(current.oidc_require_group);
+  const [authMethod, setAuthMethod] = useState<OidcAuthMethod>(current.oidc_auth_method);
   const save = useSaveSettings();
   const testMail = useTestMail();
   const me = useMe();
@@ -961,6 +964,7 @@ function SettingsForm({ current }: { current: SettingsView }) {
       oidc_groups_claim: groupsClaim.trim() || null,
       oidc_groups_scope: groupsScope,
       oidc_require_group: requireGroup,
+      oidc_auth_method: authMethod,
     };
     if (clearMailPassword) patch.mail_password = null;
     else if (mailPassword) patch.mail_password = mailPassword;
@@ -1038,6 +1042,14 @@ function SettingsForm({ current }: { current: SettingsView }) {
         <input type="text" autoComplete="off" value={clientId} onChange={(e) => setClientId(e.target.value)} />
       </label>
       <SecretField label="Client secret" isSet={current.oidc_client_secret_set} value={clientSecret} onChange={setClientSecret} clear={clearClientSecret} onClear={setClearClientSecret} mark={<FromEnv current={current} field="oidc_client_secret" />} />
+      <label>
+        <span>Client authentication <FromEnv current={current} field="oidc_auth_method" /></span>
+        <select value={authMethod} onChange={(e) => setAuthMethod(e.target.value as OidcAuthMethod)}>
+          <option value="basic">Authorization header (client_secret_basic, the usual default)</option>
+          <option value="post">Request body (client_secret_post, JumpCloud's default)</option>
+        </select>
+        <span className="hint">Must match what the provider's application record says; the provider refuses the other and sign-in fails after the password step.</span>
+      </label>
       <label>
         <span>Provider name <FromEnv current={current} field="oidc_name" /></span>
         <input type="text" value={oidcName} onChange={(e) => setOidcName(e.target.value)} placeholder="JumpCloud" />

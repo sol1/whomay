@@ -14,6 +14,12 @@ move forward.
   settings not saved yet, or a login without an email address.
 - Single sign-on tolerates an issuer that differs from the provider's
   only by its trailing slash, and the issuer hint names JumpCloud's.
+- Single sign-on can send the client secret in the token request body
+  (`client_secret_post`, JumpCloud's default) as well as in the
+  Authorization header: Settings, Client authentication, or
+  `WHOMAY_OIDC_AUTH_METHOD`.
+- Signing out shows the login page again. The console's handling of a
+  lost session fought its own session refetch and never settled.
 
 ## 0.1.1 (2026-12-18)
 

@@ -23,16 +23,16 @@ use axum::{
 };
 use openidconnect::core::{CoreAuthenticationFlow, CoreClient, CoreProviderMetadata};
 use openidconnect::{
-    AuthorizationCode, ClientId, ClientSecret, CsrfToken, EndpointMaybeSet, EndpointNotSet,
-    EndpointSet, IssuerUrl, Nonce, OAuth2TokenResponse, PkceCodeChallenge, PkceCodeVerifier,
-    RedirectUrl, Scope, TokenResponse,
+    AuthType, AuthorizationCode, ClientId, ClientSecret, CsrfToken, EndpointMaybeSet,
+    EndpointNotSet, EndpointSet, IssuerUrl, Nonce, OAuth2TokenResponse, PkceCodeChallenge,
+    PkceCodeVerifier, RedirectUrl, Scope, TokenResponse,
 };
 use serde::Deserialize;
 use tokio::sync::RwLock;
 use whomay_db::PgPool;
 use whomay_db::auth::new_session_token;
 use whomay_db::groups;
-use whomay_db::settings::{self, Settings};
+use whomay_db::settings::{self, OidcAuthMethod, Settings};
 use whomay_db::users;
 
 use crate::auth::{SESSION_TTL, cookie_secure, set_cookie};
@@ -52,6 +52,8 @@ pub struct OidcConfig {
     pub groups_claim: String,
     /// Ask for the `groups` scope.
     pub groups_scope: bool,
+    /// How the client secret is sent to the token endpoint.
+    pub auth_method: OidcAuthMethod,
     /// Turn away anyone no group maps.
     pub require_group: bool,
 }
@@ -80,6 +82,7 @@ impl OidcConfig {
             groups_claim: o.claim_name(),
             groups_scope: o.groups_scope,
             require_group: o.require_group,
+            auth_method: o.auth_method,
         }))
     }
 }
@@ -172,9 +175,11 @@ impl Oidc {
             ClientId::new(config.client_id.clone()),
             Some(ClientSecret::new(config.client_secret.clone())),
         )
-        .set_redirect_uri(
-            RedirectUrl::new(config.redirect_url.clone()).map_err(|e| e.to_string())?,
-        );
+        .set_redirect_uri(RedirectUrl::new(config.redirect_url.clone()).map_err(|e| e.to_string())?)
+        .set_auth_type(match config.auth_method {
+            OidcAuthMethod::Basic => AuthType::BasicAuth,
+            OidcAuthMethod::Post => AuthType::RequestBody,
+        });
         let client = Arc::new(client);
         *self.client.write().await = Some((config.clone(), client.clone()));
         tracing::info!(issuer = %config.issuer, "identity provider discovered");
@@ -312,7 +317,11 @@ pub async fn oidc_callback(
     let token = match token {
         Ok(t) => t,
         Err(error) => {
-            tracing::warn!(%error, "token exchange failed");
+            if error.contains("client_secret_post") || error.contains("client_secret_basic") {
+                tracing::warn!(%error, "token exchange failed: the provider wants the client secret sent the other way; change 'Client authentication' under Admin, Settings, or the application's setting at the provider");
+            } else {
+                tracing::warn!(%error, "token exchange failed");
+            }
             return Ok(back_with("provider"));
         }
     };

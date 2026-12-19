@@ -5129,6 +5129,14 @@
           }
         }
       },
+      "OidcAuthMethod": {
+        "type": "string",
+        "description": "How the client secret reaches the provider's token endpoint. Providers\nenforce the method their application record names and refuse the other.",
+        "enum": [
+          "basic",
+          "post"
+        ]
+      },
       "OrgChart": {
         "type": "object",
         "required": [
@@ -6232,6 +6240,16 @@
               "null"
             ]
           },
+          "oidc_auth_method": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OidcAuthMethod"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "oidc_auto_create": {
             "type": [
               "boolean",
@@ -6294,6 +6312,7 @@
           "oidc_groups_claim",
           "oidc_groups_scope",
           "oidc_require_group",
+          "oidc_auth_method",
           "oidc_configured",
           "from_env"
         ],
@@ -6346,6 +6365,9 @@
               "string",
               "null"
             ]
+          },
+          "oidc_auth_method": {
+            "$ref": "#/components/schemas/OidcAuthMethod"
           },
           "oidc_auto_create": {
             "type": "boolean"
