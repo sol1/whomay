@@ -76,7 +76,7 @@ function SetupPage() {
   return (
     <section className="login">
       <h1>Set up whomay</h1>
-      <p>Nobody can sign in yet. Create the first admin; it adds systems, settings and other logins from the console.</p>
+      <p>Nobody can sign in yet. Create the first admin; it adds sources, apps, settings and other logins from the console.</p>
       <form className="form" onSubmit={submit}>
         <label>
           Username

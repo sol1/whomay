@@ -85,7 +85,7 @@ function PeopleTable({ status, department, onDepartment }: { status: string | nu
             <EmptyRow cols={7}>
               {status === "deprovisioned"
                 ? <>Nobody has left. A person counts as a leaver when their people-source account is gone; what they still hold is then tracked under <Link to="/workflows/leavers">Leavers</Link>.</>
-                : <>No people yet. Mark a system as the people source under <Link to="/admin">Admin</Link> and sync it.</>}
+                : <>No people yet. Mark a source as the people source under <Link to="/admin">Admin</Link> and sync it.</>}
             </EmptyRow>
           )}
           {q.data.map((p) => (
@@ -134,7 +134,7 @@ function Duplicates({ admin }: { admin: boolean }) {
   return (
     <>
       <p className="muted" style={{ marginBottom: "0.75rem" }}>
-        Two people who look like one human: the same name, or the same email apart from a plus tag the system's privileged-account rule does not know. Merging keeps one person and moves the other's accounts, reports and console login to them. If the second account is a privileged one, mark it so on the account page instead: it then joins the person and is treated as privileged.
+        Two people who look like one human: the same name, or the same email apart from a plus tag the source's privileged-account rule does not know. Merging keeps one person and moves the other's accounts, reports and console login to them. If the second account is a privileged one, mark it so on the account page instead: it then joins the person and is treated as privileged.
       </p>
       <TableWrap>
         <thead>
@@ -169,11 +169,11 @@ function Orphans() {
   return (
     <>
       <p className="muted" style={{ marginBottom: "0.75rem" }}>
-        Accounts nobody is matched to: service accounts that need an owner, people missing from the source, or emails that differ between systems. Link them from the account page.
+        Accounts nobody is matched to: service accounts that need an owner, people missing from the source, or emails that differ between sources. Link them from the account page.
       </p>
       <TableWrap>
         <thead>
-          <tr><th>Account</th><th>System</th><th>Email or login</th><th>Kind</th><th className="num">Grants</th><th className="when">Since</th></tr>
+          <tr><th>Account</th><th>Source</th><th>Email or login</th><th>Kind</th><th className="num">Grants</th><th className="when">Since</th></tr>
         </thead>
         <tbody>
           {q.data.length === 0 && <EmptyRow cols={6}>Every account belongs to someone.</EmptyRow>}
@@ -183,7 +183,7 @@ function Orphans() {
             return (
               <tr key={a.id}>
                 <td><Link to={`/accounts/${a.id}`}>{a.display_name}</Link></td>
-                <td><Link to={`/systems/${a.system.slug}`}>{a.system.name}</Link></td>
+                <td><Link to={`/sources/${a.system.slug}`}>{a.system.name}</Link></td>
                 <td className="muted">{text("primary_email") || text("login") || a.external_id}</td>
                 <td className="muted">{text("account_type") || "—"}</td>
                 <td className="num">{a.grants}</td>

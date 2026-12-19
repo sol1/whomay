@@ -125,7 +125,7 @@ pub enum BackingError {
 
 /// An account that holds the app now, and the person behind it.
 #[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct Holder {
+pub struct AppHolder {
     pub account_id: Uuid,
     pub account_name: String,
     pub source: SystemRef,
@@ -674,7 +674,7 @@ pub async fn remove_backing(
 
 /// Who holds the app now: one row per account any backing reaches, with
 /// the person behind it and the backings that reach it.
-pub async fn holders(pool: &PgPool, org_id: Uuid, app_id: Uuid) -> sqlx::Result<Vec<Holder>> {
+pub async fn holders(pool: &PgPool, org_id: Uuid, app_id: Uuid) -> sqlx::Result<Vec<AppHolder>> {
     let sql = format!(
         "with reach as ({REACH})
          select reach.account_id, reach.backing_id,
@@ -694,7 +694,7 @@ pub async fn holders(pool: &PgPool, org_id: Uuid, app_id: Uuid) -> sqlx::Result<
         .bind(app_id)
         .fetch_all(pool)
         .await?;
-    let mut out: Vec<Holder> = Vec::new();
+    let mut out: Vec<AppHolder> = Vec::new();
     for r in &rows {
         let account_id: Uuid = r.get("account_id");
         let backing_id: Uuid = r.get("backing_id");
@@ -705,7 +705,7 @@ pub async fn holders(pool: &PgPool, org_id: Uuid, app_id: Uuid) -> sqlx::Result<
             continue;
         }
         let person_id: Option<Uuid> = r.get("p_id");
-        out.push(Holder {
+        out.push(AppHolder {
             account_id,
             account_name: r.get("account_name"),
             source: SystemRef {

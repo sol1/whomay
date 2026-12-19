@@ -245,7 +245,7 @@ const ITEM_SELECT: &str = "
            p.title as p_title, p.status::text as p_status,
            v.id as v_id, v.display_name as v_display_name, v.primary_email as v_primary_email,
            v.title as v_title, v.status::text as v_status,
-           e.id as entitlement_id, e.slug as entitlement_slug, e.display_name as entitlement_name,
+           e.id as entitlement_id, e.external_id as entitlement_external_id, e.slug as entitlement_slug, e.display_name as entitlement_name,
            e.purpose::text as purpose,
            r.id as resource_id, rt.slug as resource_type, rt.traits as resource_traits,
            r.external_id as resource_external_id, r.display_name as resource_name
@@ -282,6 +282,7 @@ fn item_from(r: &sqlx::postgres::PgRow) -> LeaverItem {
             .get::<Option<Uuid>, _>("entitlement_id")
             .map(|id| EntitlementSummary {
                 id,
+                external_id: r.get("entitlement_external_id"),
                 slug: r.get("entitlement_slug"),
                 display_name: r.get("entitlement_name"),
                 purpose: r.get("purpose"),

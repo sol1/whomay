@@ -5,6 +5,8 @@ import { isAdmin, UNAUTHORIZED_EVENT, useLogout, useMe } from "./api/client";
 import { SearchForm } from "./components/SearchForm";
 import { HomePage } from "./pages/Home";
 import { SystemPage } from "./pages/System";
+import { AppsPage } from "./pages/Apps";
+import { AppPage } from "./pages/AppPage";
 import { AccountPage } from "./pages/Account";
 import { ResourcePage } from "./pages/Resource";
 import { SearchPage } from "./pages/Search";
@@ -49,7 +51,7 @@ export default function App() {
         <div className="topbar-inner">
           <Link to="/" className="wordmark">whomay</Link>
           <nav>
-            <NavLink to="/" end>Systems</NavLink>
+            <NavLink to="/apps">Apps</NavLink>
             <NavLink to="/people">People</NavLink>
             <WorkflowsLink />
             {isAdmin(user) && <NavLink to="/admin">Admin</NavLink>}
@@ -64,7 +66,11 @@ export default function App() {
       <main>
         <Routes>
           <Route path="/" element={<HomePage />} />
-          <Route path="/systems/:slug" element={<SystemPage user={user} />} />
+          <Route path="/apps" element={<AppsPage user={user} />} />
+          <Route path="/apps/:slug" element={<AppPage user={user} />} />
+          <Route path="/sources/:slug" element={<SystemPage user={user} />} />
+          {/* Sources were systems until ADR-0018; links in people's hands still say so. */}
+          <Route path="/systems/*" element={<MovedToSources />} />
           <Route path="/accounts/:id" element={<AccountPage user={user} />} />
           <Route path="/resources/:id" element={<ResourcePage user={user} />} />
           <Route path="/people" element={<PeoplePage user={user} />} />
@@ -100,6 +106,12 @@ function WorkflowsLink() {
   );
 }
 
+/** Sends an old /systems address to /sources, query string and all. */
+function MovedToSources() {
+  const { pathname, search } = useLocation();
+  return <Navigate replace to={`${pathname.replace(/^\/systems/, "/sources")}${search}`} />;
+}
+
 /** Sends an old workflow address to its place under /workflows, query string and all. */
 function Moved() {
   const { pathname, search } = useLocation();
@@ -109,7 +121,7 @@ function Moved() {
 function NotFound() {
   return (
     <div className="empty">
-      There is nothing at this address. <Link to="/">Back to systems</Link>.
+      There is nothing at this address. <Link to="/">Back to the start</Link>.
     </div>
   );
 }

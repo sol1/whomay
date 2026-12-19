@@ -205,7 +205,7 @@ function CampaignRow({ c }: { c: Campaign }) {
         {c.status === "closed" && <span className="pill" style={{ marginLeft: "0.5rem" }}>Closed</span>}
       </td>
       <td className="muted">{c.kind === "manager" ? "Managers" : "Owners"}{c.privileged_only && <>, <span className="pill warn">privileged only</span></>}</td>
-      <td className="muted">{c.system ? <Link to={`/systems/${c.system.slug}`}>{c.system.name}</Link> : "Every system"}</td>
+      <td className="muted">{c.system ? <Link to={`/sources/${c.system.slug}`}>{c.system.name}</Link> : "Every system"}</td>
       <td>
         <Progress c={c} />
       </td>
@@ -270,7 +270,7 @@ function CampaignForm({ onDone }: { onDone: () => void }) {
       <label>
         Scope
         <select value={system} onChange={(e) => setSystem(e.target.value)}>
-          <option value="">Every system</option>
+          <option value="">Every source</option>
           {(systems.data ?? []).map((s) => <option key={s.slug} value={s.slug}>{s.name}</option>)}
         </select>
       </label>

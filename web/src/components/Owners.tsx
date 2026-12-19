@@ -4,19 +4,20 @@ import { useChangeOwner, useOwners, type OwnerRow, type OwnerSubject } from "../
 import { PersonPicker } from "./PersonPicker";
 
 const LEVEL: Record<string, string> = {
-  system: "default for the whole system",
+  system: "default for the whole source",
   resource: "on this resource",
   entitlement: "on this entitlement",
+  app: "on this app",
 };
 
 function how(o: OwnerRow, kind: OwnerSubject): string {
-  if (o.source === "connector") return "the system says so";
+  if (o.source === "connector") return "the source says so";
   if (o.level !== kind) return LEVEL[o.level] ?? o.level;
   return "set in whomay";
 }
 
 /**
- * Who answers for a system or resource, with where each owner comes from,
+ * Who answers for a source, a resource or an app, with where each owner comes from,
  * and the controls to change the ones set in whomay. Owners decide
  * approvals and reviews for what they own.
  */
@@ -33,7 +34,7 @@ export function Owners({ kind, id, admin }: { kind: OwnerSubject; id: string; ad
         {resolved.length === 0 ? (
           <>
             <b>{label}:</b> <span className="attention">nobody</span>
-            {kind !== "system" && <span className="muted">, and the system has no default owner</span>}.
+            {kind !== "system" && kind !== "app" && <span className="muted">, and the source has no default owner</span>}.
           </>
         ) : (
           <>

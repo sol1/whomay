@@ -1020,7 +1020,7 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         whomay_db::apps::BackingKind,
         whomay_db::apps::BackingRow,
         whomay_db::apps::BackingInput,
-        whomay_db::apps::Holder,
+        whomay_db::apps::AppHolder,
         whomay_db::apps::Suggestion,
         whomay_db::apps::AppHeld,
         apps::AppDetail,

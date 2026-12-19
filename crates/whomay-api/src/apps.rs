@@ -11,7 +11,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 use uuid::Uuid;
 use whomay_db::apps::{
-    self, AppInput, AppRow, BackingError, BackingInput, BackingRow, Holder, Suggestion,
+    self, AppHolder, AppInput, AppRow, BackingError, BackingInput, BackingRow, Suggestion,
 };
 
 use crate::auth::Operator;
@@ -82,9 +82,8 @@ pub async fn create_app(
 /// An app with everyone who holds it now.
 #[derive(Serialize, ToSchema)]
 pub struct AppDetail {
-    #[serde(flatten)]
     pub app: AppRow,
-    pub holders: Vec<Holder>,
+    pub holders: Vec<AppHolder>,
 }
 
 #[utoipa::path(

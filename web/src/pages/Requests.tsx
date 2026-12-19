@@ -191,9 +191,9 @@ function NewRequest({ user, onDone, initialEntitlement }: { user: UserRow; onDon
       {!initialEntitlement && (
         <>
           <label>
-            System
+            Source
             <select value={systemSlug} onChange={(e) => { setSystemSlug(e.target.value); setResourceId(null); setEntitlementId(null); }}>
-              <option value="">Choose a system</option>
+              <option value="">Choose a source</option>
               {(systems.data ?? []).map((s) => <option key={s.slug} value={s.slug}>{s.name}</option>)}
             </select>
           </label>
@@ -228,7 +228,7 @@ function NewRequest({ user, onDone, initialEntitlement }: { user: UserRow; onDon
         </label>
       )}
       {preview.data && preview.data.accounts.length === 0 && (
-        <div className="notice warn">This person has no account in that system yet. The request can still be made; it has to be fulfilled by hand.</div>
+        <div className="notice warn">This person has no account in that source yet. The request can still be made; it has to be fulfilled by hand.</div>
       )}
       <label>
         Why

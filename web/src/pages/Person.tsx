@@ -18,7 +18,7 @@ export function PersonPage({ user }: { user: UserRow }) {
   const q = usePerson(id);
   if (q.isPending) return <Loading what="person" />;
   if (q.isError) return <ErrorNotice error={q.error} />;
-  const { person, accounts, lines, merged_into, owns, leaver_case } = q.data;
+  const { person, accounts, apps, lines, merged_into, owns, leaver_case } = q.data;
   const admin = canOperate(user);
   return (
     <>
@@ -34,7 +34,7 @@ export function PersonPage({ user }: { user: UserRow }) {
             {(person.title || person.department) && ". "}
             {person.primary_email && <b>{person.primary_email}</b>}
             {person.source_system
-              ? <> From <Link to={`/systems/${person.source_system.slug}`}>{person.source_system.name}</Link>, known since <TimeAgo at={person.since} />.</>
+              ? <> From <Link to={`/sources/${person.source_system.slug}`}>{person.source_system.name}</Link>, known since <TimeAgo at={person.since} />.</>
               : <> Not from a people source.</>}
           </p>
           {merged_into && (
@@ -70,13 +70,13 @@ export function PersonPage({ user }: { user: UserRow }) {
       </p>
       <TableWrap>
         <thead>
-          <tr><th>System</th><th>Account</th><th>Kind</th><th>Email or login</th><th className="num">Grants</th><th className="when">Since</th></tr>
+          <tr><th>Source</th><th>Account</th><th>Kind</th><th>Email or login</th><th className="num">Grants</th><th className="when">Since</th></tr>
         </thead>
         <tbody>
           {accounts.length === 0 && <EmptyRow cols={6}>No current accounts.</EmptyRow>}
           {accounts.map((a) => (
             <tr key={a.id}>
-              <td><Link to={`/systems/${a.system.slug}`}>{a.system.name}</Link></td>
+              <td><Link to={`/sources/${a.system.slug}`}>{a.system.name}</Link></td>
               <td><Link to={`/accounts/${a.id}`}>{a.display_name}</Link></td>
               <td>{a.classification === "privileged" ? <span className="pill warn">Privileged</span> : a.classification === "service" ? <span className="pill">Service</span> : <span className="muted">Regular</span>}</td>
               <td className="muted">{identifier(a.attrs)}</td>
@@ -87,23 +87,40 @@ export function PersonPage({ user }: { user: UserRow }) {
         </tbody>
       </TableWrap>
 
+      <h2>Apps</h2>
+      <p>What this person holds, as the organisation names it. An app reaches them through the backings shown; <Link to="/apps">Apps</Link> says what backs each.</p>
+      <TableWrap>
+        <thead>
+          <tr><th>App</th><th>Through</th></tr>
+        </thead>
+        <tbody>
+          {apps.length === 0 && <EmptyRow cols={2}>No app defined yet reaches this person's accounts.</EmptyRow>}
+          {apps.map((a) => (
+            <tr key={a.id}>
+              <td><Link to={`/apps/${a.slug}`}>{a.name}</Link></td>
+              <td className="muted">{a.via.join(", ")}</td>
+            </tr>
+          ))}
+        </tbody>
+      </TableWrap>
+
       {owns.length > 0 && (
         <>
           <h2>Owns</h2>
           <p>What this person answers for. Owners approve requests and review who holds access to what they own.</p>
           <TableWrap>
-            <thead><tr><th>What</th><th>Kind</th><th>System</th><th>How</th></tr></thead>
+            <thead><tr><th>What</th><th>Kind</th><th>Source</th><th>How</th></tr></thead>
             <tbody>
               {owns.map((o) => (
                 <tr key={`${o.kind}-${o.id}`}>
                   <td>
-                    {o.kind === "system" ? <Link to={`/systems/${o.system.slug}`}>{o.display_name}</Link>
+                    {o.kind === "system" ? <Link to={`/sources/${o.system.slug}`}>{o.display_name}</Link>
                       : o.kind === "resource" ? <Link to={`/resources/${o.id}`}>{o.display_name}</Link>
                       : o.display_name}
                   </td>
-                  <td className="muted">{o.kind === "system" ? "Whole system (default)" : o.kind === "resource" ? o.detail : `Entitlement on ${o.detail}`}</td>
-                  <td>{o.kind === "system" ? <span className="muted">—</span> : <Link to={`/systems/${o.system.slug}`}>{o.system.name}</Link>}</td>
-                  <td className="muted">{o.source === "connector" ? "The system says so" : "Set in whomay"}</td>
+                  <td className="muted">{o.kind === "system" ? "Whole source (default)" : o.kind === "resource" ? o.detail : `Entitlement on ${o.detail}`}</td>
+                  <td>{o.kind === "system" ? <span className="muted">—</span> : <Link to={`/sources/${o.system.slug}`}>{o.system.name}</Link>}</td>
+                  <td className="muted">{o.source === "connector" ? "The source says so" : "Set in whomay"}</td>
                 </tr>
               ))}
             </tbody>

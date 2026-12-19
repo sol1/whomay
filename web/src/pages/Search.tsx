@@ -22,7 +22,7 @@ export function SearchPage() {
       {results.data && (
         <TableWrap>
           <thead>
-            <tr><th>Name</th><th>What</th><th>Detail</th><th>System</th></tr>
+            <tr><th>Name</th><th>What</th><th>Detail</th><th>Source</th></tr>
           </thead>
           <tbody>
             {results.data.length === 0 && (
@@ -33,7 +33,7 @@ export function SearchPage() {
                 <td><Link to={h.kind === "account" ? `/accounts/${h.id}` : h.kind === "person" ? `/people/${h.id}` : `/resources/${h.id}`}>{h.display_name}</Link></td>
                 <td>{h.kind === "account" ? "Account" : h.kind === "person" ? "Person" : h.detail}</td>
                 <td className="muted">{h.kind === "resource" ? "" : h.detail}</td>
-                <td>{h.system.slug ? <Link to={`/systems/${h.system.slug}`}>{h.system.name}</Link> : <span className="muted">—</span>}</td>
+                <td>{h.system.slug ? <Link to={`/sources/${h.system.slug}`}>{h.system.name}</Link> : <span className="muted">—</span>}</td>
               </tr>
             ))}
           </tbody>

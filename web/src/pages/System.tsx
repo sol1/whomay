@@ -28,10 +28,10 @@ export function SystemPage({ user }: { user: UserRow }) {
   const system = systems.data?.find((s) => s.slug === slug);
   const start = useStartSync(slug);
 
-  if (systems.isPending) return <Loading what="system" />;
+  if (systems.isPending) return <Loading what="source" />;
   if (systems.isError) return <ErrorNotice error={systems.error} />;
   if (!system) {
-    return <div className="empty">There is no system called <b>{slug}</b>. <Link to="/">Back to systems</Link>.</div>;
+    return <div className="empty">There is no source called <b>{slug}</b>. <Link to="/admin?tab=sources">Back to sources</Link>.</div>;
   }
   const running = system.last_sync?.status === "running" || start.isPending;
 
@@ -39,7 +39,7 @@ export function SystemPage({ user }: { user: UserRow }) {
     <>
       <div className="page-head">
         <div>
-          <div className="crumbs"><Link to="/">Systems</Link><span>{system.name}</span></div>
+          <div className="crumbs"><Link to="/admin?tab=sources">Sources</Link><span>{system.name}</span></div>
           <h1>{system.name}</h1>
           <p className="subtitle">
             {system.connector ? <>Observed by <b>{system.connector}</b>. </> : "No connector configured. "}
@@ -59,7 +59,7 @@ export function SystemPage({ user }: { user: UserRow }) {
 
       <nav className="tabs" aria-label="Sections">
         {TABS.map((t) => (
-          <NavLink key={t} to={`/systems/${slug}?tab=${t}`} className={t === tab ? "active" : ""}>
+          <NavLink key={t} to={`/sources/${slug}?tab=${t}`} className={t === tab ? "active" : ""}>
             {t[0].toUpperCase() + t.slice(1)}
           </NavLink>
         ))}

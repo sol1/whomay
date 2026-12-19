@@ -25,7 +25,8 @@ workspace, PostgreSQL, web frontend. Pre-alpha.
   and JumpCloud administrator enrichment (`jumpcloud.rs`, after every
   `baton-jumpcloud` sync, because that connector names console admins
   who are not directory users by id alone; they come out privileged).
-- `crates/whomay-db` modules: `org` (reporting lines, merge), `owners`,
+- `crates/whomay-db` modules: `apps` (ADR-0018: apps, their backings,
+  derived holders and suggestions), `org` (reporting lines, merge), `owners`,
   `reviews`, `requests`, `leavers`, `users`, `queries`, `connectors` (the
   connector catalogue: built-in types in `builtin()`, an organisation's
   own in `connector_type`; a type names the `BATON_*` variables a
@@ -105,6 +106,16 @@ workspace, PostgreSQL, web frontend. Pre-alpha.
 - A privileged account (`account.classification`) belongs to the person
   behind the matching regular account and never creates a person. Read
   ADR-0008 before touching correlation, owners, reviews or requests.
+- Sources and apps (ADR-0018): the `system` table, `system_id` columns
+  and `SystemRow` keep their names, but every word people see says
+  **source**: API paths are `/api/v1/sources…`, console routes
+  `/sources/<slug>`, the CLI takes `--source`. An **app** is what people
+  get access to, in tables `application` and `application_backing`
+  (the console's own tables are `app_user` and `app_group`). Backings
+  name resources and entitlements by external id, never row id. Holders
+  are derived in `apps.rs`, never stored. Owners take `subject_kind =
+  'app'`. The top bar is Apps, People, Workflows, Admin; sources are an
+  Admin tab.
 - Name: project and crates are `whomay`, lowercase. "Whomay" in prose.
   Never "WhoMay".
 - UI copy: sentence case, plain verbs, no all-caps labels, no middle-dot

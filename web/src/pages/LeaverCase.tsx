@@ -70,7 +70,7 @@ export function LeaverCasePage({ user }: { user: UserRow }) {
         <div className={`notice ${revokeAll.data.failed ? "warn" : ""}`} style={{ marginBottom: "1rem" }}>
           Sent {revokeAll.data.sent} {revokeAll.data.sent === 1 ? "revoke" : "revokes"} to the connectors
           {revokeAll.data.failed > 0 && <>, {revokeAll.data.failed} failed (see each item)</>}
-          {revokeAll.data.left > 0 && <>; {revokeAll.data.left} {revokeAll.data.left === 1 ? "item needs" : "items need"} a hand: accounts, and grants in systems whomay may not change</>}.
+          {revokeAll.data.left > 0 && <>; {revokeAll.data.left} {revokeAll.data.left === 1 ? "item needs" : "items need"} a hand: accounts, and grants in sources whomay may not change</>}.
           The next sync shows what is gone.
         </div>
       )}

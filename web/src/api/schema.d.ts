@@ -68,6 +68,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/apps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_apps"];
+        put?: never;
+        post: operations["create_app"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/apps/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["app_suggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/apps/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["app_detail"];
+        put: operations["update_app"];
+        post?: never;
+        delete: operations["delete_app"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/apps/{slug}/backings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["add_backing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/apps/{slug}/backings/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["remove_backing"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/config": {
         parameters: {
             query?: never;
@@ -860,23 +940,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/support": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["support_state"];
-        put: operations["support_act"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/systems": {
+    "/api/v1/sources": {
         parameters: {
             query?: never;
             header?: never;
@@ -892,7 +956,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/systems/{slug}": {
+    "/api/v1/sources/{slug}": {
         parameters: {
             query?: never;
             header?: never;
@@ -908,7 +972,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/systems/{slug}/accounts": {
+    "/api/v1/sources/{slug}/accounts": {
         parameters: {
             query?: never;
             header?: never;
@@ -924,7 +988,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/systems/{slug}/grants": {
+    "/api/v1/sources/{slug}/grants": {
         parameters: {
             query?: never;
             header?: never;
@@ -940,7 +1004,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/systems/{slug}/removal": {
+    "/api/v1/sources/{slug}/removal": {
         parameters: {
             query?: never;
             header?: never;
@@ -956,7 +1020,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/systems/{slug}/resources": {
+    "/api/v1/sources/{slug}/resources": {
         parameters: {
             query?: never;
             header?: never;
@@ -972,7 +1036,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/systems/{slug}/settings": {
+    "/api/v1/sources/{slug}/settings": {
         parameters: {
             query?: never;
             header?: never;
@@ -988,7 +1052,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/systems/{slug}/sync": {
+    "/api/v1/sources/{slug}/sync": {
         parameters: {
             query?: never;
             header?: never;
@@ -1004,7 +1068,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/systems/{slug}/syncs": {
+    "/api/v1/sources/{slug}/syncs": {
         parameters: {
             query?: never;
             header?: never;
@@ -1013,6 +1077,22 @@ export interface paths {
         };
         get: operations["system_syncs"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/support": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["support_state"];
+        put: operations["support_act"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1152,6 +1232,64 @@ export interface components {
             action: components["schemas"]["ItemAction"];
             note?: string | null;
         };
+        /** @description An app with everyone who holds it now. */
+        AppDetail: {
+            app: components["schemas"]["AppRow"];
+            holders: components["schemas"]["AppHolder"][];
+        };
+        /** @description An app a person holds, and through which backings. */
+        AppHeld: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            slug: string;
+            /** @description Display names of the backings that reach one of their accounts. */
+            via: string[];
+        };
+        /** @description An account that holds the app now, and the person behind it. */
+        AppHolder: {
+            /** Format: uuid */
+            account_id: string;
+            account_name: string;
+            classification?: string | null;
+            person?: components["schemas"]["PersonRef"] | null;
+            source: components["schemas"]["SystemRef"];
+            /** @description The backings that reach this account. */
+            via: string[];
+        };
+        AppInput: {
+            description?: string;
+            instructions?: string;
+            name: string;
+        };
+        AppRow: {
+            backings: components["schemas"]["BackingRow"][];
+            /** Format: date-time */
+            created_at: string;
+            description: string;
+            /**
+             * Format: int64
+             * @description Distinct current accounts any backing reaches.
+             */
+            holders: number;
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description How access is given and taken away by hand, for the parts no
+             *     connector covers.
+             */
+            instructions: string;
+            name: string;
+            owners: components["schemas"]["PersonRef"][];
+            /**
+             * Format: int64
+             * @description Distinct people among those accounts.
+             */
+            people: number;
+            slug: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
         Approval: {
             approver?: components["schemas"]["PersonRef"] | null;
             /** Format: date-time */
@@ -1181,6 +1319,41 @@ export interface components {
             sso?: string | null;
             /** @description Whether any user exists yet; the console shows setup help when not. */
             users_exist: boolean;
+        };
+        BackingInput: {
+            entitlement_external_id?: string | null;
+            kind: components["schemas"]["BackingKind"];
+            resource_external_id?: string | null;
+            /** @description The source's slug. */
+            source: string;
+        };
+        /** @enum {string} */
+        BackingKind: "resource" | "entitlement" | "source";
+        /** @description One access path that means "has this app". */
+        BackingRow: {
+            /**
+             * @description The resource type, for a resource or an entitlement; empty for a
+             *     source.
+             */
+            detail: string;
+            /**
+             * @description What the backing points at, as the source names it now; the
+             *     external id when the source does not currently show it.
+             */
+            display_name: string;
+            entitlement_external_id?: string | null;
+            /**
+             * Format: int64
+             * @description Current accounts this backing reaches.
+             */
+            holders: number;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["BackingKind"];
+            /** @description Whether the source currently shows the thing. */
+            live: boolean;
+            resource_external_id?: string | null;
+            source: components["schemas"]["SystemRef"];
         };
         Campaign: {
             /** Format: date-time */
@@ -1430,6 +1603,8 @@ export interface components {
         };
         EntitlementSummary: {
             display_name: string;
+            /** @description The source's own identifier for it; what an app backing names. */
+            external_id: string;
             /** Format: uuid */
             id: string;
             purpose: string;
@@ -1674,6 +1849,11 @@ export interface components {
         Overview: {
             /** Format: int64 */
             accounts: number;
+            /**
+             * Format: int64
+             * @description Apps the organisation has defined (ADR-0018).
+             */
+            apps: number;
             /** Format: int64 */
             grants: number;
             /**
@@ -1717,7 +1897,7 @@ export interface components {
         Owned: {
             /**
              * @description The resource type for a resource; the entitlement's resource for
-             *     an entitlement; empty for a system.
+             *     an entitlement; the slug for an app; empty for a source.
              */
             detail: string;
             display_name: string;
@@ -1755,16 +1935,18 @@ export interface components {
         /** @enum {string} */
         OwnerSource: "connector" | "manual";
         /** @enum {string} */
-        OwnerSubject: "system" | "resource" | "entitlement";
+        OwnerSubject: "system" | "resource" | "entitlement" | "app";
         PersonDetail: {
             accounts: components["schemas"]["AccountWithSystem"][];
+            /** @description Apps this person holds now, through their accounts. */
+            apps: components["schemas"]["AppHeld"][];
             /** @description Managers above this person, nearest first. */
             chain: components["schemas"]["PersonRef"][];
             leaver_case?: components["schemas"]["LeaverCase"] | null;
             /** @description Past and present reporting lines, newest first. */
             lines: components["schemas"]["LineRow"][];
             merged_into?: components["schemas"]["PersonRef"] | null;
-            /** @description Systems, resources and entitlements this person owns. */
+            /** @description Sources, resources, entitlements and apps this person owns. */
             owns: components["schemas"]["Owned"][];
             person: components["schemas"]["PersonRow"];
             /** @description People reporting to this person now. */
@@ -2079,6 +2261,21 @@ export interface components {
             password: string;
             username: string;
         };
+        /** @description Something that looks like an app and backs none yet. */
+        Suggestion: {
+            /** @description The resource type; empty for a source. */
+            detail: string;
+            display_name: string;
+            /**
+             * Format: int64
+             * @description Current accounts it reaches.
+             */
+            holders: number;
+            /** @description `resource` or `source`. */
+            kind: components["schemas"]["BackingKind"];
+            resource_external_id?: string | null;
+            source: components["schemas"]["SystemRef"];
+        };
         /** @description What the admin does about the ask. */
         SupportAction: {
             /** @enum {string} */
@@ -2386,6 +2583,299 @@ export interface operations {
                 };
             };
             /** @description Unknown account or person */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_apps: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every app, with its backings, owners and how many hold it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppRow"][];
+                };
+            };
+        };
+    };
+    create_app: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppInput"];
+            };
+        };
+        responses: {
+            /** @description App created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppRow"];
+                };
+            };
+            /** @description No usable name */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Operators and admins only */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Name taken */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    app_suggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Resources and sources that look like apps and back none yet */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Suggestion"][];
+                };
+            };
+        };
+    };
+    app_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description App slug */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The app, its backings, owners and holders */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppDetail"];
+                };
+            };
+            /** @description No such app */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_app: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description App slug */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppInput"];
+            };
+        };
+        responses: {
+            /** @description App updated; the slug follows the name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppRow"];
+                };
+            };
+            /** @description No usable name */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such app */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Name taken */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_app: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description App slug */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description App removed, with its backings and owners; nothing observed changes */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such app */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    add_backing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description App slug */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackingInput"];
+            };
+        };
+        responses: {
+            /** @description Backing added */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackingRow"];
+                };
+            };
+            /** @description The source does not show that resource or entitlement, or the input is incomplete */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such app or source */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The app already has this backing */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    remove_backing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description App slug */
+                slug: string;
+                /** @description Backing id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Backing removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such app or backing */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -4351,77 +4841,6 @@ export interface operations {
             };
         };
     };
-    support_state: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Where this installation stands with the ask */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SupportState"];
-                };
-            };
-            /** @description Admins only */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    support_act: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SupportAction"];
-            };
-        };
-        responses: {
-            /** @description The state after the action */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SupportState"];
-                };
-            };
-            /** @description The key is not valid */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Admins only */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
     systems: {
         parameters: {
             query?: never;
@@ -4843,6 +5262,77 @@ export interface operations {
             };
             /** @description Unknown system */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    support_state: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Where this installation stands with the ask */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupportState"];
+                };
+            };
+            /** @description Admins only */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    support_act: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupportAction"];
+            };
+        };
+        responses: {
+            /** @description The state after the action */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupportState"];
+                };
+            };
+            /** @description The key is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admins only */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

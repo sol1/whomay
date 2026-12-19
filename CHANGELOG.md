@@ -6,6 +6,18 @@ move forward.
 
 ## Unreleased
 
+- **Apps** (ADR-0018). What people get access to, as the organisation
+  names it, backed by what the sources show: an SSO application or a
+  licence, a group's membership, every account in a source, or nothing
+  at all for the things nobody syncs. Holders are derived from the
+  backings; owners, a description and by-hand instructions sit on the
+  app. Sources show their applications and licences as suggestions,
+  accepted in one click. The person page lists the apps they hold.
+- **Sources** is the word for what were systems, in the console, the API
+  (`/api/v1/sources…`) and the command line (`--source`; `--system`
+  still works). The top bar is Apps, People, Workflows, Admin; sources
+  live under Admin. `/systems/…` addresses redirect.
+- Entitlements in the API carry the source's own `external_id`.
 - JumpCloud: console administrators who are not directory users used to
   appear as accounts with nothing but an id. After each sync whomay now
   asks JumpCloud who they are and records email, name, role and state;

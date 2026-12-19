@@ -24,14 +24,14 @@ export function ResourcePage({ user }: { user: UserRow }) {
       <div className="page-head">
         <div>
           <div className="crumbs">
-            <Link to="/">Systems</Link>
-            <span><Link to={`/systems/${system.slug}`}>{system.name}</Link></span>
-            <span><Link to={`/systems/${system.slug}?tab=resources&type=${resource.resource_type}`}>{resource.resource_type_name}</Link></span>
+            <Link to="/admin?tab=sources">Sources</Link>
+            <span><Link to={`/sources/${system.slug}`}>{system.name}</Link></span>
+            <span><Link to={`/sources/${system.slug}?tab=resources&type=${resource.resource_type}`}>{resource.resource_type_name}</Link></span>
             <span>{resource.display_name}</span>
           </div>
           <h1>{resource.display_name}</h1>
           <p className="subtitle">
-            {resource.resource_type_name} in <Link to={`/systems/${system.slug}`}>{system.name}</Link>,
+            {resource.resource_type_name} in <Link to={`/sources/${system.slug}`}>{system.name}</Link>,
             observed since <TimeAgo at={resource.since} />.
             {" "}{entitlements.length} {entitlements.length === 1 ? "entitlement" : "entitlements"}, {holders} {holders === 1 ? "holder" : "holders"} in all.
           </p>

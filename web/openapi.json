@@ -181,6 +181,367 @@
         }
       }
     },
+    "/api/v1/apps": {
+      "get": {
+        "tags": [
+          "apps"
+        ],
+        "operationId": "list_apps",
+        "responses": {
+          "200": {
+            "description": "Every app, with its backings, owners and how many hold it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AppRow"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "apps"
+        ],
+        "operationId": "create_app",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "App created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppRow"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No usable name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operators and admins only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/apps/suggestions": {
+      "get": {
+        "tags": [
+          "apps"
+        ],
+        "operationId": "app_suggestions",
+        "responses": {
+          "200": {
+            "description": "Resources and sources that look like apps and back none yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Suggestion"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/apps/{slug}": {
+      "get": {
+        "tags": [
+          "apps"
+        ],
+        "operationId": "app_detail",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "App slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The app, its backings, owners and holders",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such app",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "apps"
+        ],
+        "operationId": "update_app",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "App slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "App updated; the slug follows the name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppRow"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No usable name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such app",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "apps"
+        ],
+        "operationId": "delete_app",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "App slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "App removed, with its backings and owners; nothing observed changes"
+          },
+          "404": {
+            "description": "No such app",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/apps/{slug}/backings": {
+      "post": {
+        "tags": [
+          "apps"
+        ],
+        "operationId": "add_backing",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "App slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackingInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Backing added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackingRow"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The source does not show that resource or entitlement, or the input is incomplete",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such app or source",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The app already has this backing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/apps/{slug}/backings/{id}": {
+      "delete": {
+        "tags": [
+          "apps"
+        ],
+        "operationId": "remove_backing",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "App slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Backing id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Backing removed"
+          },
+          "404": {
+            "description": "No such app or backing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/config": {
       "get": {
         "tags": [
@@ -2663,85 +3024,7 @@
         }
       }
     },
-    "/api/v1/support": {
-      "get": {
-        "tags": [
-          "support"
-        ],
-        "operationId": "support_state",
-        "responses": {
-          "200": {
-            "description": "Where this installation stands with the ask",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SupportState"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Admins only",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      },
-      "put": {
-        "tags": [
-          "support"
-        ],
-        "operationId": "support_act",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SupportAction"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "The state after the action",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SupportState"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The key is not valid",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Admins only",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/systems": {
+    "/api/v1/sources": {
       "get": {
         "tags": [],
         "operationId": "systems",
@@ -2808,7 +3091,7 @@
         }
       }
     },
-    "/api/v1/systems/{slug}": {
+    "/api/v1/sources/{slug}": {
       "put": {
         "tags": [],
         "operationId": "update_system",
@@ -2914,7 +3197,7 @@
         }
       }
     },
-    "/api/v1/systems/{slug}/accounts": {
+    "/api/v1/sources/{slug}/accounts": {
       "get": {
         "tags": [],
         "operationId": "system_accounts",
@@ -2956,7 +3239,7 @@
         }
       }
     },
-    "/api/v1/systems/{slug}/grants": {
+    "/api/v1/sources/{slug}/grants": {
       "get": {
         "tags": [],
         "operationId": "system_grants",
@@ -3011,7 +3294,7 @@
         }
       }
     },
-    "/api/v1/systems/{slug}/removal": {
+    "/api/v1/sources/{slug}/removal": {
       "get": {
         "tags": [],
         "operationId": "removal_preview",
@@ -3050,7 +3333,7 @@
         }
       }
     },
-    "/api/v1/systems/{slug}/resources": {
+    "/api/v1/sources/{slug}/resources": {
       "get": {
         "tags": [],
         "operationId": "system_resources",
@@ -3104,7 +3387,7 @@
         }
       }
     },
-    "/api/v1/systems/{slug}/settings": {
+    "/api/v1/sources/{slug}/settings": {
       "get": {
         "tags": [
           "settings"
@@ -3220,7 +3503,7 @@
         }
       }
     },
-    "/api/v1/systems/{slug}/sync": {
+    "/api/v1/sources/{slug}/sync": {
       "post": {
         "tags": [],
         "operationId": "trigger_sync",
@@ -3269,7 +3552,7 @@
         }
       }
     },
-    "/api/v1/systems/{slug}/syncs": {
+    "/api/v1/sources/{slug}/syncs": {
       "get": {
         "tags": [],
         "operationId": "system_syncs",
@@ -3300,6 +3583,84 @@
           },
           "404": {
             "description": "Unknown system",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/support": {
+      "get": {
+        "tags": [
+          "support"
+        ],
+        "operationId": "support_state",
+        "responses": {
+          "200": {
+            "description": "Where this installation stands with the ask",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupportState"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admins only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "support"
+        ],
+        "operationId": "support_act",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupportAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The state after the action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupportState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The key is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admins only",
             "content": {
               "application/json": {
                 "schema": {
@@ -3679,6 +4040,182 @@
           }
         }
       },
+      "AppDetail": {
+        "type": "object",
+        "description": "An app with everyone who holds it now.",
+        "required": [
+          "app",
+          "holders"
+        ],
+        "properties": {
+          "app": {
+            "$ref": "#/components/schemas/AppRow"
+          },
+          "holders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppHolder"
+            }
+          }
+        }
+      },
+      "AppHeld": {
+        "type": "object",
+        "description": "An app a person holds, and through which backings.",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "via"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "via": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Display names of the backings that reach one of their accounts."
+          }
+        }
+      },
+      "AppHolder": {
+        "type": "object",
+        "description": "An account that holds the app now, and the person behind it.",
+        "required": [
+          "account_id",
+          "account_name",
+          "source",
+          "via"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "account_name": {
+            "type": "string"
+          },
+          "classification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "person": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/SystemRef"
+          },
+          "via": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The backings that reach this account."
+          }
+        }
+      },
+      "AppInput": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "instructions": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "AppRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "description",
+          "instructions",
+          "backings",
+          "holders",
+          "people",
+          "owners",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "backings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BackingRow"
+            }
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "description": {
+            "type": "string"
+          },
+          "holders": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Distinct current accounts any backing reaches."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "instructions": {
+            "type": "string",
+            "description": "How access is given and taken away by hand, for the parts no\nconnector covers."
+          },
+          "name": {
+            "type": "string"
+          },
+          "owners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PersonRef"
+            }
+          },
+          "people": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Distinct people among those accounts."
+          },
+          "slug": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "Approval": {
         "type": "object",
         "required": [
@@ -3791,6 +4328,96 @@
           "users_exist": {
             "type": "boolean",
             "description": "Whether any user exists yet; the console shows setup help when not."
+          }
+        }
+      },
+      "BackingInput": {
+        "type": "object",
+        "required": [
+          "kind",
+          "source"
+        ],
+        "properties": {
+          "entitlement_external_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/BackingKind"
+          },
+          "resource_external_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "description": "The source's slug."
+          }
+        }
+      },
+      "BackingKind": {
+        "type": "string",
+        "enum": [
+          "resource",
+          "entitlement",
+          "source"
+        ]
+      },
+      "BackingRow": {
+        "type": "object",
+        "description": "One access path that means \"has this app\".",
+        "required": [
+          "id",
+          "kind",
+          "source",
+          "display_name",
+          "detail",
+          "live",
+          "holders"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string",
+            "description": "The resource type, for a resource or an entitlement; empty for a\nsource."
+          },
+          "display_name": {
+            "type": "string",
+            "description": "What the backing points at, as the source names it now; the\nexternal id when the source does not currently show it."
+          },
+          "entitlement_external_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "holders": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Current accounts this backing reaches."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/BackingKind"
+          },
+          "live": {
+            "type": "boolean",
+            "description": "Whether the source currently shows the thing."
+          },
+          "resource_external_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/SystemRef"
           }
         }
       },
@@ -4505,6 +5132,7 @@
         "type": "object",
         "required": [
           "id",
+          "external_id",
           "slug",
           "display_name",
           "purpose",
@@ -4513,6 +5141,10 @@
         "properties": {
           "display_name": {
             "type": "string"
+          },
+          "external_id": {
+            "type": "string",
+            "description": "The source's own identifier for it; what an app backing names."
           },
           "id": {
             "type": "string",
@@ -5201,6 +5833,7 @@
         "description": "The numbers the home page leads with.",
         "required": [
           "systems",
+          "apps",
           "accounts",
           "grants",
           "people",
@@ -5215,6 +5848,11 @@
           "accounts": {
             "type": "integer",
             "format": "int64"
+          },
+          "apps": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Apps the organisation has defined (ADR-0018)."
           },
           "grants": {
             "type": "integer",
@@ -5274,7 +5912,7 @@
         "properties": {
           "detail": {
             "type": "string",
-            "description": "The resource type for a resource; the entitlement's resource for\nan entitlement; empty for a system."
+            "description": "The resource type for a resource; the entitlement's resource for\nan entitlement; the slug for an app; empty for a source."
           },
           "display_name": {
             "type": "string"
@@ -5370,7 +6008,8 @@
         "enum": [
           "system",
           "resource",
-          "entitlement"
+          "entitlement",
+          "app"
         ]
       },
       "PersonDetail": {
@@ -5381,7 +6020,8 @@
           "chain",
           "reports",
           "lines",
-          "owns"
+          "owns",
+          "apps"
         ],
         "properties": {
           "accounts": {
@@ -5389,6 +6029,13 @@
             "items": {
               "$ref": "#/components/schemas/AccountWithSystem"
             }
+          },
+          "apps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppHeld"
+            },
+            "description": "Apps this person holds now, through their accounts."
           },
           "chain": {
             "type": "array",
@@ -5431,7 +6078,7 @@
             "items": {
               "$ref": "#/components/schemas/Owned"
             },
-            "description": "Systems, resources and entitlements this person owns."
+            "description": "Sources, resources, entitlements and apps this person owns."
           },
           "person": {
             "$ref": "#/components/schemas/PersonRow"
@@ -6431,6 +7078,44 @@
           },
           "username": {
             "type": "string"
+          }
+        }
+      },
+      "Suggestion": {
+        "type": "object",
+        "description": "Something that looks like an app and backs none yet.",
+        "required": [
+          "kind",
+          "source",
+          "display_name",
+          "detail",
+          "holders"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string",
+            "description": "The resource type; empty for a source."
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "holders": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Current accounts it reaches."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/BackingKind",
+            "description": "`resource` or `source`."
+          },
+          "resource_external_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/SystemRef"
           }
         }
       },

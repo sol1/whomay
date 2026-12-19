@@ -66,13 +66,13 @@ export function AccountPage({ user }: { user: UserRow }) {
       <div className="page-head">
         <div>
           <div className="crumbs">
-            <Link to="/">Systems</Link>
-            <span><Link to={`/systems/${system.slug}`}>{system.name}</Link></span>
+            <Link to="/admin?tab=sources">Sources</Link>
+            <span><Link to={`/sources/${system.slug}`}>{system.name}</Link></span>
             <span>{account.display_name}</span>
           </div>
           <h1>{account.display_name}</h1>
           <p className="subtitle">
-            {str("primary_email") || str("login") ? <>Account <b>{str("primary_email") || str("login")}</b> in</> : <>Account in</>} <Link to={`/systems/${system.slug}`}>{system.name}</Link>.
+            {str("primary_email") || str("login") ? <>Account <b>{str("primary_email") || str("login")}</b> in</> : <>Account in</>} <Link to={`/sources/${system.slug}`}>{system.name}</Link>.
           </p>
           <PersonLink accountId={account.id} identityId={account.identity_id ?? null} manual={attrs.identity_link === "manual"} admin={canOperate(user)} />
           <ClassificationLine account={account} admin={canOperate(user)} />
@@ -137,7 +137,7 @@ function ClassificationLine({ account, admin }: { account: Schemas["AccountRow"]
       <p>
         {value ? <span className={`pill ${value === "privileged" ? "warn" : ""}`}>{CLASS_LABEL[value] ?? value}</span> : <span className="muted">Not classified yet</span>}
         {account.classification_source === "manual" && <span className="muted"> (set by hand)</span>}
-        {account.classification_source === "rule" && <span className="muted"> (by the system's rule)</span>}
+        {account.classification_source === "rule" && <span className="muted"> (by the source's rule)</span>}
       </p>
       {admin && (
         <div className="actions-inline">

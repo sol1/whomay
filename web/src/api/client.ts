@@ -38,6 +38,15 @@ export type AuthInfo = Schemas["AuthInfo"];
 export type Notification = Schemas["Notification"];
 export type Role = Schemas["Role"];
 export type Overview = Schemas["Overview"];
+export type AppRow = Schemas["AppRow"];
+export type AppInput = Schemas["AppInput"];
+export type AppDetail = Schemas["AppDetail"];
+export type BackingRow = Schemas["BackingRow"];
+export type BackingInput = Schemas["BackingInput"];
+export type BackingKind = Schemas["BackingKind"];
+export type Holder = Schemas["Holder"];
+export type Suggestion = Schemas["Suggestion"];
+export type AppHeld = Schemas["AppHeld"];
 
 export const api = createClient<paths>({ baseUrl: "/" });
 
@@ -140,7 +149,7 @@ export function useOverview() {
 export function useSystems() {
   return useQuery({
     queryKey: ["systems"],
-    queryFn: () => unwrap(api.GET("/api/v1/systems")),
+    queryFn: () => unwrap(api.GET("/api/v1/sources")),
   });
 }
 
@@ -149,8 +158,8 @@ export function useSaveSystem() {
   return useMutation({
     mutationFn: ({ existing, input }: { existing: boolean; input: SystemInput }) =>
       existing
-        ? unwrap(api.PUT("/api/v1/systems/{slug}", { params: { path: { slug: input.slug } }, body: input }))
-        : unwrap(api.POST("/api/v1/systems", { body: input })),
+        ? unwrap(api.PUT("/api/v1/sources/{slug}", { params: { path: { slug: input.slug } }, body: input }))
+        : unwrap(api.POST("/api/v1/sources", { body: input })),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ["systems"] });
       void client.invalidateQueries({ queryKey: ["overview"] });
@@ -162,7 +171,7 @@ export function useSyncRuns(slug: string) {
   return useQuery({
     queryKey: ["systems", slug, "syncs"],
     queryFn: () =>
-      unwrap(api.GET("/api/v1/systems/{slug}/syncs", { params: { path: { slug } } })),
+      unwrap(api.GET("/api/v1/sources/{slug}/syncs", { params: { path: { slug } } })),
     refetchInterval: (q) =>
       q.state.data?.some((r) => r.status === "running") ? 2000 : false,
   });
@@ -172,7 +181,7 @@ export function useAccounts(slug: string) {
   return useQuery({
     queryKey: ["systems", slug, "accounts"],
     queryFn: () =>
-      unwrap(api.GET("/api/v1/systems/{slug}/accounts", { params: { path: { slug } } })),
+      unwrap(api.GET("/api/v1/sources/{slug}/accounts", { params: { path: { slug } } })),
   });
 }
 
@@ -181,7 +190,7 @@ export function useResources(slug: string, type: string | null) {
     queryKey: ["systems", slug, "resources", type],
     queryFn: () =>
       unwrap(
-        api.GET("/api/v1/systems/{slug}/resources", {
+        api.GET("/api/v1/sources/{slug}/resources", {
           params: { path: { slug }, query: type ? { type } : {} },
         }),
       ),
@@ -193,7 +202,7 @@ export function useGrants(slug: string, limit = 500) {
     queryKey: ["systems", slug, "grants", limit],
     queryFn: () =>
       unwrap(
-        api.GET("/api/v1/systems/{slug}/grants", {
+        api.GET("/api/v1/sources/{slug}/grants", {
           params: { path: { slug }, query: { limit } },
         }),
       ),
@@ -204,10 +213,94 @@ export function useStartSync(slug: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: () =>
-      unwrap(api.POST("/api/v1/systems/{slug}/sync", { params: { path: { slug } } })),
+      unwrap(api.POST("/api/v1/sources/{slug}/sync", { params: { path: { slug } } })),
     onSettled: () => {
       void client.invalidateQueries({ queryKey: ["systems"] });
     },
+  });
+}
+
+// ---- apps ----
+
+export function useApps() {
+  return useQuery({
+    queryKey: ["apps"],
+    queryFn: () => unwrap(api.GET("/api/v1/apps")),
+  });
+}
+
+export function useAppSuggestions() {
+  return useQuery({
+    queryKey: ["apps", "suggestions"],
+    queryFn: () => unwrap(api.GET("/api/v1/apps/suggestions")),
+  });
+}
+
+export function useApp(slug: string) {
+  return useQuery({
+    queryKey: ["apps", slug],
+    queryFn: () => unwrap(api.GET("/api/v1/apps/{slug}", { params: { path: { slug } } })),
+  });
+}
+
+function forgetApps(client: ReturnType<typeof useQueryClient>) {
+  void client.invalidateQueries({ queryKey: ["apps"] });
+  void client.invalidateQueries({ queryKey: ["overview"] });
+  void client.invalidateQueries({ queryKey: ["people"] });
+}
+
+export function useSaveApp() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ slug, input }: { slug: string | null; input: AppInput }) =>
+      slug
+        ? unwrap(api.PUT("/api/v1/apps/{slug}", { params: { path: { slug } }, body: input }))
+        : unwrap(api.POST("/api/v1/apps", { body: input })),
+    onSuccess: () => forgetApps(client),
+  });
+}
+
+export function useDeleteApp() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (slug: string) => unwrap(api.DELETE("/api/v1/apps/{slug}", { params: { path: { slug } } })),
+    onSuccess: () => forgetApps(client),
+  });
+}
+
+export function useAddBacking(slug: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: BackingInput) =>
+      unwrap(api.POST("/api/v1/apps/{slug}/backings", { params: { path: { slug } }, body: input })),
+    onSuccess: () => forgetApps(client),
+  });
+}
+
+export function useRemoveBacking(slug: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      unwrap(api.DELETE("/api/v1/apps/{slug}/backings/{id}", { params: { path: { slug, id } } })),
+    onSuccess: () => forgetApps(client),
+  });
+}
+
+/** Makes an app out of a suggestion: the app, then its one backing. */
+export function useAcceptSuggestion() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (s: Suggestion) => {
+      const app = await unwrap(api.POST("/api/v1/apps", { body: { name: s.display_name, description: "", instructions: "" } }));
+      await unwrap(
+        api.POST("/api/v1/apps/{slug}/backings", {
+          params: { path: { slug: app.slug } },
+          body: { kind: s.kind, source: s.source.slug, resource_external_id: s.resource_external_id ?? null, entitlement_external_id: null },
+        }),
+      );
+      return app;
+    },
+    onSuccess: () => forgetApps(client),
   });
 }
 
@@ -742,7 +835,7 @@ export function useTestOidc() {
 export function useSystemSettings(slug: string | null) {
   return useQuery({
     queryKey: ["systems", slug ?? "", "settings"],
-    queryFn: () => unwrap(api.GET("/api/v1/systems/{slug}/settings", { params: { path: { slug: slug ?? "" } } })),
+    queryFn: () => unwrap(api.GET("/api/v1/sources/{slug}/settings", { params: { path: { slug: slug ?? "" } } })),
     enabled: slug !== null,
   });
 }
@@ -751,7 +844,7 @@ export function useSaveSystemSettings() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ slug, values }: { slug: string; values: Record<string, string | null> }) =>
-      unwrap(api.PUT("/api/v1/systems/{slug}/settings", { params: { path: { slug } }, body: values })),
+      unwrap(api.PUT("/api/v1/sources/{slug}/settings", { params: { path: { slug } }, body: values })),
     onSuccess: (_data, { slug }) => {
       void client.invalidateQueries({ queryKey: ["systems", slug, "settings"] });
       void client.invalidateQueries({ queryKey: ["connectors"] });
@@ -844,7 +937,7 @@ export type Removal = Schemas["Removal"];
 export function useRemovalPreview(slug: string) {
   return useQuery({
     queryKey: ["systems", slug, "removal"],
-    queryFn: () => unwrap(api.GET("/api/v1/systems/{slug}/removal", { params: { path: { slug } } })),
+    queryFn: () => unwrap(api.GET("/api/v1/sources/{slug}/removal", { params: { path: { slug } } })),
   });
 }
 
@@ -852,7 +945,7 @@ export function useDeleteSystem() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ slug, confirm }: { slug: string; confirm: string }) =>
-      unwrap(api.DELETE("/api/v1/systems/{slug}", { params: { path: { slug } }, body: { confirm } })),
+      unwrap(api.DELETE("/api/v1/sources/{slug}", { params: { path: { slug } }, body: { confirm } })),
     onSuccess: () => void client.invalidateQueries(),
   });
 }

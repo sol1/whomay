@@ -36,7 +36,7 @@ export function CampaignPage({ user }: { user: UserRow }) {
           <h1>{c.name}</h1>
           <p className="subtitle">
             {c.kind === "manager" ? "Managers decide about what their reports hold" : "Owners decide about who holds what they own"}
-            {c.system ? <> in <Link to={`/systems/${c.system.slug}`}>{c.system.name}</Link></> : " across every system"}.
+            {c.system ? <> in <Link to={`/sources/${c.system.slug}`}>{c.system.name}</Link></> : " across every system"}.
             {" "}Opened <TimeAgo at={c.created_at} />{c.due_at && <>, due <span title={absolute(c.due_at)}><TimeAgo at={c.due_at} /></span></>}
             {c.closed_at && <>, closed <TimeAgo at={c.closed_at} /></>}.
           </p>
@@ -52,7 +52,7 @@ export function CampaignPage({ user }: { user: UserRow }) {
 
       {c.still_held > 0 && (
         <div className="notice warn" style={{ marginBottom: "1rem" }}>
-          {c.still_held} {c.still_held === 1 ? "grant was" : "grants were"} marked for removal and {c.still_held === 1 ? "is" : "are"} still held. Remove them in the system; the next sync clears them here.
+          {c.still_held} {c.still_held === 1 ? "grant was" : "grants were"} marked for removal and {c.still_held === 1 ? "is" : "are"} still held. Remove them in the source; the next sync clears them here.
           {stillHeld.length > 0 && stillHeld.length < items.length && !reviewer && !pending && (
             <> <button className="quiet" onClick={() => set("pending", null)}>Show</button></>
           )}

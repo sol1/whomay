@@ -135,7 +135,7 @@ function Mine({ user }: { user: UserRow }) {
     <section>
       <h2>Waiting on you</h2>
       <p className="muted" style={{ marginBottom: "0.75rem" }}>
-        Things you answer for that a leaver still holds{admin && ", and things nobody owns"}. Remove them in the system and say so here, or keep them on purpose with a reason.
+        Things you answer for that a leaver still holds{admin && ", and things nobody owns"}. Remove them in the source and say so here, or keep them on purpose with a reason.
       </p>
       <TableWrap>
         <tbody>

@@ -2,19 +2,19 @@
 
 whomay drives [Baton](https://github.com/ConductorOne/baton-sdk)
 connectors: Go binaries that each know one system and speak one gRPC
-service. The image ships four. The system form under Admin, Systems is
+service. The image ships four. The source form under Admin, Sources is
 built from the connector you pick, asks for exactly what it reads, and
 repeats the steps below; this page is the long version.
 
 A connector's settings are entered in the console and stored encrypted.
 The server's environment is a fallback: a variable named with the
-upper-cased system slug as prefix, such as `JUMPCLOUD_BATON_API_KEY`,
+upper-cased source slug as prefix, such as `JUMPCLOUD_BATON_API_KEY`,
 reaches `baton-jumpcloud` as `BATON_API_KEY` when the console holds
 nothing for it. The form says which it is using.
 
-Every system can be synced on a schedule or by hand. Tick "People
-source" on the one system that knows who your people are; accounts in
-every other system are matched to those people by email. Tick
+Every source can be synced on a schedule or by hand. Tick "People
+source" on the one source that knows who your people are; accounts in
+every other source are matched to those people by email. Tick
 "Provisioning" only where whomay should be allowed to grant and revoke.
 
 ## JumpCloud
@@ -22,13 +22,13 @@ every other system are matched to those people by email. Tick
 1. In the JumpCloud admin portal, create an API key inside the
    organisation you are syncing, for an administrator with a read-only
    role.
-2. Add a system with the JumpCloud connector and paste the key. Leave
+2. Add a source with the JumpCloud connector and paste the key. Leave
    the organisation id empty: naming one alongside a key created inside
    the organisation makes JumpCloud answer 401 and the sync fails at its
    first call, `failed to list directories: authentication failed`.
 
 A multi-tenant portal key can list users once you add
-`--arg --org-id=<id>` to the system, but JumpCloud refuses the
+`--arg --org-id=<id>` to the source, but JumpCloud refuses the
 admin-user lookup the connector makes for every user when the
 organisation comes from a header, so such syncs fail with 403. Use a
 key created inside the organisation.
@@ -41,14 +41,14 @@ administrators endpoint who they are, with the same key, and records
 their email, name, role and state. Such an account is classified
 privileged, so it never makes a person of its own, and it shows under
 unmatched accounts with a name until someone links it to a person or
-marks it a service account. Set `admin_profile: false` in the system's
+marks it a service account. Set `admin_profile: false` in the source's
 config to leave them as ids.
 
 From the command line, with the key in the environment:
 
 ```sh
 JUMPCLOUD_BATON_API_KEY=… docker compose run --rm server sync \
-  --system jumpcloud --name JumpCloud --connector baton-jumpcloud --identity-source --every 3600
+  --source jumpcloud --name JumpCloud --connector baton-jumpcloud --identity-source --every 3600
 ```
 
 ## Microsoft Entra ID
@@ -73,7 +73,7 @@ JUMPCLOUD_BATON_API_KEY=… docker compose run --rm server sync \
    Privileged Role Administrator; Application Administrator is not
    enough for Graph application permissions. Each row should then show
    Granted in the Status column.
-6. Add a system with the Microsoft Entra ID connector and enter the
+6. Add a source with the Microsoft Entra ID connector and enter the
    tenant id, the client id and the secret's value.
 
 The connector syncs users, groups, directory roles and licences. It
@@ -81,7 +81,7 @@ does not report who manages whom, or titles and departments, so after
 each sync whomay reads those from Microsoft Graph with the same
 credentials and the org chart fills in from Entra's manager field.
 Untick "Read managers, titles and departments from Microsoft Graph" on
-the system to turn that off.
+the source to turn that off.
 
 Guests (users whose login contains `#EXT#`) are synced like members and
 appear under People as accounts with no person unless the people source
@@ -105,13 +105,13 @@ docker compose run --rm server sync --source entra --name "Entra ID" --connector
 ## Slack
 
 1. At api.slack.com, press Create New App and choose "From an app
-   manifest". Pick the workspace and paste the manifest the system form
+   manifest". Pick the workspace and paste the manifest the source form
    offers (bot scopes `users:read`, `users:read.email`,
    `users.profile:read`, `team:read`, `usergroups:read`,
    `channels:read`, `channels:join`, `groups:read`).
 2. Install the app to the workspace.
 3. Under OAuth & Permissions copy the Bot User OAuth Token, which starts
-   with `xoxb-`, and add a system with the Slack connector.
+   with `xoxb-`, and add a source with the Slack connector.
 
 The connector syncs users, the workspace, user groups (the @handles)
 and workspace roles (primary owner, owner, admin), so admins show up as
@@ -135,8 +135,8 @@ SLACK_BATON_TOKEN=xoxb-… docker compose run --rm server sync --source slack --
 ## The demo connector
 
 `baton-demo` fabricates a small tenant and needs no credentials. Add a
-system with it to see the console with data, and delete the system
-when you are done: Edit it under Admin, Systems, press Delete system,
+source with it to see the console with data, and delete the source
+when you are done: Edit it under Admin, Sources, press Delete source,
 and type its slug back.
 
 ## Any other Baton connector
@@ -146,16 +146,16 @@ Release tarballs for every connector are on the matching
 server's `PATH` (for the image, a derived Dockerfile that copies it
 into `/usr/local/bin`), then under Admin, Connectors define a type:
 the binary's name, the `BATON_*` variables it reads and which are
-secret, any flags, and the steps to take at the provider. Systems using
+secret, any flags, and the steps to take at the provider. Sources using
 that type get the same form as the built-in ones. ADR-0013 explains the
 catalogue; ADR-0004 explains why whomay drives the gRPC service rather
 than reading c1z files.
 
-## Removing a system
+## Removing a source
 
-Edit the system under Admin, Systems and press Delete system. The
+Edit the source under Admin, Sources and press Delete source. The
 console lists what goes with it (its accounts, resources and grants,
 the review items, leaver items and requests about them, and the people
-it created if it was a people source) and asks for the system's slug
+it created if it was a people source) and asks for the source's slug
 typed back before it does anything. The deletion lands in the audit log
 with who asked.

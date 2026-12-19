@@ -1,37 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, NavLink, useSearchParams } from "react-router";
 import {
-  isAdmin,
-  useAddGroupMember,
-  useAuthConfig,
-  useChangePassword,
-  useDeleteGroup,
-  useGroupMembers,
-  useGroups,
-  useRemoveGroupMember,
-  useSaveGroup,
-  useConnectorCheck,
-  useConnectors,
-  useCreateUser,
-  useDeleteConnector,
-  useDeleteSystem,
-  useNotifications,
-  useRemovalPreview,
-  useSaveConnector,
-  useSaveSettings,
-  useSaveSystem,
-  useSaveSystemSettings,
-  useSetUserIdentity,
-  useSettings,
-  useMe,
-  useSupport,
-  useSupportAction,
-  useSystemSettings,
-  useSystems,
-  useTestMail,
-  useTestOidc,
-  useUpdateUser,
-  useUsers,
   type ConnectorEntry,
   type ConnectorInput,
   type ConnectorPaste,
@@ -39,17 +8,50 @@ import {
   type ConnectorType,
   type GroupInput,
   type GroupRow,
+  isAdmin,
+  isStale,
   type MailSecurity,
   type OidcAuthMethod,
   type Role,
+  type SettingKind,
   type SettingsPatch,
+  type SettingStatus,
   type SettingsView,
   type SupportState,
-  type SettingKind,
-  type SettingStatus,
   type SystemInput,
   type SystemSummary,
+  useAddGroupMember,
+  useAuthConfig,
+  useChangePassword,
+  useConnectorCheck,
+  useConnectors,
+  useCreateUser,
+  useDeleteConnector,
+  useDeleteGroup,
+  useDeleteSystem,
+  useGroupMembers,
+  useGroups,
+  useMe,
+  useNotifications,
+  useRemovalPreview,
+  useRemoveGroupMember,
   type UserRow,
+  useSaveConnector,
+  useSaveGroup,
+  useSaveSettings,
+  useSaveSystem,
+  useSaveSystemSettings,
+  useSettings,
+  useSetUserIdentity,
+  useStartSync,
+  useSupport,
+  useSupportAction,
+  useSystems,
+  useSystemSettings,
+  useTestMail,
+  useTestOidc,
+  useUpdateUser,
+  useUsers,
 } from "../api/client";
 import { PersonPicker } from "../components/PersonPicker";
 import { StatusPill } from "../components/StatusPill";
@@ -58,7 +60,7 @@ import { EmptyRow, ErrorNotice, Loading, TableWrap } from "../components/Table";
 import { schedule } from "./Home";
 
 const TABS = [
-  ["systems", "Systems"],
+  ["sources", "Sources"],
   ["connectors", "Connectors"],
   ["users", "Users"],
   ["groups", "Groups"],
@@ -69,14 +71,14 @@ const TABS = [
 
 export function AdminPage({ user }: { user: UserRow }) {
   const [params] = useSearchParams();
-  const tab = params.get("tab") ?? (isAdmin(user) ? "systems" : "account");
+  const tab = params.get("tab") ?? (isAdmin(user) ? "sources" : "account");
   const admin = isAdmin(user);
   return (
     <>
       <div className="page-head">
         <div>
           <h1>{admin ? "Admin" : "Your account"}</h1>
-          <p className="subtitle">{admin ? "Systems whomay watches, the connectors that reach them, who may sign in, how the console is reached, and your own account." : "Change your password."}</p>
+          <p className="subtitle">{admin ? "The sources whomay reads, the connectors that reach them, who may sign in, how the console is reached, and your own account." : "Change your password."}</p>
         </div>
       </div>
       {admin && <SupportIntro />}
@@ -88,7 +90,7 @@ export function AdminPage({ user }: { user: UserRow }) {
           ))}
         </nav>
       )}
-      {admin && tab === "systems" && <Systems />}
+      {admin && (tab === "sources" || tab === "systems") && <Systems />}
       {admin && tab === "connectors" && <Connectors />}
       {admin && tab === "users" && <Users me={user} />}
       {admin && tab === "groups" && <Groups />}
@@ -99,7 +101,7 @@ export function AdminPage({ user }: { user: UserRow }) {
   );
 }
 
-// ---- systems ----
+// ---- sources (the system table) ----
 
 const INTERVALS: [string, number | null][] = [
   ["Manual only", null],
@@ -128,7 +130,7 @@ function basename(binary: string): string {
   return binary.split("/").pop() ?? binary;
 }
 
-/** The catalogue type a system runs through, matched on the binary's file name. */
+/** The catalogue type a source runs through, matched on the binary's file name. */
 function typeFor(types: ConnectorType[], binary: string | null | undefined): ConnectorType | null {
   if (!binary) return null;
   const base = basename(binary);
@@ -159,36 +161,50 @@ function Systems() {
   const q = useSystems();
   const connectors = useConnectors();
   const [editing, setEditing] = useState<SystemSummary | null | "new">(null);
-  if (q.isPending || connectors.isPending) return <Loading what="systems" />;
+  if (q.isPending || connectors.isPending) return <Loading what="sources" />;
   if (q.isError) return <ErrorNotice error={q.error} />;
   if (connectors.isError) return <ErrorNotice error={connectors.error} />;
   const catalogue = connectors.data.map((e) => e.connector);
   return (
     <>
+      <p className="lede">
+        A source is a connector and what it observes: the accounts, groups, roles and applications of one place. Apps, under their own tab in the top bar, are what people get access to; a source is how whomay sees them.
+      </p>
       <div className="toolbar">
-        <button onClick={() => setEditing("new")}>Add a system</button>
-        <span className="count">{q.data.length} systems</span>
+        <button onClick={() => setEditing("new")}>Add a source</button>
+        <span className="count">{q.data.length} {q.data.length === 1 ? "source" : "sources"}</span>
       </div>
       <TableWrap>
         <thead>
-          <tr><th>System</th><th>Connector</th><th>People source</th><th>May change it</th><th>Schedule</th><th>Next run</th><th></th></tr>
+          <tr><th>Source</th><th>Connector</th><th>People source</th><th>May change it</th><th>Schedule</th><th>Last sync</th><th></th></tr>
         </thead>
         <tbody>
-          {q.data.length === 0 && <EmptyRow cols={7}>No systems yet. Add one to start syncing.</EmptyRow>}
+          {q.data.length === 0 && (
+            <EmptyRow cols={7}>
+              Nothing is connected yet. Add a source, or from the command line:
+              <pre><code>whomay-server sync --source jumpcloud --name JumpCloud --connector baton-jumpcloud</code></pre>
+            </EmptyRow>
+          )}
           {q.data.map((s) => {
             const binary = batonOf(s).binary ?? s.connector;
             const type = typeFor(catalogue, binary);
             return (
               <tr key={s.id}>
-                <td><Link to={`/systems/${s.slug}`}>{s.name}</Link> <span className="muted">({s.slug})</span></td>
+                <td><Link to={`/sources/${s.slug}`}>{s.name}</Link> <span className="muted">({s.slug})</span></td>
                 <td>
                   {type ? type.name : <span className="muted">{binary ?? "—"}</span>} <Readiness system={s} />
                 </td>
                 <td>{s.identity_source ? "Yes" : <span className="muted">No</span>}</td>
                 <td>{s.provisioning ? "Yes" : <span className="muted">No</span>}</td>
                 <td className="muted">{schedule(s.sync_interval_secs)}</td>
-                <td className="muted">{s.next_sync_at ? <TimeAgo at={s.next_sync_at} /> : "—"}</td>
-                <td className="num"><button className="quiet" onClick={() => setEditing(s)}>Edit</button></td>
+                <td>
+                  {isStale(s) ? <StatusPill status="stale" /> : <StatusPill status={s.last_sync?.status} />}{" "}
+                  {s.last_sync && <TimeAgo at={s.last_sync.finished_at ?? s.last_sync.started_at} />}
+                </td>
+                <td className="num actions-inline">
+                  <SyncNow source={s} />
+                  <button className="quiet" onClick={() => setEditing(s)}>Edit</button>
+                </td>
               </tr>
             );
           })}
@@ -206,7 +222,17 @@ function Systems() {
   );
 }
 
-/** Whether a system's connector can run: the binary is present and its required settings are set. */
+function SyncNow({ source }: { source: SystemSummary }) {
+  const start = useStartSync(source.slug);
+  const running = source.last_sync?.status === "running" || start.isPending;
+  return (
+    <button className="quiet" disabled={running} onClick={() => start.mutate()}>
+      {running ? "Syncing…" : "Sync now"}
+    </button>
+  );
+}
+
+/** Whether a source's connector can run: the binary is present and its required settings are set. */
 function Readiness({ system }: { system: SystemSummary }) {
   const baton = batonOf(system);
   const binary = baton.binary ?? system.connector ?? "";
@@ -286,7 +312,7 @@ function SystemForm({ existing, types, onDone }: { existing: SystemSummary | nul
   const saveSecrets = useSaveSystemSettings();
 
   const type = catalogue.find((t) => t.slug === typeSlug) ?? null;
-  // A system registered with a full path keeps it while its type is unchanged.
+  // A source registered with a full path keeps it while its type is unchanged.
   const binary = type ? (type.slug === initialType?.slug && baton.binary ? baton.binary : type.binary) : otherBinary.trim();
   const prefix = envPrefix || defaultPrefix(slug);
   const check = useConnectorCheck(binary, slug, envPrefix || null);
@@ -297,7 +323,7 @@ function SystemForm({ existing, types, onDone }: { existing: SystemSummary | nul
   const chooseType = (next: string) => {
     const t = catalogue.find((x) => x.slug === next) ?? null;
     setTypeSlug(next);
-    // A new system takes the connector's name until the admin types one.
+    // A new source takes the connector's name until the admin types one.
     if (!existing && (slug === "" || slug === type?.slug)) setSlug(t?.slug ?? "");
     if (!existing && (name === "" || name === type?.name)) setName(t?.name ?? "");
     setValues({});
@@ -416,7 +442,7 @@ function SystemForm({ existing, types, onDone }: { existing: SystemSummary | nul
               </div>
             );
           })}
-          {!type && !slug && <span className="hint">Give the system a slug to see which variables are set for it.</span>}
+          {!type && !slug && <span className="hint">Give the source a slug to see which variables are set for it.</span>}
           {!type && slug && check.data && (
             <span className="hint">
               {check.data.present.length > 0
@@ -480,17 +506,17 @@ function SystemForm({ existing, types, onDone }: { existing: SystemSummary | nul
           <label>
             Environment prefix
             <input type="text" value={envPrefix} onChange={(e) => setEnvPrefix(e.target.value)} placeholder={defaultPrefix(slug)} />
-            <span className="hint">Variables for this system start with this: <code>{prefix}BATON_X</code> reaches the connector as <code>BATON_X</code>.</span>
+            <span className="hint">Variables for this source start with this: <code>{prefix}BATON_X</code> reaches the connector as <code>BATON_X</code>.</span>
           </label>
         </>
       )}
       {save.isError && <div className="notice bad">{save.error.message}</div>}
-      {saveSecrets.isError && <div className="notice bad">The system was saved, but not its variables: {saveSecrets.error.message}</div>}
+      {saveSecrets.isError && <div className="notice bad">The source was saved, but not its variables: {saveSecrets.error.message}</div>}
       <div className="actions">
-        <button type="submit" disabled={save.isPending || saveSecrets.isPending}>{existing ? "Save changes" : "Add system"}</button>
+        <button type="submit" disabled={save.isPending || saveSecrets.isPending}>{existing ? "Save changes" : "Add source"}</button>
         <button type="button" className="quiet" onClick={onDone}>Cancel</button>
         {existing && !deleting && (
-          <button type="button" className="quiet danger" style={{ marginLeft: "auto" }} onClick={() => setDeleting(true)}>Delete system</button>
+          <button type="button" className="quiet danger" style={{ marginLeft: "auto" }} onClick={() => setDeleting(true)}>Delete source</button>
         )}
       </div>
       {existing && deleting && <DeleteSystem system={existing} onDone={onDone} onCancel={() => setDeleting(false)} />}
@@ -498,7 +524,7 @@ function SystemForm({ existing, types, onDone }: { existing: SystemSummary | nul
   );
 }
 
-/** Deleting a system takes everything known through it; the admin types its slug to say so. */
+/** Deleting a source takes everything known through it; the admin types its slug to say so. */
 function DeleteSystem({ system, onDone, onCancel }: { system: SystemSummary; onDone: () => void; onCancel: () => void }) {
   const preview = useRemovalPreview(system.slug);
   const remove = useDeleteSystem();
@@ -547,7 +573,7 @@ function Connectors() {
   return (
     <>
       <p className="lede">
-        What whomay can connect to. The built-in connectors ship in the image; define a type for any other Baton connector so systems that use it get a proper form. A type never holds a secret, only the names of the variables that do.
+        What whomay can connect to. The built-in connectors ship in the image; define a type for any other Baton connector so sources that use it get a proper form. A type never holds a secret, only the names of the variables that do.
       </p>
       <div className="toolbar">
         <button onClick={() => setEditing("new")}>Define a connector</button>
@@ -578,7 +604,7 @@ function Connectors() {
                 </td>
                 <td>
                   {e.systems.length === 0 && <span className="muted">—</span>}
-                  {e.systems.map((s, i) => <span key={s.slug}>{i > 0 && ", "}<Link to={`/systems/${s.slug}`}>{s.name}</Link></span>)}
+                  {e.systems.map((s, i) => <span key={s.slug}>{i > 0 && ", "}<Link to={`/sources/${s.slug}`}>{s.name}</Link></span>)}
                 </td>
                 <td className="num">{!e.connector.builtin && <button className="quiet" onClick={() => setEditing(e)}>Edit</button>}</td>
               </tr>
@@ -698,7 +724,7 @@ function ConnectorForm({ existing, onDone }: { existing: ConnectorType | null; o
       <label>
         How to set it up at the provider, one step per line
         <textarea value={setup} onChange={(e) => setSetup(e.target.value)} rows={4} placeholder={"Create an app at the provider\nGrant it read access to users and groups\nCopy its token into the field here"} />
-        <span className="hint">Shown to whoever adds a system with this connector.</span>
+        <span className="hint">Shown to whoever adds a source with this connector.</span>
       </label>
       <div className="settings">
         <span className="label">Things to paste at the provider</span>
@@ -728,7 +754,7 @@ function ConnectorForm({ existing, onDone }: { existing: ConnectorType | null; o
             style={{ marginLeft: "auto" }}
             disabled={remove.isPending}
             onClick={() => {
-              if (window.confirm(`Remove the ${existing?.name} connector type? Systems using it keep running as a plain Baton connector.`)) remove.mutate(id, { onSuccess: onDone });
+              if (window.confirm(`Remove the ${existing?.name} connector type? Sources using it keep running as a plain Baton connector.`)) remove.mutate(id, { onSuccess: onDone });
             }}
           >
             Remove type
@@ -1093,7 +1119,7 @@ function SettingsForm({ current }: { current: SettingsView }) {
 
 const ROLE_LABEL: Record<Role, string> = { admin: "Admin", operator: "Operator", viewer: "Viewer" };
 const ROLE_HELP: Record<Role, string> = {
-  admin: "configures whomay: settings, systems, connectors, users and groups",
+  admin: "configures whomay: settings, sources, connectors, users and groups",
   operator: "runs governance: syncs, reviews, requests, leaver cases, owners, and whatever nobody else is set to decide",
   viewer: "reads everything and acts on what is assigned to them",
 };

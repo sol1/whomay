@@ -25,19 +25,25 @@ schema, the API and the console to change between minor versions until
   entitlements and grants, with history. JumpCloud, Microsoft Entra ID,
   Slack and a demo connector ship in the image; any other Baton binary
   works too.
-- **People, not just accounts.** One system is the people source; its
+- **Apps.** What people get access to, as you name it: Droids, Slack,
+  the VPN certificate. Each app is backed by what the sources show about
+  it (an SSO application, a licence, a group's membership, every account
+  in a source) or by nothing at all when nobody syncs it, and whomay
+  derives who holds it. Sources show applications and licences as
+  suggested apps, one click to accept.
+- **People, not just accounts.** One source is the people source; its
   human accounts become people, and accounts everywhere else are matched
   to them by email. Reporting lines come from the source's manager
   field, titles and departments with them. Accounts nobody owns and
   people who have left but still hold something are first-class lists.
-- **Privileged accounts.** A per-system pattern marks a person's admin
+- **Privileged accounts.** A per-source pattern marks a person's admin
   alter ego, which joins the person behind their regular account and is
   reviewed and requested on its own terms.
-- **Owners.** Who answers for each system, resource and entitlement,
+- **Owners.** Who answers for each app, source, resource and entitlement,
   from connectors' ownership grants or set by hand.
 - **Workflows.** Access reviews ask managers or owners to keep or remove
   each grant. Access requests go to the target's manager and the owners,
-  and are fulfilled through the connector where a system allows it.
+  and are fulfilled through the connector where a source allows it.
   Leaver cases hand everything a departed person still holds to the
   people who can remove it, and close themselves when later syncs show
   it gone.
@@ -64,12 +70,13 @@ docker compose up -d
 ```
 
 Open http://127.0.0.1:8080. The first visit asks you to create the
-admin login. Then, under Admin, Systems, add a system: pick a connector,
+admin login. Then, under Admin, Sources, add a source: pick a connector,
 and the form asks for exactly what that connector needs and walks you
 through the steps at the provider (an Entra app registration with its
 Graph permissions, a Slack app manifest to paste, a JumpCloud API key).
-Tick "People source" on the system that knows who your people are,
-choose a schedule and press Sync now.
+Tick "People source" on the source that knows who your people are,
+choose a schedule and press Sync now. Once it has synced, Apps lists
+what it found as suggestions; accept the ones people would recognise.
 
 To build the image from source instead of pulling it, use
 `docker compose up --build -d`. The compose file binds the console to
@@ -81,12 +88,12 @@ writes to its data volume on first start. **Back up that volume with
 the database**, or provide your own key as `WHOMAY_SECRET_KEY` (64 hex
 digits) so the backup of the database alone is enough.
 
-No credentials to hand? Add a system with the Baton demo connector to
+No credentials to hand? Add a source with the Baton demo connector to
 see the console with data.
 
 ## Connectors
 
-| System | Connector | Reads | Writes |
+| Source | Connector | Reads | Writes |
 |---|---|---|---|
 | JumpCloud | `baton-jumpcloud` | users, user groups, applications, directories | no |
 | Microsoft Entra ID | `baton-ms365`, plus Microsoft Graph for managers and profiles | users, groups, directory roles, licences | group and role members, when enabled |
@@ -94,9 +101,9 @@ see the console with data.
 | Demo | `baton-demo` | a fabricated tenant | no |
 
 Setup for each, including the permissions to grant and the pitfalls, is
-in [docs/connectors.md](docs/connectors.md) and in the system form
+in [docs/connectors.md](docs/connectors.md) and in the source form
 itself. Any other Baton connector can be added under Admin, Connectors
-by describing its binary and the variables it reads; the system form
+by describing its binary and the variables it reads; the source form
 then follows that description. See ADR-0013.
 
 ## Configuration

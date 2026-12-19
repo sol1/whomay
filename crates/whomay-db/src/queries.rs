@@ -135,6 +135,8 @@ pub struct ResourceSummary {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct EntitlementSummary {
     pub id: Uuid,
+    /// The source's own identifier for it; what an app backing names.
+    pub external_id: String,
     pub slug: String,
     pub display_name: String,
     pub purpose: String,
@@ -366,7 +368,7 @@ const GRANT_SELECT: &str = "
            g.principal_kind::text as principal_kind, g.principal_id,
            coalesce(pa.display_name, pi.display_name,
                     pe.display_name || ' of ' || per.display_name, '?') as principal_name,
-           e.id as entitlement_id, e.slug as entitlement_slug,
+           e.id as entitlement_id, e.external_id as entitlement_external_id, e.slug as entitlement_slug,
            e.display_name as entitlement_name, e.purpose::text as purpose,
            r.id as resource_id, rt.slug as resource_type, rt.traits as resource_traits,
            r.external_id as resource_external_id, r.display_name as resource_name
@@ -388,6 +390,7 @@ fn grant_from(r: &sqlx::postgres::PgRow) -> GrantRow {
         since: r.get("since"),
         entitlement: EntitlementSummary {
             id: r.get("entitlement_id"),
+            external_id: r.get("entitlement_external_id"),
             slug: r.get("entitlement_slug"),
             display_name: r.get("entitlement_name"),
             purpose: r.get("purpose"),
@@ -531,7 +534,7 @@ pub async fn resource_entitlements(
     resource_id: Uuid,
 ) -> sqlx::Result<Vec<EntitlementSummary>> {
     let rows = sqlx::query(
-        "select e.id, e.slug, e.display_name, e.purpose::text as purpose,
+        "select e.id, e.external_id as entitlement_external_id, e.slug, e.display_name, e.purpose::text as purpose,
                 r.id as resource_id, rt.slug as resource_type, rt.traits as resource_traits,
                 r.external_id, r.display_name as resource_name
            from entitlement e
@@ -547,6 +550,7 @@ pub async fn resource_entitlements(
         .iter()
         .map(|r| EntitlementSummary {
             id: r.get("id"),
+            external_id: r.get("entitlement_external_id"),
             slug: r.get("slug"),
             display_name: r.get("display_name"),
             purpose: r.get("purpose"),
