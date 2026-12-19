@@ -103,7 +103,7 @@ pub async fn app_detail(
     let org = org(&state)?;
     let app = apps::by_slug(pool, org, &slug)
         .await?
-        .ok_or_else(|| ApiError::NotFound(format!("no app called {slug}")))?;
+        .ok_or_else(|| ApiError::NotFound(format!("app {slug}")))?;
     let holders = apps::holders(pool, org, app.id).await?;
     Ok(Json(AppDetail { app, holders }))
 }
@@ -131,7 +131,7 @@ pub async fn update_app(
     check(&input)?;
     let app = apps::by_slug(pool, org, &slug)
         .await?
-        .ok_or_else(|| ApiError::NotFound(format!("no app called {slug}")))?;
+        .ok_or_else(|| ApiError::NotFound(format!("app {slug}")))?;
     if apps::slug_taken(pool, org, &input.name, Some(app.id)).await? {
         return Err(ApiError::Conflict(format!(
             "an app named {} already exists",
@@ -141,7 +141,7 @@ pub async fn update_app(
     apps::update(pool, org, app.id, &input, &op.0.username)
         .await?
         .map(Json)
-        .ok_or_else(|| ApiError::NotFound(format!("no app called {slug}")))
+        .ok_or_else(|| ApiError::NotFound(format!("app {slug}")))
 }
 
 #[utoipa::path(
@@ -162,7 +162,7 @@ pub async fn delete_app(
     let org = org(&state)?;
     let app = apps::by_slug(pool, org, &slug)
         .await?
-        .ok_or_else(|| ApiError::NotFound(format!("no app called {slug}")))?;
+        .ok_or_else(|| ApiError::NotFound(format!("app {slug}")))?;
     apps::delete(pool, org, app.id, &op.0.username).await?;
     tracing::info!(app = %app.slug, by = %op.0.username, "app deleted");
     Ok(StatusCode::NO_CONTENT)
@@ -190,11 +190,11 @@ pub async fn add_backing(
     let org = org(&state)?;
     let app = apps::by_slug(pool, org, &slug)
         .await?
-        .ok_or_else(|| ApiError::NotFound(format!("no app called {slug}")))?;
+        .ok_or_else(|| ApiError::NotFound(format!("app {slug}")))?;
     match apps::add_backing(pool, org, app.id, &input, &op.0.username).await? {
         Ok(b) => Ok((StatusCode::CREATED, Json(b))),
         Err(BackingError::NoSuchSource) => Err(ApiError::NotFound(format!(
-            "no source called {}",
+            "source {}",
             input.source.trim()
         ))),
         Err(BackingError::NoSuchResource) => Err(ApiError::BadRequest(
@@ -233,10 +233,10 @@ pub async fn remove_backing(
     let org = org(&state)?;
     let app = apps::by_slug(pool, org, &slug)
         .await?
-        .ok_or_else(|| ApiError::NotFound(format!("no app called {slug}")))?;
+        .ok_or_else(|| ApiError::NotFound(format!("app {slug}")))?;
     if apps::remove_backing(pool, org, app.id, id, &op.0.username).await? {
         Ok(StatusCode::NO_CONTENT)
     } else {
-        Err(ApiError::NotFound("no such backing on this app".into()))
+        Err(ApiError::NotFound(format!("backing {id} on app {slug}")))
     }
 }
