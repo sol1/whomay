@@ -5,8 +5,9 @@
 //! (`jane@` and `jane+admin@`). Each system may carry a regular
 //! expression, `config.privileged_pattern`, matched against the login,
 //! email and display name; without one, a plus tag containing `admin`
-//! counts. The connector's own account type marks service accounts. A
-//! classification set by hand is left alone.
+//! counts. The connector's own account type marks service accounts, and an
+//! enrichment that knows an account holds an administrative role marks it
+//! privileged. A classification set by hand is left alone.
 
 use regex::Regex;
 use serde_json::Value;
@@ -31,6 +32,11 @@ pub fn classify(pattern: &Regex, display_name: &str, attrs: &Value) -> &'static 
         Some("service") | Some("system")
     ) {
         return "service";
+    }
+    // An enrichment that knows the account holds an administrative role
+    // says so (JumpCloud's console administrators, for one).
+    if attrs.get("privileged").and_then(Value::as_bool) == Some(true) {
+        return "privileged";
     }
     let texts = [
         attrs.get("login").and_then(Value::as_str),
@@ -102,6 +108,36 @@ mod tests {
                 &json!({"account_type": "service", "primary_email": "a+admin@x.io"})
             ),
             "service"
+        );
+    }
+
+    #[test]
+    fn a_privileged_mark_counts_without_any_pattern_match() {
+        let p = pattern_for(&json!({})).unwrap();
+        assert_eq!(
+            classify(
+                &p,
+                "Andrew Foster",
+                &json!({"primary_email": "andy@x.io", "privileged": true})
+            ),
+            "privileged"
+        );
+        assert_eq!(
+            classify(
+                &p,
+                "Andrew Foster",
+                &json!({"primary_email": "andy@x.io", "privileged": false})
+            ),
+            "regular"
+        );
+        assert_eq!(
+            classify(
+                &p,
+                "svc",
+                &json!({"account_type": "service", "privileged": true})
+            ),
+            "service",
+            "the connector's own account type still wins"
         );
     }
 

@@ -18,6 +18,7 @@ pub mod catalog;
 pub mod classify;
 pub mod entra;
 pub mod ingest;
+pub mod jumpcloud;
 pub mod mail;
 pub mod people;
 pub mod provision;
@@ -199,6 +200,30 @@ pub async fn sync_system(pool: &PgPool, system: &SystemRow) -> Result<IngestRepo
             Err(error) => {
                 tracing::warn!(system = %system.slug, %error, "profiles not read from Microsoft Graph");
                 sqlx::query("update sync_run set stats = stats || jsonb_build_object('graph_profile_error', $2::text) where id = $1")
+                    .bind(run_id)
+                    .bind(error.to_string())
+                    .execute(pool)
+                    .await
+                    .map_err(ingest::IngestError::from)?;
+            }
+        }
+    }
+    // JumpCloud's connector names administrators who are not directory
+    // users by id alone; ask JumpCloud who they are before correlation.
+    if jumpcloud::applies(system) {
+        match jumpcloud::enrich(pool, system).await {
+            Ok(enriched) => {
+                tracing::info!(system = %system.slug, ?enriched, "administrators named from JumpCloud");
+                sqlx::query("update sync_run set stats = stats || jsonb_build_object('jumpcloud_admins', $2::jsonb) where id = $1")
+                    .bind(run_id)
+                    .bind(jumpcloud::report_json(&enriched))
+                    .execute(pool)
+                    .await
+                    .map_err(ingest::IngestError::from)?;
+            }
+            Err(error) => {
+                tracing::warn!(system = %system.slug, %error, "administrators not read from JumpCloud");
+                sqlx::query("update sync_run set stats = stats || jsonb_build_object('jumpcloud_admins_error', $2::text) where id = $1")
                     .bind(run_id)
                     .bind(error.to_string())
                     .execute(pool)

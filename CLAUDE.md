@@ -21,7 +21,10 @@ workspace, PostgreSQL, web frontend. Pre-alpha.
   scheduler, provisioning through the connector (`provision.rs`,
   only for systems with `provisioning` on), mail delivery (`mail.rs`),
   and Entra profile enrichment from Microsoft Graph (`entra.rs`, after
-  every `baton-ms365` sync, because that connector omits the manager).
+  every `baton-ms365` sync, because that connector omits the manager),
+  and JumpCloud administrator enrichment (`jumpcloud.rs`, after every
+  `baton-jumpcloud` sync, because that connector names console admins
+  who are not directory users by id alone; they come out privileged).
 - `crates/whomay-db` modules: `org` (reporting lines, merge), `owners`,
   `reviews`, `requests`, `leavers`, `users`, `queries`, `connectors` (the
   connector catalogue: built-in types in `builtin()`, an organisation's

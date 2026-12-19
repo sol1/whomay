@@ -6,6 +6,12 @@ move forward.
 
 ## Unreleased
 
+- JumpCloud: console administrators who are not directory users used to
+  appear as accounts with nothing but an id. After each sync whomay now
+  asks JumpCloud who they are and records email, name, role and state;
+  they are classified privileged, so they never make a person of their
+  own, and the unmatched-accounts list names them. `admin_profile:
+  false` in the system's config turns it off.
 - Admin keeps one quiet line under its heading whatever the answer to
   the support ask: a link to help from Sol1, and a way to bring the ask
   back for anyone who decides to pay after dismissing it. The support

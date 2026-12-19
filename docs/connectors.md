@@ -33,6 +33,17 @@ admin-user lookup the connector makes for every user when the
 organisation comes from a header, so such syncs fail with 403. Use a
 key created inside the organisation.
 
+JumpCloud's console administrators are not directory users. One who
+also has a directory user comes out as that user's account; one who does
+not (the console's own admins, API service accounts) is granted console
+administration by id only, so after each sync whomay asks JumpCloud's
+administrators endpoint who they are, with the same key, and records
+their email, name, role and state. Such an account is classified
+privileged, so it never makes a person of its own, and it shows under
+unmatched accounts with a name until someone links it to a person or
+marks it a service account. Set `admin_profile: false` in the system's
+config to leave them as ids.
+
 From the command line, with the key in the environment:
 
 ```sh
