@@ -18,6 +18,8 @@ move forward.
   (`client_secret_post`, JumpCloud's default) as well as in the
   Authorization header: Settings, Client authentication, or
   `WHOMAY_OIDC_AUTH_METHOD`.
+- A single sign-on that matches no login is logged with the email and
+  subject the provider sent, so an admin can see what to fix.
 - Signing out shows the login page again. The console's handling of a
   lost session fought its own session refetch and never settled.
 

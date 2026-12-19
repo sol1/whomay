@@ -427,6 +427,10 @@ async fn find_or_create(
         return Ok(Ok(u));
     }
     let Some(email) = email else {
+        tracing::warn!(
+            subject,
+            "sign-in carried no email claim, so no login can be matched"
+        );
         return Ok(Err("no_email"));
     };
     if let Some(u) = users::user_by_email(pool, org, email).await? {
@@ -435,6 +439,11 @@ async fn find_or_create(
         return Ok(Ok(u));
     }
     if !config.auto_create {
+        tracing::warn!(
+            email,
+            subject,
+            "sign-in matched no login by subject or email, and logins are not created automatically"
+        );
         return Ok(Err("no_account"));
     }
     // Only people the source knows get a login made for them.
@@ -449,6 +458,11 @@ async fn find_or_create(
     .fetch_optional(pool)
     .await?;
     let Some((identity_id, person_name)) = person else {
+        tracing::warn!(
+            email,
+            subject,
+            "sign-in matched no login by subject or email, and the people source knows nobody by that email"
+        );
         return Ok(Err("no_account"));
     };
     let display_name = name.unwrap_or(person_name);
