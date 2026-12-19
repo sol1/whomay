@@ -115,11 +115,37 @@ impl Oidc {
         })
     }
 
+    /// Discovery with the saved issuer. Providers are exact about the
+    /// trailing slash in their issuer and people are not, so a mismatch
+    /// only in that character is retried with the other spelling.
     async fn metadata(&self, config: &OidcConfig) -> Result<CoreProviderMetadata, String> {
-        let issuer = IssuerUrl::new(config.issuer.clone()).map_err(|e| e.to_string())?;
+        match self.discover_at(&config.issuer).await {
+            Ok(m) => Ok(m),
+            Err(e) if e.contains("unexpected issuer URI") => {
+                let other = match config.issuer.strip_suffix('/') {
+                    Some(bare) => bare.to_string(),
+                    None => format!("{}/", config.issuer),
+                };
+                match self.discover_at(&other).await {
+                    Ok(m) => {
+                        tracing::info!(saved = %config.issuer, provider = %other, "issuer differs from the saved one by its trailing slash; using the provider's");
+                        Ok(m)
+                    }
+                    Err(_) => Err(format!(
+                        "discovery at {} failed: {e}. Save the issuer exactly as the provider states it.",
+                        config.issuer
+                    )),
+                }
+            }
+            Err(e) => Err(format!("discovery at {} failed: {e}", config.issuer)),
+        }
+    }
+
+    async fn discover_at(&self, issuer: &str) -> Result<CoreProviderMetadata, String> {
+        let issuer = IssuerUrl::new(issuer.to_string()).map_err(|e| e.to_string())?;
         CoreProviderMetadata::discover_async(issuer, &self.http)
             .await
-            .map_err(|e| format!("discovery at {} failed: {e}", config.issuer))
+            .map_err(|e| e.to_string())
     }
 
     /// Runs discovery and says what was found, for the settings page.

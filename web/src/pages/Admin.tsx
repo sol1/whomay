@@ -1031,7 +1031,7 @@ function SettingsForm({ current }: { current: SettingsView }) {
       <label>
         <span>Issuer <FromEnv current={current} field="oidc_issuer" /></span>
         <input type="url" value={issuer} onChange={(e) => setIssuer(e.target.value)} placeholder="https://oauth.id.jumpcloud.com/" />
-        <span className="hint">The provider's URL; discovery reads <code>.well-known/openid-configuration</code> beneath it.</span>
+        <span className="hint">The provider's URL, as it states it; discovery reads <code>.well-known/openid-configuration</code> beneath it. JumpCloud's is <code>https://oauth.id.jumpcloud.com/</code> (its <code>oauth.jumpcloud.com</code> endpoint offers no email or profile).</span>
       </label>
       <label>
         <span>Client id <FromEnv current={current} field="oidc_client_id" /></span>

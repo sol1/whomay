@@ -12,6 +12,8 @@ move forward.
   state gains `help_url`.
 - Settings says on screen why "Send me a test message" is unavailable:
   settings not saved yet, or a login without an email address.
+- Single sign-on tolerates an issuer that differs from the provider's
+  only by its trailing slash, and the issuer hint names JumpCloud's.
 
 ## 0.1.1 (2026-12-18)
 
