@@ -1,6 +1,6 @@
 # ADR-0020: Lifecycle workflows, driven from whomay
 
-Status: Proposed (2026-12-22)
+Status: Accepted (2026-12-23; proposed 2026-12-22)
 
 ## Context
 
@@ -76,13 +76,14 @@ state (JumpCloud has no hire date field; when the organisation keeps
 one as a custom attribute, the source's config names it). An operator
 opens one by hand with the name, email, manager and start date, and
 whomay creates the person, whom correlation links to accounts as the
-sources produce them (decision 2). Items are proposed from a **peer
-baseline**: what the people who share the new starter's manager hold
-now, one item per app and entitlement, each with its evidence ("8 of 9
-peers have this"); department and title narrow the peers when the
-source gives them (decision 7). A **bundle** or a **person to clone**
-can be chosen instead. The manager or the operator adds and drops items
-before the start date. Per app: a backed app with a specific
+sources produce them (decision 2). Items are proposed from a template:
+first a **person to clone** or a **bundle**, and, once the sources give
+whomay an org chart worth reading, a **peer baseline**: what the people
+who share the new starter's manager hold now, one item per app and
+entitlement, each with its evidence ("8 of 9 peers have this"), with
+department and title narrowing the peers when the source gives them
+(decision 7). The manager or the operator adds and drops items before
+the start date. Per app: a backed app with a specific
 entitlement gives an `add` item that opens an access request (ADR-0008:
 the manager and the owners approve; whomay grants through the connector
 where the source provisions, else a person records it granted by hand)
@@ -109,8 +110,11 @@ first credential went somewhere other than the mailbox it unlocks.
 entitlement: tables `bundle` and `bundle_item`, maintained by operators
 beside the apps. "Clone" is the bundle implied by what a named person
 holds now, taken from the derived holders with their exact entitlements,
-and can be saved as a bundle. Bundles are the first place a later
-birthright or separation-of-duties rule can attach.
+and can be saved as a bundle. Bundles are groups of apps and may be
+matched to roles: a bundle can name the title it suits, and a joiner
+case for someone with that title proposes it (decision 4). Bundles are
+the first place a later birthright or separation-of-duties rule can
+attach.
 
 **Mover.** An operator opens a mover case with a target template. Items
 are the difference between what the person holds and the target: `add`
@@ -121,15 +125,17 @@ no item. Title and manager changes the source reports appear on the
 mover tile as prompts, not as cases.
 
 **Suspender.** An operator opens a suspension with a first day away and
-an optional return. Items, connect layer first: `remove` on connect
-grants, which whomay revokes where it may and records as `intended` to
-restore (the first writer of ADR-0006's `intended` status); `disable`
-per account, done at the source by a person and cleared when the
-account's `suspended` attribute is observed true. Login-layer grants are
-left in place: that is what makes a suspension not a leaver. Reinstating
-closes the case and opens a joiner-shaped case whose `add` items are the
-connect grants recorded as intended and whose `check` items re-enable
-the accounts. "Not coming back" converts the case to a leaver.
+an optional return. In this cut the suspender is a checklist (decision
+6): per app the person holds, connect layer first, a `check` item handed
+to the app's owner, else the operators, saying what to do (revoke the
+connect grant, disable the account at the source), cleared by the person
+who did it or by observation when a sync shows the grant gone or the
+account's `suspended` attribute true. Login-layer grants are left in
+place: that is what makes a suspension not a leaver. Reinstating closes
+the case and opens the reverse checklist. "Not coming back" converts the
+case to a leaver. Later, whomay revokes connect grants itself where it
+may and records them as `intended` to restore, the first writer of
+ADR-0006's `intended` status.
 `suspended` is a normalised account attribute each connector's profile
 mapping or enrichment sets (JumpCloud `state`, Entra `accountEnabled`,
 Slack `deleted`). Accounts suspended at the source with no case appear
@@ -146,7 +152,7 @@ icon, a verb and a live count: Joiner, Mover, Leaver, Suspender,
 Reports. Then "Waiting on you", pooled across every workflow. Reviews
 and requests stay as Workflows tabs and feed that pool; the apps table
 leaves the front page for Apps. The top bar becomes Workflows, Apps,
-People, Reports, Admin. Sources stay an Admin tab.
+People, Reports, Admin, each with an icon. Sources stay an Admin tab.
 
 **API.** `/api/v1/cases?kind=…`, `/api/v1/cases/{id}`, item actions as
 the leaver routes have them; the `/api/v1/leavers…` routes stay as
@@ -154,47 +160,47 @@ aliases for one release. `/api/v1/bundles…`. `/api/v1/reports/{name}`
 with `?format=csv`.
 
 **Order of work.** Cases generalised, leaver driven from whomay, the
-front page and reports first; then the joiner, which needs the start
-and profile signals from the sources (consequences below) and the peer
-baseline, with bundles after it; then the mover; then the suspender,
-which needs the `suspended` attribute in the connectors' mappings.
+front page and reports first; then the joiner from a clone or a bundle,
+with bundles; then the start and profile signals from the sources
+(consequences below) and the peer baseline; then the mover; then the
+suspender as a checklist, whose evidence needs the `suspended`
+attribute in the connectors' mappings.
 
-## Open decisions
+## Decisions taken (2026-12-23)
 
-1. Revoke on the last day without a click? Recommend no for now: the
-   operator presses the button; a scheduled revoke can be a setting
-   later, off by default.
-2. Joiners by hand for a person no source lists yet? The proposal says
-   yes, because IT often hears of a start before the directory does.
-   Recommend yes, reversing the earlier recommendation: whomay creates
-   the person with a manual link, correlation attaches accounts by
-   email as they appear, and a person still unlinked a week after the
-   start date is flagged on the tile.
-3. Approvals for a joiner's requests: keep ADR-0008 as is (manager and
-   owners each approve), or let the operator record the manager's
-   approval once for the whole case? Recommend once for the case, owners
-   still approve their own apps.
-4. Bundles in the console: beside Apps (recommend) or under Workflows.
-5. Top bar order: Workflows, Apps, People, Reports, Admin (recommend),
-   or keep Apps first.
-6. Suspender in the first cut without connector-side disabling: Baton
-   connectors whomay ships cannot disable an account, so the `disable`
-   item is handwork cleared by observation. Recommend accepting that.
-7. The peer group behind the baseline: manager only, manager narrowed
-   by department and title when the source gives them, or a setting
-   per source? Recommend manager, narrowed when the fields are there,
-   and a setting later. The sources give little today: at Sol1 four
-   of twenty-one people have a manager and none a department or title,
-   because `baton-jumpcloud` emits neither and the Entra profiles are
-   blank. The baseline is only as good as the org chart.
+1. No revoke on the last day without a click. The operator presses the
+   button; a scheduled revoke can be a setting later, off by default.
+2. A joiner case can be opened by hand for a person no source lists
+   yet, because IT often hears of a start before the directory does.
+   Whomay creates the person with a manual link, correlation attaches
+   accounts by email as they appear, and a person still unlinked a week
+   after the start date is flagged on the tile.
+3. For now the operator records the manager's approval once for a
+   joiner case; owners still approve their own apps. ADR-0008 otherwise
+   stands.
+4. Bundles live beside Apps. They are groups of apps and may be matched
+   to roles.
+5. The top bar becomes Workflows, Apps, People, Reports, Admin, each
+   with an icon, and the front page is redesigned around search and the
+   tiles. Search stays first.
+6. The suspender stays in the plan as a checklist for an app's owner or
+   the operators to follow. Whomay neither disables nor revokes for a
+   suspension yet: the shipped Baton connectors cannot disable an
+   account, and the automatic connect-layer revoke and restore waits.
+7. The joiner starts from a copy of a named person, or a bundle. The
+   peer baseline follows once the sources give whomay an org chart
+   worth reading: at Sol1 four of twenty-one people have a manager and
+   none a department or title, because `baton-jumpcloud` emits neither
+   and the Entra profiles are blank. Peers will be the manager's other
+   reports, narrowed by department and title when present.
 
 ## Consequences
 
 - The leaver tables and routes change names; a new migration does it
   and the console redirects.
-- `access_grant.status = 'intended'` gains its first writer, the
-  suspender; the mover and joiner write intended grants through
-  requests as they do today.
+- `access_grant.status = 'intended'` still has no writer; the
+  suspender's automatic revoke and restore will be the first, later.
+  The mover and joiner write grants through requests as today.
 - Manual apps get holders: every closed `add` or `check` item records
   that the person holds the app, and every closed `remove` that they no
   longer do, which is what ADR-0018 left to workflows.
