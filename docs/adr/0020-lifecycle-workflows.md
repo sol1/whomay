@@ -10,7 +10,11 @@ case (ADR-0009), is about a person's lifecycle, and it opens only when
 the people source has already dropped someone. Nothing in whomay starts
 a lifecycle. Nobody can tell whomay "Sam starts on the 5th", "Sam moves
 to support", "Sam is on leave", or "Sam's last day is Friday" and have
-it hand out the work.
+it hand out the work. New starters show the cost most plainly: they
+arrive with no accounts and find out what they need over their first
+weeks through ad hoc requests, and IT hears of the start date late or
+not at all. `docs/research/joiner-cases.md` is the proposal the joiner
+below follows.
 
 Apps (ADR-0018) are what people get, and ADR-0019 gave each a login and
 a connect layer. Leaver items now say which app they lead to, but the
@@ -64,16 +68,42 @@ automatic opener remains for people whomay never heard were leaving.
 The case page keeps "Revoke everything whomay may"; whomay does not
 revoke on a date by itself.
 
-**Joiner.** An operator opens a joiner case for a person the people
-source already lists, from a template: a **bundle** or a **person to
-clone**. Per app in the template: a backed app with a specific
+**Joiner.** A joiner case exists before day one, so nothing depends on
+the new starter knowing what to ask for. Whomay opens one when the
+people source lists a person who has not started: Entra's
+`employeeHireDate` in the future, or a JumpCloud user in the `STAGED`
+state (JumpCloud has no hire date field; when the organisation keeps
+one as a custom attribute, the source's config names it). An operator
+opens one by hand with the name, email, manager and start date, and
+whomay creates the person, whom correlation links to accounts as the
+sources produce them (decision 2). Items are proposed from a **peer
+baseline**: what the people who share the new starter's manager hold
+now, one item per app and entitlement, each with its evidence ("8 of 9
+peers have this"); department and title narrow the peers when the
+source gives them (decision 7). A **bundle** or a **person to clone**
+can be chosen instead. The manager or the operator adds and drops items
+before the start date. Per app: a backed app with a specific
 entitlement gives an `add` item that opens an access request (ADR-0008:
-the manager and the owners approve, whomay or a person fulfils) and
-clears when a sync shows the grant; a source-backed app gives an `add`
-item that clears when an account for the person appears in that source;
-a manual app gives a `check` item. The joiner tile lists people the
-source began listing recently who have no case, as prompts; whomay does
-not open joiner cases by itself, because it cannot know the role.
+the manager and the owners approve; whomay grants through the connector
+where the source provisions, else a person records it granted by hand)
+and clears when a sync shows the grant; a source-backed app gives an
+`add` item that clears when an account for the person appears in that
+source; a manual app gives a `check` item. "Not needed", with a reason,
+closes an item without a grant. The case closes when every item is
+granted or declined. Owners hear when the case opens; the manager and
+the admins hear a set number of days before the start (a setting, three
+by default) while items are open; day one brings a summary of what is
+outstanding. The joiner tile lists people a source began listing with
+no case, as prompts. Done means: a person starting in seven days has a
+case with proposed items, and on day one the case shows granted against
+outstanding from observed state.
+
+Later, not in this ADR: a 30- and 90-day check listing what the person
+picked up by request after starting that the baseline lacked, with one
+action to add it to the bundle for that peer group; a flag on people
+whose manager is missing or deprovisioned, since assignment and the
+baseline both rest on the org chart; a standing `check` item that the
+first credential went somewhere other than the mailbox it unlocks.
 
 **Bundles.** A bundle is a named set of apps, each with an optional
 entitlement: tables `bundle` and `bundle_item`, maintained by operators
@@ -124,18 +154,22 @@ aliases for one release. `/api/v1/bundles…`. `/api/v1/reports/{name}`
 with `?format=csv`.
 
 **Order of work.** Cases generalised, leaver driven from whomay, the
-front page and reports first; then bundles and the joiner; then the
-mover; then the suspender, which needs the `suspended` attribute in the
-connectors' mappings.
+front page and reports first; then the joiner, which needs the start
+and profile signals from the sources (consequences below) and the peer
+baseline, with bundles after it; then the mover; then the suspender,
+which needs the `suspended` attribute in the connectors' mappings.
 
 ## Open decisions
 
 1. Revoke on the last day without a click? Recommend no for now: the
    operator presses the button; a scheduled revoke can be a setting
    later, off by default.
-2. Joiners before the people source lists them? Recommend no: the
-   source is where accounts come from, and whomay prompts when a new
-   person appears.
+2. Joiners by hand for a person no source lists yet? The proposal says
+   yes, because IT often hears of a start before the directory does.
+   Recommend yes, reversing the earlier recommendation: whomay creates
+   the person with a manual link, correlation attaches accounts by
+   email as they appear, and a person still unlinked a week after the
+   start date is flagged on the tile.
 3. Approvals for a joiner's requests: keep ADR-0008 as is (manager and
    owners each approve), or let the operator record the manager's
    approval once for the whole case? Recommend once for the case, owners
@@ -146,6 +180,13 @@ connectors' mappings.
 6. Suspender in the first cut without connector-side disabling: Baton
    connectors whomay ships cannot disable an account, so the `disable`
    item is handwork cleared by observation. Recommend accepting that.
+7. The peer group behind the baseline: manager only, manager narrowed
+   by department and title when the source gives them, or a setting
+   per source? Recommend manager, narrowed when the fields are there,
+   and a setting later. The sources give little today: at Sol1 four
+   of twenty-one people have a manager and none a department or title,
+   because `baton-jumpcloud` emits neither and the Entra profiles are
+   blank. The baseline is only as good as the org chart.
 
 ## Consequences
 
@@ -157,6 +198,15 @@ connectors' mappings.
 - Manual apps get holders: every closed `add` or `check` item records
   that the person holds the app, and every closed `remove` that they no
   longer do, which is what ADR-0018 left to workflows.
+- The sources must say who has not started and who the peers are.
+  `baton-jumpcloud` emits only status and emails, so the JumpCloud
+  enrichment grows from the administrators endpoint to
+  `GET /api/systemusers`: state, manager, department, title, employee
+  type and the configured start-date attribute, written into the same
+  profile correlation reads. The Entra enrichment adds
+  `employeeHireDate` to its `$select`. `identity` gains `starts_at`.
+- A person can exist before any source lists them (decision 2);
+  correlation and merge must treat such a person as the one to keep.
 - A fixed set of reports is a stop-gap for an organisation's own
   questions; the saved-query engine ADR-0012 mentions would replace it.
 - Every tile on the front page is an entry point for operators and a
