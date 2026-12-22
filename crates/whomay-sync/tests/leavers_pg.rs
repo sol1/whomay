@@ -9,7 +9,9 @@ use whomay_connector::{
     ObservedResourceType, ObservedUser, ResourceRef,
 };
 use whomay_core::EntitlementPurpose;
-use whomay_db::leavers::{self, ItemAction, ItemKind};
+use whomay_db::cases::{
+    self as leavers, CaseKind, ItemAction, ItemKind, NewCase, OpenError, Target,
+};
 use whomay_db::owners::{self, OwnerSource, OwnerSubject};
 
 fn user_type() -> Observation {
@@ -116,8 +118,10 @@ fn apps(domain: &str, bob_holds_viewer: bool) -> Vec<Observation> {
     out
 }
 
+/// Both scenarios share the organisation, and a correlation counts every
+/// leaver in it, so they run one after the other.
 #[tokio::test]
-async fn leavers_are_tracked_to_zero() {
+async fn leaver_cases() {
     let Ok(url) = std::env::var("DATABASE_URL") else {
         eprintln!("DATABASE_URL not set; skipping");
         return;
@@ -125,6 +129,12 @@ async fn leavers_are_tracked_to_zero() {
     let pool = whomay_db::connect(&url).await.unwrap();
     whomay_db::migrate(&pool).await.unwrap();
     let org_id = whomay_db::queries::default_org_id(&pool).await.unwrap();
+    leavers_are_tracked_to_zero(&pool, org_id).await;
+    an_operator_opens_a_leaver_case_ahead_of_the_last_day(&pool, org_id).await;
+}
+
+async fn leavers_are_tracked_to_zero(pool: &sqlx::PgPool, org_id: Uuid) {
+    let pool = pool.clone();
     let run = Uuid::now_v7().simple().to_string();
     let domain = format!("{run}.example.test");
     let mk = |slug: String, source: bool| {
@@ -224,7 +234,7 @@ async fn scenario(
     .unwrap();
     assert_eq!(status(&pool, bob).await, "active");
     assert!(
-        leavers::case_for_person(&pool, bob)
+        leavers::case_for_person(&pool, bob, CaseKind::Leaver)
             .await
             .unwrap()
             .is_none()
@@ -236,16 +246,19 @@ async fn scenario(
     assert_eq!(status(&pool, bob).await, "deprovisioned");
     assert_eq!(report.leavers, 1);
     assert_eq!(report.leaver_cases_opened, 1, "{report:?}");
-    let case = leavers::case_for_person(&pool, bob).await.unwrap().unwrap();
+    let case = leavers::case_for_person(&pool, bob, CaseKind::Leaver)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(case.status, "open");
     assert!(case.left_at.is_some());
     let items = leavers::case_items(&pool, case.id).await.unwrap();
     // Two accounts (twin in the source, one in apps) and three grants.
     let accounts: Vec<_> = items
         .iter()
-        .filter(|i| i.kind == ItemKind::Account)
+        .filter(|i| i.target == Target::Account)
         .collect();
-    let grants: Vec<_> = items.iter().filter(|i| i.kind == ItemKind::Grant).collect();
+    let grants: Vec<_> = items.iter().filter(|i| i.target == Target::Grant).collect();
     assert_eq!(accounts.len(), 2, "{items:#?}");
     assert_eq!(grants.len(), 3, "{items:#?}");
     assert_eq!(case.items, 5);
@@ -280,12 +293,16 @@ async fn scenario(
     );
     let apps_account = accounts
         .iter()
-        .find(|a| a.system.slug.ends_with("-apps"))
+        .find(|a| a.system.as_ref().is_some_and(|s| s.slug.ends_with("-apps")))
         .unwrap();
     assert_eq!(apps_account.assignee.as_ref().map(|p| p.id), Some(carol));
     let twin = accounts
         .iter()
-        .find(|a| a.system.slug.ends_with("-people"))
+        .find(|a| {
+            a.system
+                .as_ref()
+                .is_some_and(|s| s.slug.ends_with("-people"))
+        })
         .unwrap();
     assert!(twin.assignee.is_none(), "nobody owns the people system");
     assert_eq!(leavers::open_count_for(&pool, carol).await.unwrap(), 4);
@@ -374,7 +391,7 @@ async fn scenario(
     sync(people_sys, people(&domain, true)).await;
     // Whether the person row is reused or not, nobody of ours is left in
     // an open case.
-    let open = leavers::list_cases(&pool, org_id, Some("open"))
+    let open = leavers::list_cases(&pool, org_id, Some(CaseKind::Leaver), Some("open"))
         .await
         .unwrap();
     assert!(
@@ -391,10 +408,10 @@ async fn cleanup(pool: &sqlx::PgPool, systems: &[Uuid], user: Uuid) {
     for stmt in [
         "delete from notification where to_identity_id in (select id from identity where source_system_id = any($1)
             or id in (select identity_id from account where system_id = any($1)))",
-        "delete from leaver_item li using leaver_case c where c.id = li.case_id
+        "delete from lifecycle_item li using lifecycle_case c where c.id = li.case_id
             and c.identity_id in (select id from identity where source_system_id = any($1)
                                   or id in (select identity_id from account where system_id = any($1)))",
-        "delete from leaver_case where identity_id in (select id from identity where source_system_id = any($1)
+        "delete from lifecycle_case where identity_id in (select id from identity where source_system_id = any($1)
             or id in (select identity_id from account where system_id = any($1)))",
         "delete from owner where identity_id in (select id from identity where source_system_id = any($1))
             or (subject_kind = 'system' and subject_id = any($1))",
@@ -416,6 +433,260 @@ async fn cleanup(pool: &sqlx::PgPool, systems: &[Uuid], user: Uuid) {
     sqlx::query("delete from app_user where id = $1")
         .bind(user)
         .execute(pool)
+        .await
+        .unwrap();
+}
+
+async fn make_system(
+    pool: &sqlx::PgPool,
+    org_id: Uuid,
+    slug: String,
+    source: bool,
+) -> whomay_db::queries::SystemRow {
+    whomay_db::queries::upsert_system(
+        pool,
+        org_id,
+        &whomay_db::queries::SystemInput {
+            slug,
+            name: "t".into(),
+            connector: None,
+            config: json!({}),
+            identity_source: source,
+            provisioning: false,
+            sync_interval_secs: None,
+        },
+    )
+    .await
+    .unwrap()
+}
+
+/// ADR-0020: an operator opens the case before the source knows, with a
+/// last day and a manual app; the source dropping the person later
+/// attaches to that case instead of opening a second.
+async fn an_operator_opens_a_leaver_case_ahead_of_the_last_day(pool: &sqlx::PgPool, org_id: Uuid) {
+    let pool = pool.clone();
+    let run = Uuid::now_v7().simple().to_string();
+    let domain = format!("{run}.example.test");
+    let people_sys = make_system(&pool, org_id, format!("test-{run}-people"), true).await;
+    let apps_sys = make_system(&pool, org_id, format!("test-{run}-apps"), false).await;
+    let user = whomay_db::users::create_user(
+        &pool,
+        org_id,
+        &format!("test-{run}"),
+        "t",
+        "x",
+        whomay_db::users::Role::Operator,
+    )
+    .await
+    .unwrap();
+    let outcome = tokio::spawn(ahead_scenario(
+        pool.clone(),
+        org_id,
+        people_sys.id,
+        apps_sys.id,
+        user.id,
+        user.username.clone(),
+        domain,
+    ))
+    .await;
+    cleanup(&pool, &[people_sys.id, apps_sys.id], user.id).await;
+    if let Err(e) = outcome {
+        std::panic::resume_unwind(e.into_panic());
+    }
+}
+
+async fn ahead_scenario(
+    pool: sqlx::PgPool,
+    org_id: Uuid,
+    people_sys: Uuid,
+    apps_sys: Uuid,
+    user: Uuid,
+    username: String,
+    domain: String,
+) {
+    let sync = |system: Uuid, obs: Vec<Observation>| {
+        let pool = pool.clone();
+        async move {
+            whomay_sync::ingest::ingest(&pool, system, &obs)
+                .await
+                .unwrap();
+            whomay_sync::people::correlate(&pool, org_id).await.unwrap()
+        }
+    };
+    sync(people_sys, people(&domain, true)).await;
+    sync(apps_sys, apps(&domain, true)).await;
+    owners::derive_from_grants(&pool, org_id).await.unwrap();
+    let bob = person(&pool, &format!("bob@{domain}")).await;
+    let carol = person(&pool, &format!("carol@{domain}")).await;
+    let alice = person(&pool, &format!("alice@{domain}")).await;
+    owners::add_owner(
+        &pool,
+        OwnerSubject::System,
+        apps_sys,
+        carol,
+        OwnerSource::Manual,
+    )
+    .await
+    .unwrap();
+
+    // A manual app carol answers for: no source shows who holds it.
+    let vpn = whomay_db::apps::create(
+        &pool,
+        org_id,
+        &whomay_db::apps::AppInput {
+            name: format!("VPN {domain}"),
+            description: String::new(),
+            instructions: "Revoke the certificate".into(),
+        },
+        &username,
+    )
+    .await
+    .unwrap();
+    owners::add_owner(&pool, OwnerSubject::App, vpn.id, carol, OwnerSource::Manual)
+        .await
+        .unwrap();
+
+    // Bob's last day is known before the source is.
+    let last_day = time::Date::from_calendar_date(2030, time::Month::January, 31).unwrap();
+    let case = leavers::open(
+        &pool,
+        org_id,
+        NewCase {
+            kind: CaseKind::Leaver,
+            identity_id: bob,
+            effective_at: Some(last_day),
+            note: Some("moving on"),
+            manual_apps: &[vpn.id],
+        },
+        user,
+        &username,
+    )
+    .await
+    .unwrap();
+    assert_eq!(case.kind, CaseKind::Leaver);
+    assert_eq!(case.status, "open");
+    assert_eq!(case.opened_by.as_deref(), Some(username.as_str()));
+    assert_eq!(case.effective_at.as_deref(), Some("2030-01-31"));
+    assert!(case.left_at.is_none());
+    assert_eq!(case.note.as_deref(), Some("moving on"));
+
+    // Three accounts (the source's, the apps system's, the privileged
+    // twin), three grants, and the manual step for carol.
+    let items = leavers::case_items(&pool, case.id).await.unwrap();
+    let accounts = items.iter().filter(|i| i.target == Target::Account).count();
+    let grants = items.iter().filter(|i| i.target == Target::Grant).count();
+    let checks: Vec<_> = items.iter().filter(|i| i.target == Target::App).collect();
+    assert_eq!(accounts, 3, "{items:#?}");
+    assert_eq!(grants, 3, "{items:#?}");
+    assert_eq!(checks.len(), 1, "{items:#?}");
+    let check = checks[0];
+    assert_eq!(check.kind, ItemKind::Check);
+    assert_eq!(
+        check.app.as_ref().map(|a| a.slug.as_str()),
+        Some(vpn.slug.as_str())
+    );
+    assert_eq!(check.assignee.as_ref().map(|p| p.id), Some(carol));
+    assert!(check.system.is_none());
+    assert!(!check.cleared);
+    assert!(items.iter().all(|i| i.action.is_none()));
+    assert!(
+        items
+            .iter()
+            .all(|i| matches!(i.kind, ItemKind::Remove | ItemKind::Check))
+    );
+    assert!(
+        case.systems.iter().any(|s| s == &vpn.name),
+        "{:?}",
+        case.systems
+    );
+
+    // One open case of a kind per person; the other kinds do not open yet.
+    let again = NewCase {
+        kind: CaseKind::Leaver,
+        identity_id: bob,
+        effective_at: None,
+        note: None,
+        manual_apps: &[],
+    };
+    assert!(matches!(
+        leavers::open(&pool, org_id, again.clone(), user, &username).await,
+        Err(OpenError::AlreadyOpen(_))
+    ));
+    let joiner = NewCase {
+        kind: CaseKind::Joiner,
+        ..again
+    };
+    assert!(matches!(
+        leavers::open(&pool, org_id, joiner, user, &username).await,
+        Err(OpenError::NotYet)
+    ));
+
+    // The assignees were told, with a link to the case.
+    let told: i64 =
+        sqlx::query_scalar("select count(*) from notification where ref_id = $1 and path = $2")
+            .bind(case.id)
+            .bind(format!("/workflows/cases/{}", case.id))
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(told >= 1, "{told}");
+
+    // The same observations again change nothing.
+    let report = sync(people_sys, people(&domain, true)).await;
+    assert_eq!(report.leaver_cases_opened, 0, "{report:?}");
+    assert_eq!(report.leaver_items_added, 0, "{report:?}");
+    assert_eq!(report.leaver_cases_closed, 0, "{report:?}");
+    assert_eq!(status(&pool, bob).await, "active");
+
+    // Carol does the manual step; on a manual app that is the clearing.
+    assert!(
+        leavers::act(
+            &pool,
+            check.id,
+            ItemAction::Manual,
+            Some("certificate revoked"),
+            user,
+            Some(carol)
+        )
+        .await
+        .unwrap()
+    );
+    let check = leavers::item(&pool, check.id).await.unwrap().unwrap();
+    assert!(check.cleared);
+    assert!(check.cleared_at.is_some());
+    let case = leavers::case(&pool, case.id).await.unwrap().unwrap();
+    assert_eq!(case.cleared, 1);
+    assert_eq!(case.open, 6);
+
+    // The source drops bob: the observation attaches to the open case.
+    let report = sync(people_sys, people(&domain, false)).await;
+    assert_eq!(report.leaver_cases_opened, 0, "{report:?}");
+    assert_eq!(status(&pool, bob).await, "deprovisioned");
+    let after = leavers::case(&pool, case.id).await.unwrap().unwrap();
+    assert_eq!(after.status, "open");
+    assert!(after.left_at.is_some());
+    let open = leavers::list_cases(&pool, org_id, Some(CaseKind::Leaver), Some("open"))
+        .await
+        .unwrap();
+    assert_eq!(open.iter().filter(|c| c.person.id == bob).count(), 1);
+    // His source account is gone: that item cleared itself.
+    assert_eq!(after.cleared, 2, "{after:?}");
+
+    // The tiles: an open leaver, and alice as a joiner prompt (new in the
+    // source, no case).
+    let summary = leavers::summary(&pool, org_id).await.unwrap();
+    assert!(
+        summary
+            .iter()
+            .any(|k| k.kind == CaseKind::Leaver && k.open >= 1),
+        "{summary:?}"
+    );
+    let prompts = leavers::prompts(&pool, org_id, CaseKind::Joiner)
+        .await
+        .unwrap();
+    assert!(prompts.iter().any(|p| p.person.id == alice), "{prompts:?}");
+
+    whomay_db::apps::delete(&pool, org_id, vpn.id, &username)
         .await
         .unwrap();
 }

@@ -776,6 +776,466 @@
         }
       }
     },
+    "/api/v1/cases": {
+      "get": {
+        "tags": [
+          "cases"
+        ],
+        "operationId": "list_cases",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "One workflow; omit for every kind.",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/CaseKind"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "`open` or `closed`; omit for both.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cases, open first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Case"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "cases"
+        ],
+        "operationId": "open_case",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenCase"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The case, filled with what the person holds now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Case"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A kind that does not open yet, or a bad date",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown person",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The person already has an open case of that kind",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cases/items/{id}/act": {
+      "post": {
+        "tags": [
+          "cases"
+        ],
+        "operationId": "act_on_case_item",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Item id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Act"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseItem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Revoking is done through the revoke route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not yours to decide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown item, or its case is closed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cases/items/{id}/revoke": {
+      "post": {
+        "tags": [
+          "cases"
+        ],
+        "operationId": "revoke_case_item",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Item id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The connector was asked to take the grant away; the next sync confirms",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseItem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a grant, already gone, or provisioning off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The connector refused or failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cases/mine": {
+      "get": {
+        "tags": [
+          "cases"
+        ],
+        "operationId": "my_case_items",
+        "responses": {
+          "200": {
+            "description": "Open items waiting on the signed-in user; for operators, also the ones nobody owns",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CaseItem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cases/prompts": {
+      "get": {
+        "tags": [
+          "cases"
+        ],
+        "operationId": "case_prompts",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/CaseKind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "People a kind of case may be about, who have none",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Prompt"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cases/summary": {
+      "get": {
+        "tags": [
+          "cases"
+        ],
+        "operationId": "case_summary",
+        "responses": {
+          "200": {
+            "description": "Per kind: open cases, and people whomay points at who have none",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/KindSummary"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cases/{id}": {
+      "get": {
+        "tags": [
+          "cases"
+        ],
+        "operationId": "case_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Case id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The case and every item in it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown case",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cases/{id}/close": {
+      "post": {
+        "tags": [
+          "cases"
+        ],
+        "operationId": "close_case",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Case id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseCase"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Case closed; what is left stays as it is",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Case"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown or already closed case",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cases/{id}/revoke-all": {
+      "post": {
+        "tags": [
+          "cases"
+        ],
+        "operationId": "revoke_case",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Case id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every open grant whomay may revoke was sent to its connector",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokedAll"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown case",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/connectors": {
       "get": {
         "tags": [
@@ -1353,336 +1813,6 @@
         }
       }
     },
-    "/api/v1/leavers": {
-      "get": {
-        "tags": [
-          "leavers"
-        ],
-        "operationId": "list_cases",
-        "parameters": [
-          {
-            "name": "status",
-            "in": "query",
-            "description": "`open` or `closed`; omit for both.",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Leaver cases, open first",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/LeaverCase"
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/leavers/items/{id}/act": {
-      "post": {
-        "tags": [
-          "leavers"
-        ],
-        "operationId": "act_on_item",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Item id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Act"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Recorded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LeaverItem"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Revoking is done through the revoke route",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not yours to decide",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Unknown item, or its case is closed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/leavers/items/{id}/revoke": {
-      "post": {
-        "tags": [
-          "leavers"
-        ],
-        "operationId": "revoke_leaver_item",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Item id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The connector was asked to take the grant away; the next sync confirms",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LeaverItem"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "An account item, already gone, or provisioning off",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Unknown item",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "The connector refused or failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/leavers/mine": {
-      "get": {
-        "tags": [
-          "leavers"
-        ],
-        "operationId": "my_leaver_items",
-        "responses": {
-          "200": {
-            "description": "Open items waiting on the signed-in user; for admins, also the ones nobody owns",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/LeaverItem"
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/leavers/{id}": {
-      "get": {
-        "tags": [
-          "leavers"
-        ],
-        "operationId": "case_detail",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Case id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The case and every account and grant in it",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CaseDetail"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Unknown case",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/leavers/{id}/close": {
-      "post": {
-        "tags": [
-          "leavers"
-        ],
-        "operationId": "close_case",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Case id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CloseCase"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Case closed; what is left stays as it is",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LeaverCase"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Unknown or already closed case",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/leavers/{id}/revoke-all": {
-      "post": {
-        "tags": [
-          "leavers"
-        ],
-        "operationId": "revoke_case",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Case id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Every open grant whomay may revoke was sent to its connector",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RevokedAll"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Unknown case",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/notifications": {
       "get": {
         "tags": [],
@@ -2109,6 +2239,82 @@
           },
           "404": {
             "description": "Unknown or already merged person",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports": {
+      "get": {
+        "tags": [
+          "reports"
+        ],
+        "operationId": "list_reports",
+        "responses": {
+          "200": {
+            "description": "The reports whomay can run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReportDef"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/{name}": {
+      "get": {
+        "tags": [
+          "reports"
+        ],
+        "operationId": "get_report",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The report's name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "description": "`csv` for a download, written to the audit log; JSON otherwise.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The report as of now; with format=csv, the same rows as text/csv",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Report"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such report",
             "content": {
               "application/json": {
                 "schema": {
@@ -4030,7 +4236,7 @@
         "properties": {
           "action": {
             "$ref": "#/components/schemas/ItemAction",
-            "description": "`manual`: removed by hand, the next sync confirms. `kept`: it stays\non purpose."
+            "description": "`manual`: done by hand; on an account or grant the next sync\nconfirms, on a manual app this is the clearing. `kept`: it stays on\npurpose."
           },
           "note": {
             "type": [
@@ -4630,6 +4836,129 @@
           }
         }
       },
+      "Case": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "person",
+          "status",
+          "opened_at",
+          "items",
+          "cleared",
+          "kept",
+          "waiting",
+          "open",
+          "systems"
+        ],
+        "properties": {
+          "cleared": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Items a sync has shown gone, or a person has done."
+          },
+          "close_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "closed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "closed_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who closed it; none means whomay did, because nothing was left."
+          },
+          "effective_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last day, start date or first day away, as `YYYY-MM-DD`."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kept": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Items kept on purpose."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CaseKind"
+          },
+          "left_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the people source stopped listing them."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the opener said."
+          },
+          "open": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Items nobody has acted on yet."
+          },
+          "opened_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "opened_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who opened it; none means whomay did, from an observation."
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonRef"
+          },
+          "status": {
+            "type": "string",
+            "description": "`open` or `closed`."
+          },
+          "systems": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Sources, and manual apps, the person still has something in."
+          },
+          "until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A suspension's planned return, as `YYYY-MM-DD`."
+          },
+          "waiting": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Items revoked or done by hand, not yet confirmed by a sync."
+          }
+        }
+      },
       "CaseDetail": {
         "type": "object",
         "required": [
@@ -4638,15 +4967,205 @@
         ],
         "properties": {
           "case": {
-            "$ref": "#/components/schemas/LeaverCase"
+            "$ref": "#/components/schemas/Case"
           },
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/LeaverItem"
+              "$ref": "#/components/schemas/CaseItem"
             }
           }
         }
+      },
+      "CaseItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "case_id",
+          "case_kind",
+          "person",
+          "kind",
+          "target",
+          "apps",
+          "since",
+          "cleared",
+          "provisionable"
+        ],
+        "properties": {
+          "account_classification": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`regular`, `privileged` or `service`."
+          },
+          "account_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "account_identifier": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The account's email or login."
+          },
+          "account_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "acted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "acted_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "action": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ItemAction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "app": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AppRef",
+                "description": "On a manual app: the app itself."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "apps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppRef"
+            },
+            "description": "The apps this leads to, when any is defined over it: the source's\nfor an account, the entitlement's (through groups) for a grant."
+          },
+          "assignee": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef",
+                "description": "Who answers for it; none means the operators."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "case_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "case_kind": {
+            "$ref": "#/components/schemas/CaseKind",
+            "description": "The workflow the case belongs to."
+          },
+          "cleared": {
+            "type": "boolean",
+            "description": "A sync has shown it gone, or a person has done it."
+          },
+          "cleared_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "entitlement": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EntitlementSummary",
+                "description": "For grant items: what is held."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last failed revoke."
+          },
+          "grant_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ItemKind"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonRef",
+            "description": "The person the case is about."
+          },
+          "provisionable": {
+            "type": "boolean",
+            "description": "Whomay may revoke this itself: a grant in a source with\nprovisioning on."
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the account or grant was first seen; for a manual app, when\nthe case opened."
+          },
+          "system": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SystemRef",
+                "description": "The source the account or grant is in; none on a manual app."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target": {
+            "$ref": "#/components/schemas/Target"
+          }
+        }
+      },
+      "CaseKind": {
+        "type": "string",
+        "description": "Which lifecycle event a case is about.",
+        "enum": [
+          "joiner",
+          "mover",
+          "leaver",
+          "suspender"
+        ]
       },
       "ChangePassword": {
         "type": "object",
@@ -5422,7 +5941,7 @@
       },
       "ItemAction": {
         "type": "string",
-        "description": "What somebody did about an item. Clearing is observed, not declared.",
+        "description": "What somebody did about an item. Clearing is observed, not declared,\nexcept on a manual app, where `manual` is the clearing.",
         "enum": [
           "revoked",
           "manual",
@@ -5431,10 +5950,37 @@
       },
       "ItemKind": {
         "type": "string",
+        "description": "What is to happen about an item.",
         "enum": [
-          "account",
-          "grant"
+          "remove",
+          "add",
+          "disable",
+          "check"
         ]
+      },
+      "KindSummary": {
+        "type": "object",
+        "description": "The numbers a workflow's tile shows.",
+        "required": [
+          "kind",
+          "open",
+          "prompts"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/CaseKind"
+          },
+          "open": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Open cases."
+          },
+          "prompts": {
+            "type": "integer",
+            "format": "int64",
+            "description": "People whomay points at who have no case."
+          }
+        }
       },
       "Layer": {
         "type": "string",
@@ -5443,246 +5989,6 @@
           "login",
           "connect"
         ]
-      },
-      "LeaverCase": {
-        "type": "object",
-        "required": [
-          "id",
-          "person",
-          "status",
-          "opened_at",
-          "items",
-          "cleared",
-          "kept",
-          "waiting",
-          "open",
-          "systems"
-        ],
-        "properties": {
-          "cleared": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Items a sync has shown gone."
-          },
-          "close_note": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "closed_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "closed_by": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Who closed it; none means whomay did, because nothing was left."
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "items": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "kept": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Items kept on purpose."
-          },
-          "left_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time",
-            "description": "When the people source stopped listing them."
-          },
-          "open": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Items nobody has acted on yet."
-          },
-          "opened_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "person": {
-            "$ref": "#/components/schemas/PersonRef"
-          },
-          "status": {
-            "type": "string",
-            "description": "`open` or `closed`."
-          },
-          "systems": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Systems the leaver still has something in."
-          },
-          "waiting": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Items revoked or done by hand, not yet confirmed by a sync."
-          }
-        }
-      },
-      "LeaverItem": {
-        "type": "object",
-        "required": [
-          "id",
-          "case_id",
-          "person",
-          "kind",
-          "account_id",
-          "account_name",
-          "system",
-          "apps",
-          "since",
-          "cleared",
-          "provisionable"
-        ],
-        "properties": {
-          "account_classification": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "`regular`, `privileged` or `service`."
-          },
-          "account_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "account_identifier": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The account's email or login."
-          },
-          "account_name": {
-            "type": "string"
-          },
-          "acted_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "acted_by": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "action": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ItemAction"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "apps": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AppRef"
-            },
-            "description": "The apps this leads to, when any is defined over it: the source's\nfor an account, the entitlement's (through groups) for a grant."
-          },
-          "assignee": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/PersonRef",
-                "description": "Who answers for it; none means admins."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "case_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "cleared": {
-            "type": "boolean",
-            "description": "A sync has shown it gone."
-          },
-          "cleared_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "entitlement": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/EntitlementSummary",
-                "description": "For grant items: what is held."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "error": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The last failed revoke."
-          },
-          "grant_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/ItemKind"
-          },
-          "note": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "person": {
-            "$ref": "#/components/schemas/PersonRef",
-            "description": "The leaver."
-          },
-          "provisionable": {
-            "type": "boolean",
-            "description": "Whomay may revoke this itself: a grant in a system with\nprovisioning on."
-          },
-          "since": {
-            "type": "string",
-            "format": "date-time",
-            "description": "When the account or grant was first seen."
-          },
-          "system": {
-            "$ref": "#/components/schemas/SystemRef"
-          }
-        }
       },
       "LineRow": {
         "type": "object",
@@ -5915,6 +6221,44 @@
           "basic",
           "post"
         ]
+      },
+      "OpenCase": {
+        "type": "object",
+        "required": [
+          "kind",
+          "identity_id"
+        ],
+        "properties": {
+          "effective_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last day, as `YYYY-MM-DD`."
+          },
+          "identity_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CaseKind",
+            "description": "Only `leaver` opens today."
+          },
+          "manual_apps": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Apps with no backing to list as steps a person confirms."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       },
       "OrgChart": {
         "type": "object",
@@ -6195,7 +6539,7 @@
           "leaver_case": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/LeaverCase",
+                "$ref": "#/components/schemas/Case",
                 "description": "For a leaver: the case tracking what they still hold."
               },
               {
@@ -6448,6 +6792,29 @@
           }
         }
       },
+      "Prompt": {
+        "type": "object",
+        "description": "A person a workflow may be about, with no case yet: whomay's prompt,\nnever a case of its own.",
+        "required": [
+          "person",
+          "since",
+          "why"
+        ],
+        "properties": {
+          "person": {
+            "$ref": "#/components/schemas/PersonRef"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the reason arose."
+          },
+          "why": {
+            "type": "string",
+            "description": "Why whomay points at them."
+          }
+        }
+      },
       "Removal": {
         "type": "object",
         "description": "What deleting a system takes with it.",
@@ -6495,6 +6862,68 @@
           "review_items": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "Report": {
+        "type": "object",
+        "description": "A report as run: text columns, so the same rows serve the console and\nthe CSV.",
+        "required": [
+          "name",
+          "title",
+          "as_of",
+          "columns",
+          "rows"
+        ],
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "ReportDef": {
+        "type": "object",
+        "description": "One report whomay knows how to run.",
+        "required": [
+          "name",
+          "title",
+          "description"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "The name in the address, such as `holders`."
+          },
+          "title": {
+            "type": "string"
           }
         }
       },
@@ -6895,7 +7324,7 @@
           },
           "left": {
             "type": "integer",
-            "description": "Open items whomay cannot touch: accounts, and grants in systems\nwithout provisioning.",
+            "description": "Open items whomay cannot touch: accounts, manual steps, and grants\nin sources without provisioning.",
             "minimum": 0
           },
           "sent": {
@@ -7676,6 +8105,16 @@
               }
             }
           }
+        ]
+      },
+      "Target": {
+        "type": "string",
+        "description": "What an item's evidence is.",
+        "enum": [
+          "account",
+          "grant",
+          "app",
+          "entitlement"
         ]
       },
       "TestResult": {

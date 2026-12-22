@@ -112,13 +112,14 @@ pub mod audit {
 
 pub mod apps;
 pub mod auth;
+pub mod cases;
 pub mod connectors;
 pub mod groups;
-pub mod leavers;
 pub mod notify;
 pub mod org;
 pub mod owners;
 pub mod queries;
+pub mod reports;
 pub mod requests;
 pub mod reviews;
 pub mod secrets;
@@ -134,8 +135,9 @@ pub const MERGE_FOLLOWERS: &[(&str, &str)] = &[
     ("review_item", "reviewer_id"),
     ("access_request", "identity_id"),
     ("request_approval", "approver_id"),
-    ("leaver_case", "identity_id"),
-    ("leaver_item", "assignee_id"),
+    ("lifecycle_case", "identity_id"),
+    ("lifecycle_case", "template_identity_id"),
+    ("lifecycle_item", "assignee_id"),
     ("notification", "to_identity_id"),
 ];
 pub mod users;

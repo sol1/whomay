@@ -465,11 +465,11 @@ pub async fn merge_people(pool: &PgPool, duplicate: Uuid, into: Uuid) -> sqlx::R
         .bind(into)
         .execute(&mut *tx)
         .await?;
-    // Two open leaver cases cannot point at one person; the duplicate's
-    // closes, and the next reconciliation lists anything left under the
-    // survivor's.
+    // Two open cases of a kind cannot point at one person; the
+    // duplicate's close, and the next reconciliation lists anything left
+    // under the survivor's.
     sqlx::query(
-        "update leaver_case set status = 'closed', closed_at = now(), close_note = 'merged into another person'
+        "update lifecycle_case set status = 'closed', closed_at = now(), close_note = 'merged into another person'
           where identity_id = $1 and status = 'open'",
     )
     .bind(duplicate)

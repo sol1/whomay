@@ -294,7 +294,7 @@ pub struct NetworkReach {
 /// expansion `whomay_core::derive` does in Rust for one principal, here
 /// as a recursive CTE over the organisation (`$1`). `depth` is 0 for a
 /// direct grant.
-const EFFECTIVE: &str = "
+pub(crate) const EFFECTIVE: &str = "
     effective(account_id, entitlement_id, depth) as (
         select g.principal_id, g.entitlement_id, 0
           from access_grant g
@@ -313,7 +313,7 @@ const EFFECTIVE: &str = "
 /// Every (app, backing, account) an app's backings reach now, for the
 /// apps of one organisation. `$1` is the organisation. Expects the
 /// `effective` CTE in scope.
-const REACH: &str = "
+pub(crate) const REACH: &str = "
     select b.app_id, b.id as backing_id, a.id as account_id, false as network
       from application_backing b
       join application ap on ap.id = b.app_id and ap.org_id = $1

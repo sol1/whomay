@@ -1,0 +1,452 @@
+import { useState, type FormEvent } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router";
+import {
+  canOperate,
+  useActOnCaseItem,
+  useApps,
+  useCasePrompts,
+  useCases,
+  useMyCaseItems,
+  useOpenCase,
+  usePerson,
+  useRevokeCaseItem,
+  type Case,
+  type CaseItem,
+  type CaseKind,
+  type UserRow,
+} from "../api/client";
+import { StatusPill } from "../components/StatusPill";
+import { TimeAgo, absolute } from "../components/TimeAgo";
+import { EmptyRow, ErrorNotice, Loading, TableWrap } from "../components/Table";
+import { ForApps } from "../components/AppRefs";
+import { PersonPicker } from "../components/PersonPicker";
+
+export type KindInfo = {
+  kind: CaseKind;
+  title: string;
+  plural: string;
+  /** What the tile promises. */
+  verb: string;
+  path: string;
+  lede: string;
+  /** Whether an operator can open one yet. */
+  opens: boolean;
+};
+
+/** The four lifecycle workflows (ADR-0020), in the order the front page shows them. */
+export const KINDS: KindInfo[] = [
+  {
+    kind: "joiner",
+    title: "Joiner",
+    plural: "Joiners",
+    verb: "Set up a new starter's access before day one",
+    path: "/workflows/joiners",
+    lede: "A joiner case lists what a new starter should get, copied from a colleague or a bundle, and tracks each item until a sync shows it granted.",
+    opens: false,
+  },
+  {
+    kind: "mover",
+    title: "Mover",
+    plural: "Movers",
+    verb: "Change someone's access when they change role",
+    path: "/workflows/movers",
+    lede: "A mover case is the difference between what someone holds and what the new role needs: additions go through requests, removals to the owners with keep or remove.",
+    opens: false,
+  },
+  {
+    kind: "leaver",
+    title: "Leaver",
+    plural: "Leavers",
+    verb: "Remove what someone still holds after their last day",
+    path: "/workflows/leavers",
+    lede: "Open a case when a last day is known, or let the people source dropping someone open one. Every account and grant they hold becomes an item: owners remove what is theirs, whomay revokes where it may, and each sync confirms what is gone.",
+    opens: true,
+  },
+  {
+    kind: "suspender",
+    title: "Suspender",
+    plural: "Suspensions",
+    verb: "Pause someone's reach while they are away",
+    path: "/workflows/suspensions",
+    lede: "A suspension is a checklist for the owners: cut what connects, keep the logins, and reverse it when the person is back. Suspended at the source is a prompt, never a leaver.",
+    opens: false,
+  },
+];
+
+export function kindInfo(kind: CaseKind): KindInfo {
+  return KINDS.find((k) => k.kind === kind) ?? KINDS[2];
+}
+
+export function casePath(c: { id: string }): string {
+  return `/workflows/cases/${c.id}`;
+}
+
+export function CasesPage({ user, kind }: { user: UserRow; kind: CaseKind }) {
+  const info = kindInfo(kind);
+  const [showClosed, setShowClosed] = useState(false);
+  if (!info.opens) {
+    return (
+      <>
+        <p className="lede">{info.lede}</p>
+        <div className="notice" style={{ marginBottom: "1.5rem" }}>
+          Opening {info.plural.toLowerCase()} by hand comes in a later release. Until then this page lists the people whomay would point at.
+        </div>
+        <Prompts kind={kind} />
+      </>
+    );
+  }
+  return (
+    <>
+      <p className="lede">{info.lede}</p>
+      {canOperate(user) && <OpenLeaver />}
+      <Mine user={user} kind={kind} />
+      <section>
+        <h2>Cases</h2>
+        <label className="inline check" style={{ marginBottom: "0.75rem" }}>
+          <input type="checkbox" checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)} /> Show closed cases
+        </label>
+        <Cases kind={kind} status={showClosed ? null : "open"} />
+      </section>
+    </>
+  );
+}
+
+const NO_PROMPTS: Record<CaseKind, string> = {
+  joiner: "Nobody new has appeared in the people source in the last thirty days.",
+  mover: "Whomay does not yet keep title and manager changes as history, so it has nobody to point at. A mover will start from a person and a target.",
+  leaver: "Whomay opens leaver cases itself when the people source drops someone who still holds access.",
+  suspender: "Nobody is suspended at the source without a case.",
+};
+
+function Prompts({ kind }: { kind: CaseKind }) {
+  const q = useCasePrompts(kind);
+  if (q.isPending) return <Loading what="people" />;
+  if (q.isError) return <ErrorNotice error={q.error} />;
+  return (
+    <section>
+      <h2>People this may be about</h2>
+      {q.data.length === 0 ? (
+        <p className="muted">{NO_PROMPTS[kind]}</p>
+      ) : (
+        <TableWrap>
+          <thead>
+            <tr><th>Person</th><th>Why</th><th>Since</th></tr>
+          </thead>
+          <tbody>
+            {q.data.map((p) => (
+              <tr key={p.person.id}>
+                <td>
+                  <Link to={`/people/${p.person.id}`}>{p.person.display_name}</Link>
+                  {p.person.title && <div className="muted small">{p.person.title}</div>}
+                </td>
+                <td className="muted">{p.why}</td>
+                <td className="when"><TimeAgo at={p.since} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </TableWrap>
+      )}
+    </section>
+  );
+}
+
+/** The operator's form: who, their last day, a note, and the manual apps to list. */
+function OpenLeaver() {
+  const [params, setParams] = useSearchParams();
+  const preset = params.get("person") ?? "";
+  const presetPerson = usePerson(preset);
+  const [open, setOpen] = useState(!!preset);
+  const [picked, setPicked] = useState<{ id: string; name: string } | null>(null);
+  const [lastDay, setLastDay] = useState("");
+  const [note, setNote] = useState("");
+  const [manual, setManual] = useState<string[]>([]);
+  const apps = useApps();
+  const openCase = useOpenCase();
+  const navigate = useNavigate();
+  const chosen =
+    picked ??
+    (preset && presetPerson.data
+      ? { id: presetPerson.data.person.id, name: presetPerson.data.person.display_name }
+      : null);
+  const manualApps = (apps.data ?? []).filter((a) => a.backings.length === 0);
+  const clearPerson = () => {
+    setPicked(null);
+    if (preset) {
+      params.delete("person");
+      setParams(params, { replace: true });
+    }
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!chosen) return;
+    openCase.mutate(
+      { kind: "leaver", identity_id: chosen.id, effective_at: lastDay || null, note: note || null, manual_apps: manual },
+      { onSuccess: (c) => void navigate(casePath(c)) },
+    );
+  };
+  if (!open) {
+    return (
+      <p style={{ marginBottom: "1.5rem" }}>
+        <button onClick={() => setOpen(true)}>Open a leaver case</button>
+        <span className="muted"> when a last day is known, before the source drops them.</span>
+      </p>
+    );
+  }
+  return (
+    <section className="panel" style={{ marginTop: 0, marginBottom: "1.5rem" }}>
+      <h3>Open a leaver case</h3>
+      <form className="form" onSubmit={submit}>
+        <div className="field">
+          <span className="label">Who is leaving</span>
+          {chosen ? (
+            <p>
+              <b>{chosen.name}</b>{" "}
+              <button type="button" className="quiet" onClick={clearPerson}>Change</button>
+            </p>
+          ) : (
+            <PersonPicker onPick={(id, name) => setPicked({ id, name })} />
+          )}
+        </div>
+        <label>
+          Last day
+          <input type="date" value={lastDay} onChange={(e) => setLastDay(e.target.value)} />
+          <span className="hint">Leave it blank if nobody has said. The case opens either way.</span>
+        </label>
+        <label>
+          Note
+          <input type="text" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Anything the owners should know" />
+        </label>
+        {manualApps.length > 0 && (
+          <div className="field">
+            <span className="label">Steps to do by hand</span>
+            <span className="hint block">Apps no source shows. Tick the ones this person holds; each becomes a step for the app's owner to confirm.</span>
+            {manualApps.map((a) => (
+              <label key={a.id} className="inline check">
+                <input
+                  type="checkbox"
+                  checked={manual.includes(a.id)}
+                  onChange={(e) => setManual(e.target.checked ? [...manual, a.id] : manual.filter((id) => id !== a.id))}
+                />{" "}
+                {a.name}
+              </label>
+            ))}
+          </div>
+        )}
+        <div className="actions-inline">
+          <button type="submit" disabled={!chosen || openCase.isPending}>{openCase.isPending ? "Opening…" : "Open the case"}</button>
+          <button type="button" className="quiet" onClick={() => setOpen(false)}>Cancel</button>
+          {openCase.isError && <span className="attention small">{openCase.error.message}</span>}
+        </div>
+      </form>
+    </section>
+  );
+}
+
+/** What an item is: a manual step, the account itself, or what the account holds. */
+export function what(i: CaseItem) {
+  if (i.target === "app" && i.app) {
+    return (
+      <>
+        {i.app.name} <span className="pill" title="No source shows this; a person confirms it">Manual</span>
+      </>
+    );
+  }
+  if (i.target === "account") {
+    return (
+      <>
+        The account <Link to={`/accounts/${i.account_id}`}>{i.account_name}</Link>
+        {i.account_classification === "privileged" && <> <span className="pill warn">Privileged</span></>}
+        {i.account_classification === "service" && <> <span className="pill">Service</span></>}
+        {i.system && <span className="muted"> in {i.system.name}</span>}
+        <ForApps apps={i.apps} />
+      </>
+    );
+  }
+  const e = i.entitlement;
+  if (!e) return <span className="muted">a grant</span>;
+  return (
+    <>
+      {e.purpose === "assignment" ? "Membership of " : <>{e.display_name} on </>}
+      <Link to={`/resources/${e.resource.id}`}>{e.resource.display_name}</Link>
+      {i.system && <span className="muted"> in {i.system.name}</span>}
+      <ForApps apps={i.apps} />
+    </>
+  );
+}
+
+/** Where an item stands: gone or done, kept, waiting on a sync, or open. */
+export function ItemState({ i }: { i: CaseItem }) {
+  if (i.cleared) {
+    return (
+      <>
+        <StatusPill status={i.target === "app" ? "done" : "cleared"} />
+        {i.cleared_at && <span className="muted small" title={absolute(i.cleared_at)}> <TimeAgo at={i.cleared_at} /></span>}
+        {i.target === "app" && i.acted_by && <span className="muted small"> by {i.acted_by}</span>}
+        {i.target === "app" && i.note && <span className="muted small"> “{i.note}”</span>}
+        {i.target !== "app" && i.action === "kept" && <span className="muted small"> (was to be kept)</span>}
+      </>
+    );
+  }
+  if (i.action === "kept") {
+    return (
+      <>
+        <StatusPill status="kept" />
+        {i.note && <span className="muted small"> “{i.note}”</span>}
+        {i.acted_by && <span className="muted small"> by {i.acted_by}</span>}
+      </>
+    );
+  }
+  if (i.action === "revoked" || i.action === "manual") {
+    return (
+      <>
+        <StatusPill status="waiting" />
+        <span className="muted small"> {i.action === "revoked" ? "revoke sent" : "removed by hand"}{i.acted_by && <> by {i.acted_by}</>} <TimeAgo at={i.acted_at} /></span>
+      </>
+    );
+  }
+  return (
+    <>
+      <StatusPill status="open" />
+      {i.error && <span className="attention small"> last revoke failed: {i.error}</span>}
+    </>
+  );
+}
+
+/** Buttons for one open item: revoke through the connector, done by hand, keep. */
+export function ItemActions({ i, admin, mine }: { i: CaseItem; admin: boolean; mine: boolean }) {
+  const act = useActOnCaseItem();
+  const revoke = useRevokeCaseItem();
+  const [keeping, setKeeping] = useState<string | null>(null);
+  if (i.cleared || i.action) return null;
+  if (!admin && !mine) return null;
+  const busy = act.isPending || revoke.isPending;
+  const manualStep = i.target === "app";
+  if (keeping !== null) {
+    return (
+      <form className="actions-inline" onSubmit={(e) => { e.preventDefault(); act.mutate({ id: i.id, action: "kept", note: keeping }, { onSuccess: () => setKeeping(null) }); }}>
+        <input type="text" value={keeping} onChange={(e) => setKeeping(e.target.value)} placeholder={manualStep ? "Why it is not needed" : "Why it stays"} autoFocus required />
+        <button type="submit" disabled={busy}>{manualStep ? "Not needed" : "Keep it"}</button>
+        <button type="button" className="quiet" onClick={() => setKeeping(null)}>Back</button>
+      </form>
+    );
+  }
+  return (
+    <span className="actions-inline">
+      {admin && i.provisionable && (
+        <button disabled={busy} onClick={() => revoke.mutate(i.id)}>{revoke.isPending ? "Revoking…" : "Revoke now"}</button>
+      )}
+      <button className="quiet" disabled={busy} onClick={() => act.mutate({ id: i.id, action: "manual" })}>{manualStep ? "Done" : "Removed by hand"}</button>
+      <button className="quiet" disabled={busy} onClick={() => setKeeping("")}>{manualStep ? "Not needed" : "Keep"}</button>
+      {(act.isError || revoke.isError) && <span className="attention small">{(act.error ?? revoke.error)?.message}</span>}
+    </span>
+  );
+}
+
+/** How a case's person stands, for a leaver: gone, leaving on a day, or leaving. */
+export function leaving(c: Case) {
+  if (c.left_at) return <>left the people source <span title={absolute(c.left_at)}><TimeAgo at={c.left_at} /></span></>;
+  if (c.effective_at) return <>leaves on {c.effective_at}</>;
+  return <>is leaving</>;
+}
+
+function Mine({ user, kind }: { user: UserRow; kind: CaseKind }) {
+  const q = useMyCaseItems();
+  const admin = canOperate(user);
+  const items = (q.data ?? []).filter((i) => i.case_kind === kind);
+  if (q.isPending || q.isError || items.length === 0) return null;
+  const byCase = new Map<string, CaseItem[]>();
+  for (const i of items) {
+    const list = byCase.get(i.case_id) ?? [];
+    list.push(i);
+    byCase.set(i.case_id, list);
+  }
+  return (
+    <section>
+      <h2>Waiting on you</h2>
+      <p className="muted" style={{ marginBottom: "0.75rem" }}>
+        Things you answer for that a leaver holds{admin && ", and things nobody owns"}. Remove them in the source and say so here, or keep them on purpose with a reason.
+      </p>
+      <TableWrap>
+        <tbody>
+          {[...byCase.entries()].map(([caseId, group]) => (
+            <GroupRows key={caseId} caseId={caseId} items={group} admin={admin} me={user.identity_id ?? null} />
+          ))}
+        </tbody>
+      </TableWrap>
+    </section>
+  );
+}
+
+function GroupRows({ caseId, items, admin, me }: { caseId: string; items: CaseItem[]; admin: boolean; me: string | null }) {
+  const p = items[0].person;
+  return (
+    <>
+      <tr className="group">
+        <td colSpan={3}>
+          <Link to={`/people/${p.id}`}>{p.display_name}</Link> is leaving; <Link to={casePath({ id: caseId })}>the case</Link> lists everything.
+        </td>
+      </tr>
+      {items.map((i) => (
+        <tr key={i.id}>
+          <td>{what(i)}<div className="muted small">{i.target === "app" ? "listed" : "held"} since <TimeAgo at={i.since} /></div></td>
+          <td>{i.assignee ? <span className="muted small">{i.assignee.display_name}</span> : <span className="muted small">Nobody owns this</span>}</td>
+          <td className="num actions-col"><ItemActions i={i} admin={admin} mine={!!i.assignee && i.assignee.id === me} /></td>
+        </tr>
+      ))}
+    </>
+  );
+}
+
+export function CaseProgress({ c }: { c: Case }) {
+  const done = c.cleared + c.kept;
+  const pct = c.items ? Math.round((done / c.items) * 100) : 0;
+  const parts = [
+    `${c.cleared} gone`,
+    c.kept ? `${c.kept} kept` : "",
+    c.waiting ? `${c.waiting} waiting for a sync` : "",
+    c.open ? `${c.open} open` : "",
+  ].filter(Boolean);
+  return (
+    <div className="progress" title={parts.join(", ")}>
+      <div className="bar"><span style={{ width: `${pct}%` }} /></div>
+      <span className="muted small">{done} of {c.items} settled: {parts.join(", ")}</span>
+    </div>
+  );
+}
+
+function Cases({ kind, status }: { kind: CaseKind; status: "open" | null }) {
+  const q = useCases(kind, status);
+  if (q.isPending) return <Loading what="cases" />;
+  if (q.isError) return <ErrorNotice error={q.error} />;
+  return (
+    <TableWrap>
+      <thead>
+        <tr><th>Person</th><th>Last day</th><th>Left</th><th>Still in</th><th style={{ width: "26%" }}>Progress</th><th>Status</th></tr>
+      </thead>
+      <tbody>
+        {q.data.length === 0 && (
+          <EmptyRow cols={6}>
+            {status === "open" ? "No leaver holds anything whomay knows about." : "No leaver cases yet."}
+          </EmptyRow>
+        )}
+        {q.data.map((c) => (
+          <tr key={c.id}>
+            <td>
+              <Link to={casePath(c)}>{c.person.display_name}</Link>
+              {c.person.title && <div className="muted small">{c.person.title}</div>}
+            </td>
+            <td className="when">{c.effective_at ?? <span className="muted">—</span>}</td>
+            <td className="when">{c.left_at ? <TimeAgo at={c.left_at} /> : <span className="muted">not yet</span>}</td>
+            <td className="muted">{c.systems.length ? c.systems.join(", ") : "—"}</td>
+            <td><CaseProgress c={c} /></td>
+            <td>
+              <StatusPill status={c.status} />
+              <div className="muted small">opened <TimeAgo at={c.opened_at} /> by {c.opened_by ?? "whomay"}</div>
+              {c.status === "closed" && c.close_note && <div className="muted small">{c.close_note}{c.closed_by && <> ({c.closed_by})</>}</div>}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </TableWrap>
+  );
+}

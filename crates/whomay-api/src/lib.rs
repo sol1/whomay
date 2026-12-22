@@ -7,12 +7,13 @@
 
 pub mod apps;
 pub mod auth;
+pub mod cases;
 pub mod connectors;
 pub mod groups;
-pub mod leavers;
 pub mod oidc;
 pub mod owners;
 pub mod people;
+pub mod reports;
 pub mod requests;
 pub mod reviews;
 pub mod settings;
@@ -936,13 +937,18 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         requests::approve_request,
         requests::fulfil_request,
         requests::cancel_request,
-        leavers::list_cases,
-        leavers::my_leaver_items,
-        leavers::case_detail,
-        leavers::close_case,
-        leavers::act_on_item,
-        leavers::revoke_leaver_item,
-        leavers::revoke_case,
+        cases::list_cases,
+        cases::open_case,
+        cases::my_case_items,
+        cases::case_summary,
+        cases::case_prompts,
+        cases::case_detail,
+        cases::close_case,
+        cases::act_on_case_item,
+        cases::revoke_case_item,
+        cases::revoke_case,
+        reports::list_reports,
+        reports::get_report,
         connectors::list_connectors,
         connectors::check_connector,
         connectors::create_connector,
@@ -1045,14 +1051,21 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         requests::Approver,
         requests::Approve,
         requests::Fulfil,
-        whomay_db::leavers::LeaverCase,
-        whomay_db::leavers::LeaverItem,
-        whomay_db::leavers::ItemKind,
-        whomay_db::leavers::ItemAction,
-        leavers::CaseDetail,
-        leavers::CloseCase,
-        leavers::Act,
-        leavers::RevokedAll,
+        whomay_db::cases::Case,
+        whomay_db::cases::CaseItem,
+        whomay_db::cases::CaseKind,
+        whomay_db::cases::ItemKind,
+        whomay_db::cases::Target,
+        whomay_db::cases::ItemAction,
+        whomay_db::cases::Prompt,
+        whomay_db::cases::KindSummary,
+        cases::OpenCase,
+        cases::CaseDetail,
+        cases::CloseCase,
+        cases::Act,
+        cases::RevokedAll,
+        whomay_db::reports::ReportDef,
+        whomay_db::reports::Report,
         whomay_db::connectors::ConnectorType,
         whomay_db::connectors::ConnectorSetting,
         whomay_db::connectors::ConnectorPaste,
@@ -1175,19 +1188,40 @@ pub fn router(state: AppState, web_dir: Option<&FsPath>) -> Router {
             "/api/v1/connectors/{id}",
             put(connectors::update_connector).delete(connectors::delete_connector),
         )
-        .route("/api/v1/leavers", get(leavers::list_cases))
-        .route("/api/v1/leavers/mine", get(leavers::my_leaver_items))
-        .route("/api/v1/leavers/{id}", get(leavers::case_detail))
-        .route("/api/v1/leavers/{id}/close", post(leavers::close_case))
         .route(
-            "/api/v1/leavers/{id}/revoke-all",
-            post(leavers::revoke_case),
+            "/api/v1/cases",
+            get(cases::list_cases).post(cases::open_case),
         )
-        .route("/api/v1/leavers/items/{id}/act", post(leavers::act_on_item))
+        .route("/api/v1/cases/mine", get(cases::my_case_items))
+        .route("/api/v1/cases/summary", get(cases::case_summary))
+        .route("/api/v1/cases/prompts", get(cases::case_prompts))
+        .route("/api/v1/cases/{id}", get(cases::case_detail))
+        .route("/api/v1/cases/{id}/close", post(cases::close_case))
+        .route("/api/v1/cases/{id}/revoke-all", post(cases::revoke_case))
+        .route(
+            "/api/v1/cases/items/{id}/act",
+            post(cases::act_on_case_item),
+        )
+        .route(
+            "/api/v1/cases/items/{id}/revoke",
+            post(cases::revoke_case_item),
+        )
+        // The leaver routes before ADR-0020, kept one release.
+        .route("/api/v1/leavers", get(cases::list_leavers))
+        .route("/api/v1/leavers/mine", get(cases::my_case_items))
+        .route("/api/v1/leavers/{id}", get(cases::case_detail))
+        .route("/api/v1/leavers/{id}/close", post(cases::close_case))
+        .route("/api/v1/leavers/{id}/revoke-all", post(cases::revoke_case))
+        .route(
+            "/api/v1/leavers/items/{id}/act",
+            post(cases::act_on_case_item),
+        )
         .route(
             "/api/v1/leavers/items/{id}/revoke",
-            post(leavers::revoke_leaver_item),
+            post(cases::revoke_case_item),
         )
+        .route("/api/v1/reports", get(reports::list_reports))
+        .route("/api/v1/reports/{name}", get(reports::get_report))
         .route(
             "/api/v1/reviews",
             get(reviews::list_campaigns).post(reviews::create_campaign),

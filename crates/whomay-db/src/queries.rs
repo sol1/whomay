@@ -914,7 +914,8 @@ pub async fn overview(pool: &PgPool, org_id: Uuid) -> sqlx::Result<Overview> {
     .await?;
     Ok(Overview {
         unowned_resources: crate::owners::unowned_resources(pool, org_id).await?,
-        open_leaver_cases: crate::leavers::open_cases(pool, org_id).await?,
+        open_leaver_cases: crate::cases::open_cases(pool, org_id, crate::cases::CaseKind::Leaver)
+            .await?,
         systems: row.get("systems"),
         apps: row.get("apps"),
         accounts: row.get("accounts"),
@@ -991,9 +992,9 @@ async fn removal_counts(conn: &mut sqlx::PgConnection, system_id: Uuid) -> sqlx:
         leaver_items: count(
             conn,
             format!(
-                "select count(*) from leaver_item where account_id in ({SYSTEM_ACCOUNTS})
+                "select count(*) from lifecycle_item where account_id in ({SYSTEM_ACCOUNTS})
                     or grant_id in ({SYSTEM_GRANTS})
-                    or case_id in (select id from leaver_case where identity_id in ({CREATED_PEOPLE}))"
+                    or case_id in (select id from lifecycle_case where identity_id in ({CREATED_PEOPLE}))"
             ),
             system_id,
         )
@@ -1031,12 +1032,12 @@ pub async fn delete_system(
             "update notification set to_identity_id = null where to_identity_id in ({CREATED_PEOPLE})"
         ),
         format!(
-            "delete from leaver_item where account_id in ({SYSTEM_ACCOUNTS}) or grant_id in ({SYSTEM_GRANTS})"
+            "delete from lifecycle_item where account_id in ({SYSTEM_ACCOUNTS}) or grant_id in ({SYSTEM_GRANTS})"
         ),
         format!(
-            "update leaver_item set assignee_id = null where assignee_id in ({CREATED_PEOPLE})"
+            "update lifecycle_item set assignee_id = null where assignee_id in ({CREATED_PEOPLE})"
         ),
-        format!("delete from leaver_case where identity_id in ({CREATED_PEOPLE})"),
+        format!("delete from lifecycle_case where identity_id in ({CREATED_PEOPLE})"),
         format!(
             "delete from review_item where account_id in ({SYSTEM_ACCOUNTS}) or grant_id in ({SYSTEM_GRANTS})"
         ),

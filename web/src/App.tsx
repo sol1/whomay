@@ -1,8 +1,9 @@
 import { useEffect } from "react";
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { isAdmin, UNAUTHORIZED_EVENT, useLogout, useMe } from "./api/client";
+import { canOperate, isAdmin, UNAUTHORIZED_EVENT, useLogout, useMe } from "./api/client";
 import { SearchForm } from "./components/SearchForm";
+import { Icon } from "./components/Icon";
 import { HomePage } from "./pages/Home";
 import { SystemPage } from "./pages/System";
 import { AppsPage } from "./pages/Apps";
@@ -18,8 +19,9 @@ import { ReviewsPage } from "./pages/Reviews";
 import { CampaignPage } from "./pages/Campaign";
 import { RequestsPage } from "./pages/Requests";
 import { RequestPage } from "./pages/Request";
-import { LeaversPage } from "./pages/Leavers";
-import { LeaverCasePage } from "./pages/LeaverCase";
+import { CasesPage } from "./pages/Cases";
+import { CasePage } from "./pages/CasePage";
+import { ReportPage, ReportsPage } from "./pages/Reports";
 import { Badge, WorkflowsLayout, WorkflowsOverview, useWaiting } from "./pages/Workflows";
 
 export default function App() {
@@ -51,10 +53,11 @@ export default function App() {
         <div className="topbar-inner">
           <Link to="/" className="wordmark">whomay</Link>
           <nav>
-            <NavLink to="/apps">Apps</NavLink>
-            <NavLink to="/people">People</NavLink>
             <WorkflowsLink />
-            {isAdmin(user) && <NavLink to="/admin">Admin</NavLink>}
+            <NavLink to="/apps"><Icon name="apps" />Apps</NavLink>
+            <NavLink to="/people"><Icon name="people" />People</NavLink>
+            {canOperate(user) && <NavLink to="/reports"><Icon name="reports" />Reports</NavLink>}
+            {isAdmin(user) && <NavLink to="/admin"><Icon name="admin" />Admin</NavLink>}
           </nav>
           {pathname !== "/" && <SearchForm key={pathname} />}
           <div className="whoami">
@@ -65,7 +68,7 @@ export default function App() {
       </header>
       <main>
         <Routes>
-          <Route path="/" element={<HomePage />} />
+          <Route path="/" element={<HomePage user={user} />} />
           <Route path="/apps" element={<AppsPage user={user} />} />
           <Route path="/apps/:slug" element={<AppPage user={user} />} />
           <Route path="/sources/:slug" element={<SystemPage user={user} />} />
@@ -79,11 +82,18 @@ export default function App() {
             <Route index element={<WorkflowsOverview user={user} />} />
             <Route path="reviews" element={<ReviewsPage user={user} />} />
             <Route path="requests" element={<RequestsPage user={user} />} />
-            <Route path="leavers" element={<LeaversPage user={user} />} />
+            <Route path="joiners" element={<CasesPage user={user} kind="joiner" />} />
+            <Route path="movers" element={<CasesPage user={user} kind="mover" />} />
+            <Route path="leavers" element={<CasesPage user={user} kind="leaver" />} />
+            <Route path="suspensions" element={<CasesPage user={user} kind="suspender" />} />
           </Route>
           <Route path="/workflows/reviews/:id" element={<CampaignPage user={user} />} />
           <Route path="/workflows/requests/:id" element={<RequestPage user={user} />} />
-          <Route path="/workflows/leavers/:id" element={<LeaverCasePage user={user} />} />
+          <Route path="/workflows/cases/:id" element={<CasePage user={user} />} />
+          {/* Leaver cases had their own address before ADR-0020; links in mail still use it. */}
+          <Route path="/workflows/leavers/:id" element={<CasePage user={user} />} />
+          <Route path="/reports" element={<ReportsPage />} />
+          <Route path="/reports/:name" element={<ReportPage />} />
           {/* Where the workflows lived before they had a section of their own; links in old mail still point here. */}
           <Route path="/reviews/*" element={<Moved />} />
           <Route path="/requests/*" element={<Moved />} />
@@ -101,7 +111,7 @@ function WorkflowsLink() {
   const waiting = useWaiting();
   return (
     <NavLink to="/workflows">
-      Workflows<Badge n={waiting.total} />
+      <Icon name="workflows" />Workflows<Badge n={waiting.total} />
     </NavLink>
   );
 }

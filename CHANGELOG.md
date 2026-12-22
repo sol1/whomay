@@ -6,6 +6,24 @@ move forward.
 
 ## Unreleased
 
+- **Lifecycle cases** (ADR-0020). Leaver cases become one kind of
+  lifecycle case, in tables that will also hold joiner, mover and
+  suspender cases; every id is kept. An operator can open a leaver case
+  before the last day, with the date, a note and the manual apps the
+  person holds, each a step for the app's owner to confirm; when the
+  people source later drops the person, that attaches to the open case
+  instead of opening a second. API: `/api/v1/cases…`; the
+  `/api/v1/leavers…` routes stay as aliases for one release.
+- **The front page is the work.** Search, then a tile per workflow
+  (Joiner, Mover, Leaver, Suspender) and Reports with live counts, then
+  what waits on you. The headline numbers moved to Reports. The top bar
+  is Workflows, Apps, People, Reports, Admin, each with an icon. The
+  joiner, mover and suspender pages list the people whomay would point
+  at until those cases open by hand.
+- **Reports.** Who holds what, privileged accounts, accounts with no
+  person, leavers and what was removed, sources and sync health, review
+  outcomes: each a table with an as-of stamp and a CSV download that is
+  written to the audit log. Operators only.
 - Workflow items say which app they lead to. A leaver item, a review
   item and a request each carry the apps defined over the grant or
   account, through group memberships, with the layer (login or

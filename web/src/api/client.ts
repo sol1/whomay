@@ -30,9 +30,15 @@ export type Decision = Schemas["Decision"];
 export type AccessRequest = Schemas["Request"];
 export type RequestPreview = Schemas["RequestPreview"];
 export type RequestStatus = Schemas["RequestStatus"];
-export type LeaverCase = Schemas["LeaverCase"];
-export type LeaverItem = Schemas["LeaverItem"];
+export type Case = Schemas["Case"];
+export type CaseItem = Schemas["CaseItem"];
+export type CaseKind = Schemas["CaseKind"];
 export type ItemAction = Schemas["ItemAction"];
+export type CasePrompt = Schemas["Prompt"];
+export type KindSummary = Schemas["KindSummary"];
+export type OpenCase = Schemas["OpenCase"];
+export type ReportDef = Schemas["ReportDef"];
+export type Report = Schemas["Report"];
 export type UserRow = Schemas["UserRow"];
 export type AuthInfo = Schemas["AuthInfo"];
 export type Notification = Schemas["Notification"];
@@ -655,72 +661,109 @@ export function isStale(s: SystemSummary): boolean {
   return Date.now() - new Date(s.last_success_at).getTime() > 2 * s.sync_interval_secs * 1000;
 }
 
-// ---- leavers ----
+// ---- lifecycle cases (ADR-0020) ----
 
-export function useLeaverCases(status: "open" | "closed" | null) {
+export function useCases(kind: CaseKind | null, status: "open" | "closed" | null) {
   return useQuery({
-    queryKey: ["leavers", status],
-    queryFn: () => unwrap(api.GET("/api/v1/leavers", { params: { query: status ? { status } : {} } })),
+    queryKey: ["cases", kind, status],
+    queryFn: () =>
+      unwrap(api.GET("/api/v1/cases", { params: { query: { ...(kind ? { kind } : {}), ...(status ? { status } : {}) } } })),
   });
 }
 
-export function useLeaverCase(id: string) {
+export function useCase(id: string) {
   return useQuery({
-    queryKey: ["leavers", "detail", id],
-    queryFn: () => unwrap(api.GET("/api/v1/leavers/{id}", { params: { path: { id } } })),
-    enabled: id !== "",
+    queryKey: ["cases", "detail", id],
+    queryFn: () => unwrap(api.GET("/api/v1/cases/{id}", { params: { path: { id } } })),
+    enabled: !!id,
   });
 }
 
-export function useMyLeaverItems() {
+export function useMyCaseItems() {
   return useQuery({
-    queryKey: ["leavers", "mine"],
-    queryFn: () => unwrap(api.GET("/api/v1/leavers/mine")),
-    staleTime: 30_000,
+    queryKey: ["cases", "mine"],
+    queryFn: () => unwrap(api.GET("/api/v1/cases/mine")),
   });
 }
 
-function invalidateLeavers(client: ReturnType<typeof useQueryClient>) {
-  void client.invalidateQueries({ queryKey: ["leavers"] });
+export function useCaseSummary() {
+  return useQuery({
+    queryKey: ["cases", "summary"],
+    queryFn: () => unwrap(api.GET("/api/v1/cases/summary")),
+  });
+}
+
+export function useCasePrompts(kind: CaseKind) {
+  return useQuery({
+    queryKey: ["cases", "prompts", kind],
+    queryFn: () => unwrap(api.GET("/api/v1/cases/prompts", { params: { query: { kind } } })),
+  });
+}
+
+function invalidateCases(client: ReturnType<typeof useQueryClient>) {
+  void client.invalidateQueries({ queryKey: ["cases"] });
   void client.invalidateQueries({ queryKey: ["people"] });
-  void client.invalidateQueries({ queryKey: ["overview"] });
 }
 
-export function useActOnLeaverItem() {
+export function useOpenCase() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, action, note }: { id: string; action: ItemAction; note?: string | null }) =>
-      unwrap(api.POST("/api/v1/leavers/items/{id}/act", { params: { path: { id } }, body: { action, note } })),
-    onSuccess: () => invalidateLeavers(client),
+    mutationFn: (body: OpenCase) => unwrap(api.POST("/api/v1/cases", { body })),
+    onSuccess: () => invalidateCases(client),
   });
 }
 
-export function useRevokeLeaverItem() {
+export function useActOnCaseItem() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => unwrap(api.POST("/api/v1/leavers/items/{id}/revoke", { params: { path: { id } } })),
-    onSettled: () => invalidateLeavers(client),
+    mutationFn: ({ id, action, note }: { id: string; action: ItemAction; note?: string }) =>
+      unwrap(api.POST("/api/v1/cases/items/{id}/act", { params: { path: { id } }, body: { action, note } })),
+    onSuccess: () => invalidateCases(client),
   });
 }
 
-export function useRevokeLeaverCase(id: string) {
+export function useRevokeCaseItem() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: () => unwrap(api.POST("/api/v1/leavers/{id}/revoke-all", { params: { path: { id } } })),
-    onSettled: () => invalidateLeavers(client),
+    mutationFn: (id: string) => unwrap(api.POST("/api/v1/cases/items/{id}/revoke", { params: { path: { id } } })),
+    onSettled: () => invalidateCases(client),
   });
 }
 
-export function useCloseLeaverCase(id: string) {
+export function useRevokeCase(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => unwrap(api.POST("/api/v1/cases/{id}/revoke-all", { params: { path: { id } } })),
+    onSettled: () => invalidateCases(client),
+  });
+}
+
+export function useCloseCase(id: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (note: string | null) =>
-      unwrap(api.POST("/api/v1/leavers/{id}/close", { params: { path: { id } }, body: { note } })),
-    onSuccess: () => invalidateLeavers(client),
+      unwrap(api.POST("/api/v1/cases/{id}/close", { params: { path: { id } }, body: { note } })),
+    onSuccess: () => invalidateCases(client),
   });
 }
 
-// ---- connectors ----
+// ---- reports ----
+
+export function useReports(enabled = true) {
+  return useQuery({
+    queryKey: ["reports"],
+    queryFn: () => unwrap(api.GET("/api/v1/reports")),
+    enabled,
+  });
+}
+
+export function useReport(name: string) {
+  return useQuery({
+    queryKey: ["reports", name],
+    queryFn: () => unwrap(api.GET("/api/v1/reports/{name}", { params: { path: { name }, query: {} } })),
+    enabled: !!name,
+  });
+}
 
 export type ConnectorType = Schemas["ConnectorType"];
 export type ConnectorSetting = Schemas["ConnectorSetting"];

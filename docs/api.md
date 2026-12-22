@@ -30,7 +30,8 @@ admins and operators, admin routes to admins.
 | `GET`/`PUT`/`DELETE /api/v1/owners` | owners of sources, resources, entitlements and apps |
 | `GET`/`POST /api/v1/reviews`, `GET /reviews/{id}`, `/reviews/mine`, `POST /reviews/decide`, `/reviews/items/{id}/revoke`, `/reviews/{id}/close` | access review campaigns, the signed-in user's items, decisions |
 | `GET`/`POST /api/v1/requests`, `GET /requests/{id}`, `/requests/awaiting`, `/requests/preview`, `POST /requests/{id}/approve`, `/cancel`, `/fulfil` | access requests and approvals |
-| `GET /api/v1/leavers`, `/leavers/{id}`, `/leavers/mine`, `POST /leavers/items/{id}/act`, `/revoke`, `/leavers/{id}/revoke-all`, `/leavers/{id}/close` | leaver cases, their items, and the items waiting on the signed-in user |
+| `GET`/`POST /api/v1/cases`, `GET /cases/{id}`, `/cases/mine`, `/cases/summary`, `/cases/prompts?kind=`, `POST /cases/items/{id}/act`, `/revoke`, `/cases/{id}/revoke-all`, `/cases/{id}/close` | lifecycle cases (ADR-0020: `?kind=joiner|mover|leaver|suspender`; only `leaver` opens today), their items, the items waiting on the signed-in user, the tile counts, and the people a kind may be about; `/api/v1/leavers…` stays as an alias for one release |
+| `GET /api/v1/reports`, `/reports/{name}`, `?format=csv` | the fixed reports; the CSV download is written to the audit log (operator) |
 | `GET /api/v1/notifications` | what has been sent, or would be with mail configured |
 | `GET`/`PUT /api/v1/settings`, `POST /settings/mail/test`, `/settings/oidc/test` | base URL, mail and single sign-on; secrets as whether set; send a test message; run provider discovery (admin) |
 | `GET /api/v1/connectors`, `/connectors/check`, `POST /connectors`, `PUT`/`DELETE /connectors/{id}` | the connector catalogue, what the server has installed, and an organisation's own types (admin) |

@@ -3,24 +3,28 @@ import {
   canOperate,
   useAwaiting,
   useCampaigns,
-  useLeaverCases,
-  useMyLeaverItems,
+  useCases,
+  useMyCaseItems,
   useMyReviews,
   useRequests,
+  type CaseItem,
+  type CaseKind,
   type UserRow,
 } from "../api/client";
 import { TimeAgo } from "../components/TimeAgo";
 import { ErrorNotice, Loading, TableWrap } from "../components/Table";
 import { describe } from "./Reviews";
 import { what as asked } from "./Requests";
-import { what as held } from "./Leavers";
+import { KINDS, casePath, kindInfo, what as held } from "./Cases";
 
 /** How many things each workflow has waiting on the signed-in user. */
 export function useWaiting() {
   const reviews = useMyReviews().data?.length ?? 0;
   const requests = useAwaiting().data?.length ?? 0;
-  const leavers = useMyLeaverItems().data?.length ?? 0;
-  return { reviews, requests, leavers, total: reviews + requests + leavers };
+  const items = useMyCaseItems().data ?? [];
+  const cases: Record<CaseKind, number> = { joiner: 0, mover: 0, leaver: 0, suspender: 0 };
+  for (const i of items) cases[i.case_kind] += 1;
+  return { reviews, requests, cases, total: reviews + requests + items.length };
 }
 
 export function Badge({ n }: { n: number }) {
@@ -37,15 +41,17 @@ export function WorkflowsLayout() {
         <div>
           <h1>Workflows</h1>
           <p className="subtitle">
-            Work that waits on people: reviews to decide, requests to approve, leavers to clear.
+            Work that waits on people: joiners to set up, leavers to clear, reviews to decide, requests to approve.
           </p>
         </div>
       </div>
       <nav className="tabs" aria-label="Workflows">
         <NavLink to="/workflows" end>Overview</NavLink>
+        {KINDS.map((k) => (
+          <NavLink key={k.kind} to={k.path}>{k.plural}<Badge n={waiting.cases[k.kind]} /></NavLink>
+        ))}
         <NavLink to="/workflows/reviews">Reviews<Badge n={waiting.reviews} /></NavLink>
         <NavLink to="/workflows/requests">Requests<Badge n={waiting.requests} /></NavLink>
-        <NavLink to="/workflows/leavers">Leavers<Badge n={waiting.leavers} /></NavLink>
       </nav>
       <Outlet />
     </>
@@ -64,17 +70,23 @@ export function WorkflowsOverview({ user }: { user: UserRow }) {
 /** How many items of one workflow the overview lists before folding the rest. */
 const SHOWN = 6;
 
-function Waiting({ user }: { user: UserRow }) {
+/** Everything waiting on the signed-in user, pooled across the workflows. */
+export function Waiting({ user }: { user: UserRow }) {
   const reviews = useMyReviews();
   const requests = useAwaiting();
-  const leavers = useMyLeaverItems();
-  if (reviews.isPending || requests.isPending || leavers.isPending) return <Loading what="what is waiting on you" />;
-  const error = reviews.error ?? requests.error ?? leavers.error;
+  const items = useMyCaseItems();
+  if (reviews.isPending || requests.isPending || items.isPending) return <Loading what="what is waiting on you" />;
+  const error = reviews.error ?? requests.error ?? items.error;
   if (error) return <ErrorNotice error={error} />;
   const r = reviews.data ?? [];
   const q = requests.data ?? [];
-  const l = leavers.data ?? [];
-  const total = r.length + q.length + l.length;
+  const byKind = new Map<CaseKind, CaseItem[]>();
+  for (const i of items.data ?? []) {
+    const list = byKind.get(i.case_kind) ?? [];
+    list.push(i);
+    byKind.set(i.case_kind, list);
+  }
+  const total = r.length + q.length + (items.data?.length ?? 0);
   return (
     <section>
       <h2>Waiting on you</h2>
@@ -86,6 +98,12 @@ function Waiting({ user }: { user: UserRow }) {
       ) : (
         <TableWrap>
           <tbody>
+            {[...byKind.entries()].map(([kind, list]) => {
+              const info = kindInfo(kind);
+              return (
+                <CaseGroup key={kind} title={info.plural} to={info.path} items={list} />
+              );
+            })}
             {r.length > 0 && (
               <>
                 <tr className="group">
@@ -124,29 +142,32 @@ function Waiting({ user }: { user: UserRow }) {
                 <More n={q.length - SHOWN} to="/workflows/requests" />
               </>
             )}
-            {l.length > 0 && (
-              <>
-                <tr className="group">
-                  <td>
-                    <Link to="/workflows/leavers">Leavers</Link>
-                    <span className="muted">: {l.length} {l.length === 1 ? "thing" : "things"} still held, remove or keep</span>
-                  </td>
-                </tr>
-                {l.slice(0, SHOWN).map((i) => (
-                  <tr className="sub" key={i.id}>
-                    <td>
-                      {held(i)}
-                      <span className="muted">, after <Link to={`/workflows/leavers/${i.case_id}`}>{i.person.display_name}</Link> left</span>
-                    </td>
-                  </tr>
-                ))}
-                <More n={l.length - SHOWN} to="/workflows/leavers" />
-              </>
-            )}
           </tbody>
         </TableWrap>
       )}
     </section>
+  );
+}
+
+function CaseGroup({ title, to, items }: { title: string; to: string; items: CaseItem[] }) {
+  return (
+    <>
+      <tr className="group">
+        <td>
+          <Link to={to}>{title}</Link>
+          <span className="muted">: {items.length} {items.length === 1 ? "thing" : "things"} still held, remove or keep</span>
+        </td>
+      </tr>
+      {items.slice(0, SHOWN).map((i) => (
+        <tr className="sub" key={i.id}>
+          <td>
+            {held(i)}
+            <span className="muted">, as <Link to={casePath({ id: i.case_id })}>{i.person.display_name}</Link> leaves</span>
+          </td>
+        </tr>
+      ))}
+      <More n={items.length - SHOWN} to={to} />
+    </>
   );
 }
 
@@ -159,15 +180,22 @@ function More({ n, to }: { n: number; to: string }) {
   );
 }
 
+const STARTS: Record<CaseKind, [string, string]> = {
+  joiner: ["An operator opens one before the start date, from a copy of a colleague or a bundle (coming)", "The manager and the owners approve; whomay grants where it may, and each sync confirms"],
+  mover: ["An operator opens one with the target role (coming)", "Owners keep or remove what the new role lacks; additions go through requests"],
+  leaver: ["An operator opens one with the last day, or the people source stops listing someone who still holds access", "Whoever owns what they hold; whomay revokes where it may, and each sync confirms what is gone"],
+  suspender: ["An operator opens one with the first day away (coming)", "The owners of what connects, as a checklist; logins stay"],
+};
+
 function Catalogue({ admin }: { admin: boolean }) {
   const campaigns = useCampaigns();
   const requests = useRequests(admin);
-  const cases = useLeaverCases("open");
+  const cases = useCases(null, "open");
   const open = {
     reviews: campaigns.data?.filter((c) => c.status === "open").length,
     requests: requests.data?.filter((r) => r.status === "pending" || r.status === "approved").length,
-    leavers: cases.data?.length,
   };
+  const openCases = (kind: CaseKind) => cases.data?.filter((c) => c.kind === kind).length;
   return (
     <section>
       <h2>How they run</h2>
@@ -176,9 +204,17 @@ function Catalogue({ admin }: { admin: boolean }) {
           <tr><th>Workflow</th><th>Starts when</th><th>Who acts</th><th className="num">Open</th></tr>
         </thead>
         <tbody>
+          {KINDS.map((k) => (
+            <tr key={k.kind}>
+              <td><Link to={k.path}>{k.plural}</Link></td>
+              <td className="muted">{STARTS[k.kind][0]}</td>
+              <td className="muted">{STARTS[k.kind][1]}</td>
+              <td className="num"><Count n={openCases(k.kind)} /></td>
+            </tr>
+          ))}
           <tr>
             <td><Link to="/workflows/reviews">Reviews</Link></td>
-            <td className="muted">An admin starts a campaign</td>
+            <td className="muted">An operator starts a campaign</td>
             <td className="muted">Managers, about what their reports hold; or owners, about who holds what they own</td>
             <td className="num"><Count n={open.reviews} /></td>
           </tr>
@@ -187,12 +223,6 @@ function Catalogue({ admin }: { admin: boolean }) {
             <td className="muted">Someone asks for access, for themselves or a report</td>
             <td className="muted">The person's manager and the owners of what is asked for; then whomay grants where it may</td>
             <td className="num"><Count n={open.requests} />{!admin && <span className="muted small"> of yours</span>}</td>
-          </tr>
-          <tr>
-            <td><Link to="/workflows/leavers">Leavers</Link></td>
-            <td className="muted">The people source stops listing someone who still holds access</td>
-            <td className="muted">Whoever owns what they hold; whomay revokes where it may, and each sync confirms what is gone</td>
-            <td className="num"><Count n={open.leavers} /></td>
           </tr>
         </tbody>
       </TableWrap>

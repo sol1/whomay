@@ -30,7 +30,10 @@ workspace, PostgreSQL, web frontend. Pre-alpha.
   profile says `network: true`.
 - `crates/whomay-db` modules: `apps` (ADR-0018: apps, their backings,
   derived holders and suggestions), `org` (reporting lines, merge), `owners`,
-  `reviews`, `requests`, `leavers`, `users`, `queries`, `connectors` (the
+  `reviews`, `requests`, `cases` (ADR-0020: lifecycle cases in
+  `lifecycle_case` and `lifecycle_item`, kinds joiner, mover, leaver and
+  suspender; only the leaver opens today), `reports` (the fixed report
+  list; CSV exports are audited), `users`, `queries`, `connectors` (the
   connector catalogue: built-in types in `builtin()`, an organisation's
   own in `connector_type`; a type names the `BATON_*` variables a
   connector reads and never holds a value. Adding a shipped connector
@@ -40,8 +43,11 @@ workspace, PostgreSQL, web frontend. Pre-alpha.
   machine against it. ADR-0013). Anything that
   points at a person by column must be listed in `MERGE_FOLLOWERS`.
 - Leaver cases are reconciled at the end of every correlation
-  (`leavers::reconcile`): items are never cleared by hand, only by a sync
-  showing the account or grant gone. Read ADR-0009.
+  (`cases::reconcile`): items on accounts and grants are never cleared by
+  hand, only by a sync showing them gone; an item on a manual app is
+  cleared by the person who did it. An operator opens a leaver case
+  ahead of the last day with `cases::open`; the source dropping the
+  person then attaches to it. Read ADR-0009 and ADR-0020.
 - Notifications are rows in `notification` written by `whomay_db::notify`
   where the event happens (campaign opened, request opened or settled,
   leaver items added); `whomay_sync::mail` delivers them, reading the
@@ -54,7 +60,15 @@ workspace, PostgreSQL, web frontend. Pre-alpha.
   closes on evidence; ADR-0012). In the console they are tabs of one
   section, `/workflows/<kind>`, owned by `web/src/pages/Workflows.tsx`;
   a new workflow is a new tab there, not a new top-bar entry, and
-  notification paths must point under `/workflows/`.
+  notification paths must point under `/workflows/`. Lifecycle cases
+  are `/workflows/joiners`, `movers`, `leavers`, `suspensions`
+  (`Cases.tsx`, one page per kind, `KINDS` holds the copy) and
+  `/workflows/cases/<id>` (`CasePage.tsx`). The front page (`Home.tsx`)
+  is search, a tile per lifecycle workflow plus Reports with live counts
+  from `/api/v1/cases/summary`, then what waits on the user. API:
+  `/api/v1/cases…`; the `/api/v1/leavers…` routes are aliases for one
+  release. Reports are `/reports` and `/api/v1/reports/{name}`
+  (`?format=csv` downloads and writes an audit row), operators only.
 - API handler functions need unique names across modules: utoipa keys
   operations by function name, so `reviews::list` and `requests::list`
   would overwrite each other in the document.
@@ -117,8 +131,9 @@ workspace, PostgreSQL, web frontend. Pre-alpha.
   (the console's own tables are `app_user` and `app_group`). Backings
   name resources and entitlements by external id, never row id. Holders
   are derived in `apps.rs`, never stored. Owners take `subject_kind =
-  'app'`. The top bar is Apps, People, Workflows, Admin; sources are an
-  Admin tab. Workflow items (leaver, review, request) carry `apps:
+  'app'`. The top bar is Workflows, Apps, People, Reports, Admin, each
+  with an icon from `web/src/components/Icon.tsx`; sources are an Admin
+  tab. Workflow items (leaver, review, request) carry `apps:
   Vec<AppRef>` computed in SQL by `apps::apps_from_entitlement` (through
   group memberships) and `apps::apps_from_source`; a new workflow does
   the same. `whomay-server source export | source import` moves a source

@@ -46,14 +46,22 @@ export function PersonPage({ user }: { user: UserRow }) {
           )}
           {leaver_case && leaver_case.status === "open" && (
             <div className="notice bad" style={{ marginTop: "0.75rem" }}>
-              This person has left but still holds {leaver_case.open + leaver_case.waiting} of {leaver_case.items} things whomay knows about.{" "}
-              <Link to={`/workflows/leavers/${leaver_case.id}`}>Open the leaver case</Link>.
+              {leaver_case.left_at
+                ? "This person has left but still holds"
+                : `This person is leaving${leaver_case.effective_at ? ` on ${leaver_case.effective_at}` : ""} and holds`}{" "}
+              {leaver_case.open + leaver_case.waiting} of {leaver_case.items} things whomay knows about.{" "}
+              <Link to={`/workflows/cases/${leaver_case.id}`}>Open the leaver case</Link>.
             </div>
           )}
           {leaver_case && leaver_case.status === "closed" && (
             <div className="notice" style={{ marginTop: "0.75rem" }}>
-              Left; the <Link to={`/workflows/leavers/${leaver_case.id}`}>leaver case</Link> is closed{leaver_case.kept > 0 && <>, with {leaver_case.kept} {leaver_case.kept === 1 ? "thing" : "things"} kept on purpose</>}.
+              Left; the <Link to={`/workflows/cases/${leaver_case.id}`}>leaver case</Link> is closed{leaver_case.kept > 0 && <>, with {leaver_case.kept} {leaver_case.kept === 1 ? "thing" : "things"} kept on purpose</>}.
             </div>
+          )}
+          {canOperate(user) && person.status === "active" && !(leaver_case && leaver_case.status === "open") && (
+            <p className="muted small" style={{ marginTop: "0.75rem" }}>
+              Leaving? <Link to={`/workflows/leavers?person=${person.id}`}>Open a leaver case</Link> with their last day.
+            </p>
           )}
           <dl className="facts">
             {person.employee_type && <><dt>Employee type</dt><dd>{person.employee_type}</dd></>}

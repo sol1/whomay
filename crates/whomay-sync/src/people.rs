@@ -270,7 +270,7 @@ pub async fn correlate(pool: &PgPool, org_id: Uuid) -> sqlx::Result<CorrelationR
     .rows_affected() as usize;
 
     // What leavers still hold becomes work to do.
-    let leavers = whomay_db::leavers::reconcile(pool, org_id).await?;
+    let leavers = whomay_db::cases::reconcile(pool, org_id).await?;
     report.leaver_cases_opened = leavers.cases_opened;
     report.leaver_items_added = leavers.items_added;
     report.leaver_cases_closed = leavers.cases_closed;

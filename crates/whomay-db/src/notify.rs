@@ -422,15 +422,15 @@ fn describe(purpose: &str, entitlement: String, resource: String, system: String
     }
 }
 
-/// Leaver items not yet announced: each assignee hears about theirs,
-/// admins about the ones nobody owns. Marks them notified.
-pub async fn leaver_items(pool: &PgPool, org_id: Uuid) -> sqlx::Result<usize> {
+/// Case items not yet announced: each assignee hears about theirs, the
+/// operators about the ones nobody owns. Marks them notified.
+pub async fn case_items(pool: &PgPool, org_id: Uuid) -> sqlx::Result<usize> {
     let rows = sqlx::query(
         "select li.case_id, li.assignee_id, p.display_name as person, count(*) as n,
-                array_agg(li.id) as ids
-           from leaver_item li join leaver_case c on c.id = li.case_id join identity p on p.id = c.identity_id
-          where c.org_id = $1 and c.status = 'open' and li.notified_at is null and li.action is null
-          group by li.case_id, li.assignee_id, p.display_name",
+                array_agg(li.id) as ids, (c.left_at is not null) as gone, c.effective_at::text as last_day
+           from lifecycle_item li join lifecycle_case c on c.id = li.case_id join identity p on p.id = c.identity_id
+          where c.org_id = $1 and c.status = 'open' and c.kind = 'leaver' and li.notified_at is null and li.action is null
+          group by li.case_id, li.assignee_id, p.display_name, c.left_at, c.effective_at",
     )
     .bind(org_id)
     .fetch_all(pool)
@@ -442,18 +442,25 @@ pub async fn leaver_items(pool: &PgPool, org_id: Uuid) -> sqlx::Result<usize> {
         let person: String = r.get("person");
         let n: i64 = r.get("n");
         let ids: Vec<Uuid> = r.get("ids");
+        let gone: bool = r.get("gone");
+        let last_day: Option<String> = r.get("last_day");
+        let leaving = match (gone, last_day) {
+            (true, _) => format!("{person} has left"),
+            (false, Some(day)) => format!("{person} is leaving on {day}"),
+            (false, None) => format!("{person} is leaving"),
+        };
         let (to, body) = match assignee {
             Some(id) => (
                 Recipient::Person(id),
                 format!(
-                    "{person} has left, and still holds {} you answer for. Remove them at the source and record it, or keep them on purpose with a reason. Whomay revokes what it may when an admin asks.",
+                    "{leaving}, and still holds {} you answer for. Remove them at the source and record it, or keep them on purpose with a reason. Whomay revokes what it may when an operator asks.",
                     plural(n, "thing", "things")
                 ),
             ),
             None => (
                 Recipient::Admins,
                 format!(
-                    "{person} has left, and still holds {} that nobody owns. Admins decide those: remove them, have whomay revoke what it may, or keep them on purpose.",
+                    "{leaving}, and still holds {} that nobody owns. Operators decide those: remove them, have whomay revoke what it may, or keep them on purpose.",
                     plural(n, "thing", "things")
                 ),
             ),
@@ -465,13 +472,13 @@ pub async fn leaver_items(pool: &PgPool, org_id: Uuid) -> sqlx::Result<usize> {
             &Message {
                 kind: "leaver_assigned",
                 ref_id: Some(case_id),
-                subject: format!("{person} has left and still holds access"),
+                subject: format!("{leaving} and still holds access"),
                 body,
-                path: Some(format!("/workflows/leavers/{case_id}")),
+                path: Some(format!("/workflows/cases/{case_id}")),
             },
         )
         .await?;
-        sqlx::query("update leaver_item set notified_at = now() where id = any($1)")
+        sqlx::query("update lifecycle_item set notified_at = now() where id = any($1)")
             .bind(&ids)
             .execute(pool)
             .await?;

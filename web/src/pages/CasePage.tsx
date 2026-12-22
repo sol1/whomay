@@ -1,32 +1,29 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router";
-import {
-  canOperate,
-  useCloseLeaverCase,
-  useLeaverCase,
-  useRevokeLeaverCase,
-  type LeaverItem,
-  type UserRow,
-} from "../api/client";
+import { canOperate, useCase, useCloseCase, useRevokeCase, type CaseItem, type UserRow } from "../api/client";
 import { StatusPill } from "../components/StatusPill";
-import { TimeAgo, absolute } from "../components/TimeAgo";
+import { TimeAgo } from "../components/TimeAgo";
 import { ErrorNotice, Loading, TableWrap } from "../components/Table";
-import { CaseProgress, ItemActions, ItemState, what } from "./Leavers";
+import { CaseProgress, ItemActions, ItemState, kindInfo, leaving, what } from "./Cases";
 
-export function LeaverCasePage({ user }: { user: UserRow }) {
+export function CasePage({ user }: { user: UserRow }) {
   const { id = "" } = useParams();
-  const q = useLeaverCase(id);
-  const revokeAll = useRevokeLeaverCase(id);
-  const close = useCloseLeaverCase(id);
+  const q = useCase(id);
+  const revokeAll = useRevokeCase(id);
+  const close = useCloseCase(id);
   const [closing, setClosing] = useState<string | null>(null);
-  if (q.isPending) return <Loading what="leaver case" />;
+  if (q.isPending) return <Loading what="case" />;
   if (q.isError) return <ErrorNotice error={q.error} />;
   const { case: c, items } = q.data;
+  const info = kindInfo(c.kind);
   const admin = canOperate(user);
   const me = user.identity_id ?? null;
+  const open = c.status === "open";
   const revocable = items.filter((i) => !i.cleared && !i.action && i.provisionable).length;
-  const byAccount = new Map<string, LeaverItem[]>();
+  const steps = items.filter((i) => i.target === "app");
+  const byAccount = new Map<string, CaseItem[]>();
   for (const i of items) {
+    if (i.target === "app" || !i.account_id) continue;
     const list = byAccount.get(i.account_id) ?? [];
     list.push(i);
     byAccount.set(i.account_id, list);
@@ -35,19 +32,19 @@ export function LeaverCasePage({ user }: { user: UserRow }) {
     <>
       <div className="page-head">
         <div>
-          <div className="crumbs"><Link to="/workflows">Workflows</Link><span><Link to="/workflows/leavers">Leavers</Link></span><span>{c.person.display_name}</span></div>
+          <div className="crumbs"><Link to="/workflows">Workflows</Link><span><Link to={info.path}>{info.plural}</Link></span><span>{c.person.display_name}</span></div>
           <h1>{c.person.display_name}</h1>
           <p className="subtitle">
             <StatusPill status={c.status} />{" "}
             <Link to={`/people/${c.person.id}`}>{c.person.display_name}</Link>
-            {c.person.title && <>, {c.person.title},</>} left the people source{" "}
-            <span title={c.left_at ? absolute(c.left_at) : undefined}><TimeAgo at={c.left_at ?? c.opened_at} /></span>.
-            {" "}Case opened <TimeAgo at={c.opened_at} />
+            {c.person.title && <>, {c.person.title},</>} {leaving(c)}.
+            {" "}Case opened <TimeAgo at={c.opened_at} /> by {c.opened_by ? <b>{c.opened_by}</b> : "whomay"}
             {c.closed_at && <>, closed <TimeAgo at={c.closed_at} />{c.closed_by ? <> by <b>{c.closed_by}</b></> : " by whomay"}{c.close_note && <>: “{c.close_note}”</>}</>}.
+            {c.note && <> “{c.note}”</>}
           </p>
           <div style={{ marginTop: "0.75rem", maxWidth: "28rem" }}><CaseProgress c={c} /></div>
         </div>
-        {admin && c.status === "open" && (
+        {admin && open && (
           <div className="actions-inline" style={{ alignItems: "flex-start" }}>
             {revocable > 0 && (
               <button disabled={revokeAll.isPending} onClick={() => revokeAll.mutate()}>
@@ -70,13 +67,13 @@ export function LeaverCasePage({ user }: { user: UserRow }) {
         <div className={`notice ${revokeAll.data.failed ? "warn" : ""}`} style={{ marginBottom: "1rem" }}>
           Sent {revokeAll.data.sent} {revokeAll.data.sent === 1 ? "revoke" : "revokes"} to the connectors
           {revokeAll.data.failed > 0 && <>, {revokeAll.data.failed} failed (see each item)</>}
-          {revokeAll.data.left > 0 && <>; {revokeAll.data.left} {revokeAll.data.left === 1 ? "item needs" : "items need"} a hand: accounts, and grants in sources whomay may not change</>}.
+          {revokeAll.data.left > 0 && <>; {revokeAll.data.left} {revokeAll.data.left === 1 ? "item needs" : "items need"} a hand: accounts, manual steps, and grants in sources whomay may not change</>}.
           The next sync shows what is gone.
         </div>
       )}
       {(revokeAll.isError || close.isError) && <div className="notice bad" style={{ marginBottom: "1rem" }}>{(revokeAll.error ?? close.error)?.message}</div>}
 
-      <h2>What they still held</h2>
+      <h2>{c.left_at ? "What they still hold" : "What they hold"}</h2>
       <p>
         Each account, and every direct grant on it. Access through group membership goes when the membership does. An item clears when a sync shows it gone, whoever removed it.
       </p>
@@ -85,30 +82,56 @@ export function LeaverCasePage({ user }: { user: UserRow }) {
           <tr><th>What</th><th>Who answers</th><th>Where it stands</th><th></th></tr>
         </thead>
         <tbody>
+          {byAccount.size === 0 && <tr className="empty"><td colSpan={4}>No account or grant whomay knows about.</td></tr>}
           {[...byAccount.values()].map((group) => (
-            <AccountGroup key={group[0].account_id} items={group} admin={admin} me={me} open={c.status === "open"} />
+            <AccountGroup key={group[0].account_id ?? group[0].id} items={group} admin={admin} me={me} open={open} />
           ))}
         </tbody>
       </TableWrap>
+
+      {steps.length > 0 && (
+        <>
+          <h2 style={{ marginTop: "2rem" }}>Steps to do by hand</h2>
+          <p>Apps no source shows. The app's owner does the step and records it here; nothing else can clear it.</p>
+          <TableWrap>
+            <thead>
+              <tr><th>Step</th><th>Who answers</th><th>Where it stands</th><th></th></tr>
+            </thead>
+            <tbody>
+              {steps.map((i) => (
+                <tr key={i.id}>
+                  <td>
+                    {what(i)}
+                    {i.app && <div className="muted small"><Link to={`/apps/${i.app.slug}`}>How to do it</Link></div>}
+                  </td>
+                  <td>{i.assignee ? <Link to={`/people/${i.assignee.id}`}>{i.assignee.display_name}</Link> : <span className="muted">Operators (nobody owns this app)</span>}</td>
+                  <td><ItemState i={i} /></td>
+                  <td className="num actions-col">{open && <ItemActions i={i} admin={admin} mine={!!i.assignee && i.assignee.id === me} />}</td>
+                </tr>
+              ))}
+            </tbody>
+          </TableWrap>
+        </>
+      )}
     </>
   );
 }
 
-function AccountGroup({ items, admin, me, open }: { items: LeaverItem[]; admin: boolean; me: string | null; open: boolean }) {
+function AccountGroup({ items, admin, me, open }: { items: CaseItem[]; admin: boolean; me: string | null; open: boolean }) {
   // The account item first, then its grants.
-  const sorted = [...items].sort((a, b) => Number(a.kind === "grant") - Number(b.kind === "grant"));
+  const sorted = [...items].sort((a, b) => Number(a.target === "grant") - Number(b.target === "grant"));
   return (
     <>
       {sorted.map((i) => (
-        <tr key={i.id} className={i.kind === "account" ? "group" : "sub"}>
+        <tr key={i.id} className={i.target === "account" ? "group" : "sub"}>
           <td>
             {what(i)}
             <div className="muted small">
-              {i.kind === "account" && i.account_identifier && <>{i.account_identifier}, </>}
+              {i.target === "account" && i.account_identifier && <>{i.account_identifier}, </>}
               held since <TimeAgo at={i.since} />
             </div>
           </td>
-          <td>{i.assignee ? <Link to={`/people/${i.assignee.id}`}>{i.assignee.display_name}</Link> : <span className="muted">Admins (nobody owns this)</span>}</td>
+          <td>{i.assignee ? <Link to={`/people/${i.assignee.id}`}>{i.assignee.display_name}</Link> : <span className="muted">Operators (nobody owns this)</span>}</td>
           <td><ItemState i={i} /></td>
           <td className="num actions-col">{open && <ItemActions i={i} admin={admin} mine={!!i.assignee && i.assignee.id === me} />}</td>
         </tr>

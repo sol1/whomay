@@ -67,7 +67,7 @@ pub struct PersonDetail {
     /// Network resources this person may open now (ADR-0019).
     pub reach: Vec<whomay_db::apps::NetworkReach>,
     /// For a leaver: the case tracking what they still hold.
-    pub leaver_case: Option<whomay_db::leavers::LeaverCase>,
+    pub leaver_case: Option<whomay_db::cases::Case>,
 }
 
 #[utoipa::path(
@@ -100,7 +100,12 @@ pub async fn person_detail(
         owns: whomay_db::owners::owned_by(pool, id).await?,
         apps: whomay_db::apps::held_by(pool, org, id).await?,
         reach: whomay_db::apps::reach_of(pool, org, id).await?,
-        leaver_case: whomay_db::leavers::case_for_person(pool, id).await?,
+        leaver_case: whomay_db::cases::case_for_person(
+            pool,
+            id,
+            whomay_db::cases::CaseKind::Leaver,
+        )
+        .await?,
         merged_into,
         person,
     }))
