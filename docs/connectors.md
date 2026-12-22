@@ -132,6 +132,24 @@ From the command line:
 SLACK_BATON_TOKEN=xoxb-… docker compose run --rm server sync --source slack --name Slack --connector baton-slack --every 3600
 ```
 
+## Moving a source between instances
+
+A source's connector settings are encrypted under the server's own key,
+so copying database rows between two whomay instances does not work. The
+command line moves one source whole, settings included:
+
+```sh
+docker compose exec -T server whomay-server source export --source slack \
+  | ssh other-host 'docker exec -i whomay whomay-server source import'
+```
+
+`source export` prints the source as JSON with its settings decrypted,
+so pipe it straight into `source import` on the other side rather than
+into a file. `source import` creates or updates the source under the
+exported slug (or `--source` for another) and stores the settings under
+the receiving instance's key. The first sync there still needs the
+connector binary to be in that instance's image.
+
 ## The demo connector
 
 `baton-demo` fabricates a small tenant and needs no credentials. Add a

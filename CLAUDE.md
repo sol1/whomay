@@ -118,7 +118,11 @@ workspace, PostgreSQL, web frontend. Pre-alpha.
   name resources and entitlements by external id, never row id. Holders
   are derived in `apps.rs`, never stored. Owners take `subject_kind =
   'app'`. The top bar is Apps, People, Workflows, Admin; sources are an
-  Admin tab.
+  Admin tab. Workflow items (leaver, review, request) carry `apps:
+  Vec<AppRef>` computed in SQL by `apps::apps_from_entitlement` (through
+  group memberships) and `apps::apps_from_source`; a new workflow does
+  the same. `whomay-server source export | source import` moves a source
+  between instances, settings re-encrypted on arrival.
 - Network controls (ADR-0019): a source whose resource types carry the
   `network` trait answers "who may connect". A backing on such a
   resource is on the `connect` layer, every other on `login`; the layer

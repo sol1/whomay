@@ -36,7 +36,7 @@ export function CampaignPage({ user }: { user: UserRow }) {
           <h1>{c.name}</h1>
           <p className="subtitle">
             {c.kind === "manager" ? "Managers decide about what their reports hold" : "Owners decide about who holds what they own"}
-            {c.system ? <> in <Link to={`/sources/${c.system.slug}`}>{c.system.name}</Link></> : " across every system"}.
+            {c.system ? <> in <Link to={`/sources/${c.system.slug}`}>{c.system.name}</Link></> : " across every source"}.
             {" "}Opened <TimeAgo at={c.created_at} />{c.due_at && <>, due <span title={absolute(c.due_at)}><TimeAgo at={c.due_at} /></span></>}
             {c.closed_at && <>, closed <TimeAgo at={c.closed_at} /></>}.
           </p>

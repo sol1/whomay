@@ -17,6 +17,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::apps::{self, AppRef};
 use crate::org::{PersonRef, person_ref_from};
 use crate::queries::{EntitlementSummary, ResourceSummary, SystemRef};
 
@@ -207,6 +208,9 @@ pub struct LeaverItem {
     /// The account's email or login.
     pub account_identifier: Option<String>,
     pub system: SystemRef,
+    /// The apps this leads to, when any is defined over it: the source's
+    /// for an account, the entitlement's (through groups) for a grant.
+    pub apps: Vec<AppRef>,
     pub grant_id: Option<Uuid>,
     /// For grant items: what is held.
     pub entitlement: Option<EntitlementSummary>,
@@ -231,7 +235,13 @@ pub struct LeaverItem {
     pub provisionable: bool,
 }
 
-const ITEM_SELECT: &str = "
+static ITEM_SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    ITEM_SELECT_TEMPLATE
+        .replace("{SOURCE_APPS}", &apps::apps_from_source("a.system_id"))
+        .replace("{ENTITLEMENT_APPS}", &apps::apps_from_entitlement("e.id"))
+});
+
+const ITEM_SELECT_TEMPLATE: &str = "
     select li.id, li.case_id, li.kind, li.account_id, li.grant_id, li.action, li.acted_at, li.note, li.error,
            a.display_name as account_name, a.classification as account_classification,
            coalesce(nullif(a.attrs->>'primary_email', ''), nullif(a.attrs->>'login', '')) as account_identifier,
@@ -248,7 +258,8 @@ const ITEM_SELECT: &str = "
            e.id as entitlement_id, e.external_id as entitlement_external_id, e.slug as entitlement_slug, e.display_name as entitlement_name,
            e.purpose::text as purpose,
            r.id as resource_id, rt.slug as resource_type, rt.traits as resource_traits,
-           r.external_id as resource_external_id, r.display_name as resource_name
+           r.external_id as resource_external_id, r.display_name as resource_name,
+           case when li.kind = 'account' then {SOURCE_APPS} else {ENTITLEMENT_APPS} end as apps
       from leaver_item li
       join leaver_case c on c.id = li.case_id
       join identity p on p.id = c.identity_id
@@ -277,6 +288,7 @@ fn item_from(r: &sqlx::postgres::PgRow) -> LeaverItem {
             slug: r.get("system_slug"),
             name: r.get("system_name"),
         },
+        apps: apps::apps_from_json(r.get("apps")),
         grant_id: r.get("grant_id"),
         entitlement: r
             .get::<Option<Uuid>, _>("entitlement_id")
@@ -318,7 +330,10 @@ const ITEM_ORDER: &str = "coalesce(rt.traits @> array['network'], false) desc, s
 
 /// Every item of a case.
 pub async fn case_items(pool: &PgPool, case_id: Uuid) -> sqlx::Result<Vec<LeaverItem>> {
-    let sql = format!("{ITEM_SELECT} where li.case_id = $1 order by {ITEM_ORDER}");
+    let sql = format!(
+        "{} where li.case_id = $1 order by {ITEM_ORDER}",
+        *ITEM_SELECT
+    );
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(case_id)
         .fetch_all(pool)
@@ -327,7 +342,7 @@ pub async fn case_items(pool: &PgPool, case_id: Uuid) -> sqlx::Result<Vec<Leaver
 }
 
 pub async fn item(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<LeaverItem>> {
-    let sql = format!("{ITEM_SELECT} where li.id = $1");
+    let sql = format!("{} where li.id = $1", *ITEM_SELECT);
     let row = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(id)
         .fetch_optional(pool)
@@ -344,9 +359,10 @@ pub async fn open_items(
     assignee: Option<Uuid>,
 ) -> sqlx::Result<Vec<LeaverItem>> {
     let sql = format!(
-        "{ITEM_SELECT} where c.org_id = $1 and c.status = 'open' and li.action is null
+        "{} where c.org_id = $1 and c.status = 'open' and li.action is null
            and li.assignee_id is not distinct from $2 and ({ITEM_HELD})
-         order by c.opened_at, {ITEM_ORDER}"
+         order by c.opened_at, {ITEM_ORDER}",
+        *ITEM_SELECT
     );
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(org_id)

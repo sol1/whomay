@@ -8,6 +8,7 @@ use std::net::SocketAddr;
 use std::path::Path;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tracing_subscriber::EnvFilter;
 use whomay_db::queries::SystemInput;
@@ -76,6 +77,65 @@ enum Command {
     /// Support keys: Sol1's side of the honesty box, and a check.
     #[command(subcommand)]
     Support(SupportCommand),
+    /// Move a source between whomay instances: export prints one as
+    /// JSON with its connector settings decrypted, import stores that
+    /// JSON here under this instance's key.
+    #[command(subcommand)]
+    Source(SourceCommand),
+}
+
+#[derive(Subcommand, Debug)]
+enum SourceCommand {
+    /// Print a source as JSON: name, connector, config, schedule and its
+    /// connector settings with their values. Those values are secrets:
+    /// pipe this straight into `source import` on the other instance,
+    /// not into a file or a shared terminal.
+    Export(SourceExportArgs),
+    /// Read `source export`'s JSON on stdin and create or update that
+    /// source here, its settings encrypted under this instance's key.
+    Import(SourceImportArgs),
+}
+
+#[derive(Args, Debug)]
+struct SourceExportArgs {
+    /// The source's slug.
+    #[arg(long, visible_alias = "system")]
+    source: String,
+}
+
+#[derive(Args, Debug)]
+struct SourceImportArgs {
+    /// Store it under this slug instead of the exported one.
+    #[arg(long, visible_alias = "system")]
+    source: Option<String>,
+}
+
+/// One source as `source export` prints it and `source import` reads it.
+#[derive(Debug, Serialize, Deserialize)]
+struct SourceExport {
+    slug: String,
+    name: String,
+    connector: Option<String>,
+    config: serde_json::Value,
+    #[serde(default)]
+    identity_source: bool,
+    #[serde(default)]
+    provisioning: bool,
+    sync_interval_secs: Option<i32>,
+    #[serde(default)]
+    settings: Vec<SourceSetting>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct SourceSetting {
+    key: String,
+    value: String,
+    #[serde(default = "yes")]
+    secret: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Subcommand, Debug)]
@@ -223,6 +283,7 @@ async fn main() -> anyhow::Result<()> {
         }
         Some(Command::User(cmd)) => user(cli.serve, cmd).await,
         Some(Command::Support(cmd)) => support(cmd),
+        Some(Command::Source(cmd)) => source(cli.serve, cmd).await,
     }
 }
 
@@ -408,6 +469,68 @@ async fn sync(serve: ServeArgs, args: SyncArgs) -> anyhow::Result<()> {
 
     let report = whomay_sync::sync_system(&pool, &system).await?;
     println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(())
+}
+
+async fn source(serve: ServeArgs, cmd: SourceCommand) -> anyhow::Result<()> {
+    install_secret_key(&serve)?;
+    let pool = require_pool(&serve).await?;
+    match cmd {
+        SourceCommand::Export(args) => {
+            let system = whomay_db::queries::system_by_slug(&pool, &args.source)
+                .await?
+                .ok_or_else(|| anyhow::anyhow!("no source {}", args.source))?;
+            let settings = whomay_db::settings::system_values(&pool, system.id)
+                .await?
+                .into_iter()
+                .map(|(key, value, secret)| SourceSetting { key, value, secret })
+                .collect();
+            let out = SourceExport {
+                slug: system.slug,
+                name: system.name,
+                connector: system.connector,
+                config: system.config,
+                identity_source: system.identity_source,
+                provisioning: system.provisioning,
+                sync_interval_secs: system.sync_interval_secs,
+                settings,
+            };
+            println!("{}", serde_json::to_string_pretty(&out)?);
+        }
+        SourceCommand::Import(args) => {
+            let mut text = String::new();
+            std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)?;
+            let doc: SourceExport = serde_json::from_str(&text)
+                .map_err(|e| anyhow::anyhow!("stdin is not what `source export` prints: {e}"))?;
+            let org = whomay_db::queries::default_org_id(&pool).await?;
+            let input = SystemInput {
+                slug: args.source.unwrap_or(doc.slug),
+                name: doc.name,
+                connector: doc.connector,
+                config: doc.config,
+                identity_source: doc.identity_source,
+                provisioning: doc.provisioning,
+                sync_interval_secs: doc.sync_interval_secs,
+            };
+            let system = whomay_db::queries::upsert_system(&pool, org, &input).await?;
+            for s in &doc.settings {
+                whomay_db::settings::set_system_value(
+                    &pool,
+                    system.id,
+                    &s.key,
+                    Some(&s.value),
+                    s.secret,
+                )
+                .await?;
+            }
+            eprintln!(
+                "source {} stored with {} connector setting{}",
+                system.slug,
+                doc.settings.len(),
+                if doc.settings.len() == 1 { "" } else { "s" }
+            );
+        }
+    }
     Ok(())
 }
 

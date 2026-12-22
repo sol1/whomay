@@ -20,7 +20,7 @@ Nobody asks "who has what in JumpCloud"; they ask "who has Droids",
 - nothing whomay watches at all: a VPN certificate issued by hand, a
   phone system, the building alarm. Those exist only as a line on an
   onboarding checklist, and that checklist is exactly what the starter
-  and leaver workflows (ADR-0019) need to run.
+  and leaver workflows (ADR-0020) need to run.
 
 Sol1's own data shows the spread: 40 JumpCloud apps, 7 Entra licences,
 one Slack workspace, and certificates nobody syncs.
@@ -74,7 +74,8 @@ groups are many and most are not apps, but any group's membership
 entitlement can be attached as a backing.
 
 Reviews, requests and leaver cases keep working on grants and accounts as
-before. ADR-0019 puts the starter, leaver and mover workflows on top of
+before, and now say which app each item leads to. ADR-0020 puts the
+starter, leaver and mover workflows on top of
 Apps, and gives the `intended` grant status of ADR-0006 its first
 writer.
 

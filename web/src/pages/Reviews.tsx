@@ -12,6 +12,7 @@ import {
   type ReviewKind,
   type UserRow,
 } from "../api/client";
+import { ForApps } from "../components/AppRefs";
 import { TimeAgo } from "../components/TimeAgo";
 import { EmptyRow, ErrorNotice, Loading, TableWrap } from "../components/Table";
 
@@ -38,6 +39,7 @@ export function describe(i: ReviewItem) {
       {membership ? "Member of " : <>{e.display_name} on </>}
       <Link to={`/resources/${r.id}`}>{r.display_name}</Link>
       <span className="muted"> ({r.resource_type} in {i.system.name})</span>
+      <ForApps apps={i.apps} />
     </>
   );
 }
@@ -205,7 +207,7 @@ function CampaignRow({ c }: { c: Campaign }) {
         {c.status === "closed" && <span className="pill" style={{ marginLeft: "0.5rem" }}>Closed</span>}
       </td>
       <td className="muted">{c.kind === "manager" ? "Managers" : "Owners"}{c.privileged_only && <>, <span className="pill warn">privileged only</span></>}</td>
-      <td className="muted">{c.system ? <Link to={`/sources/${c.system.slug}`}>{c.system.name}</Link> : "Every system"}</td>
+      <td className="muted">{c.system ? <Link to={`/sources/${c.system.slug}`}>{c.system.name}</Link> : "Every source"}</td>
       <td>
         <Progress c={c} />
       </td>

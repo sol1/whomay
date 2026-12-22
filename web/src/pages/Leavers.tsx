@@ -13,6 +13,7 @@ import {
 import { StatusPill } from "../components/StatusPill";
 import { TimeAgo, absolute } from "../components/TimeAgo";
 import { EmptyRow, ErrorNotice, Loading, TableWrap } from "../components/Table";
+import { ForApps } from "../components/AppRefs";
 
 export function LeaversPage({ user }: { user: UserRow }) {
   const [showClosed, setShowClosed] = useState(false);
@@ -42,6 +43,7 @@ export function what(i: LeaverItem) {
         {i.account_classification === "privileged" && <> <span className="pill warn">Privileged</span></>}
         {i.account_classification === "service" && <> <span className="pill">Service</span></>}
         <span className="muted"> in {i.system.name}</span>
+        <ForApps apps={i.apps} />
       </>
     );
   }
@@ -52,6 +54,7 @@ export function what(i: LeaverItem) {
       {e.purpose === "assignment" ? "Membership of " : <>{e.display_name} on </>}
       <Link to={`/resources/${e.resource.id}`}>{e.resource.display_name}</Link>
       <span className="muted"> in {i.system.name}</span>
+      <ForApps apps={i.apps} />
     </>
   );
 }

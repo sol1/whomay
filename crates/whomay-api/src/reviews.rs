@@ -29,7 +29,7 @@ pub async fn list_campaigns(
 pub struct CreateCampaign {
     pub name: String,
     pub kind: ReviewKind,
-    /// Slug of the one system to review; omit for every system.
+    /// Slug of the one source to review; omit for every source.
     pub system: Option<String>,
     /// Only grants held by privileged accounts.
     #[serde(default)]
@@ -46,7 +46,7 @@ pub struct CreateCampaign {
     responses(
         (status = 201, description = "Campaign opened with an item per current grant in scope", body = Campaign),
         (status = 400, description = "Empty name", body = ErrorBody),
-        (status = 404, description = "Unknown system", body = ErrorBody),
+        (status = 404, description = "Unknown source", body = ErrorBody),
     )
 )]
 pub async fn create_campaign(
@@ -254,7 +254,7 @@ pub async fn revoke_item(
     let system = crate::system(pool, &item.system.slug).await?;
     if !system.provisioning {
         return Err(ApiError::BadRequest(format!(
-            "whomay may not make changes in {}; turn provisioning on for the system, or remove it there by hand",
+            "whomay may not make changes in {}; turn provisioning on for the source, or remove it there by hand",
             system.name
         )));
     }

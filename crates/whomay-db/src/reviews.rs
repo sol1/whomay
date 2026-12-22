@@ -6,6 +6,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::apps::{self, AppRef};
 use crate::org::{PersonRef, person_ref_from};
 use crate::queries::{EntitlementSummary, ResourceSummary, SystemRef};
 
@@ -243,6 +244,8 @@ pub struct ReviewItem {
     /// The account is a privileged one.
     pub privileged: bool,
     pub system: SystemRef,
+    /// The apps the grant leads to, when any is defined over it.
+    pub apps: Vec<AppRef>,
     pub holder: Option<PersonRef>,
     pub reviewer: Option<PersonRef>,
     pub entitlement: EntitlementSummary,
@@ -258,7 +261,11 @@ pub struct ReviewItem {
     pub since: OffsetDateTime,
 }
 
-const ITEM_SELECT: &str = "
+static ITEM_SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    ITEM_SELECT_TEMPLATE.replace("{ENTITLEMENT_APPS}", &apps::apps_from_entitlement("e.id"))
+});
+
+const ITEM_SELECT_TEMPLATE: &str = "
     select i.id, i.campaign_id, i.grant_id, i.account_id, a.display_name as account_name,
            coalesce(a.classification = 'privileged', false) as privileged,
            s.slug as system_slug, s.name as system_name,
@@ -271,7 +278,8 @@ const ITEM_SELECT: &str = "
            e.id as entitlement_id, e.external_id as entitlement_external_id, e.slug as entitlement_slug, e.display_name as entitlement_name,
            e.purpose::text as purpose,
            r.id as resource_id, rt.slug as resource_type, rt.traits as resource_traits,
-           r.external_id as resource_external_id, r.display_name as resource_name
+           r.external_id as resource_external_id, r.display_name as resource_name,
+           {ENTITLEMENT_APPS} as apps
       from review_item i
       join access_grant g on g.id = i.grant_id
       join entitlement e on e.id = g.entitlement_id
@@ -296,6 +304,7 @@ fn item_from(r: &sqlx::postgres::PgRow) -> ReviewItem {
             slug: r.get("system_slug"),
             name: r.get("system_name"),
         },
+        apps: apps::apps_from_json(r.get("apps")),
         holder: r
             .get::<Option<Uuid>, _>("h_id")
             .map(|_| person_ref_from(r, "h_")),
@@ -339,10 +348,11 @@ pub async fn campaign_items(
         Some(r) => (true, r),
     };
     let sql = format!(
-        "{ITEM_SELECT} where i.campaign_id = $1
+        "{select} where i.campaign_id = $1
            and (not $2 or i.reviewer_id is not distinct from $3)
            and (not $4 or i.decision = 'pending')
-         order by coalesce(h.display_name, a.display_name), s.slug, r.display_name, e.display_name"
+         order by coalesce(h.display_name, a.display_name), s.slug, r.display_name, e.display_name",
+        select = *ITEM_SELECT
     );
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(campaign_id)
@@ -357,9 +367,9 @@ pub async fn campaign_items(
 /// Pending items across open campaigns for one reviewer.
 pub async fn items_for_reviewer(pool: &PgPool, reviewer: Uuid) -> sqlx::Result<Vec<ReviewItem>> {
     let sql = format!(
-        "{ITEM_SELECT} join review_campaign c on c.id = i.campaign_id
+        "{select} join review_campaign c on c.id = i.campaign_id
           where i.reviewer_id = $1 and i.decision = 'pending' and c.status = 'open'
-          order by c.created_at, coalesce(h.display_name, a.display_name), s.slug, r.display_name, e.display_name"
+          order by c.created_at, coalesce(h.display_name, a.display_name), s.slug, r.display_name, e.display_name", select = *ITEM_SELECT
     );
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(reviewer)
@@ -369,7 +379,7 @@ pub async fn items_for_reviewer(pool: &PgPool, reviewer: Uuid) -> sqlx::Result<V
 }
 
 pub async fn item(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<ReviewItem>> {
-    let sql = format!("{ITEM_SELECT} where i.id = $1");
+    let sql = format!("{select} where i.id = $1", select = *ITEM_SELECT);
     let row = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(id)
         .fetch_optional(pool)

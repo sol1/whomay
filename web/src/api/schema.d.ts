@@ -1268,6 +1268,16 @@ export interface components {
             instructions?: string;
             name: string;
         };
+        /**
+         * @description An app that a grant or account leads to, and on which layer. Workflow
+         *     items carry these so the work reads as "VPN" rather than "membership
+         *     of grp-vpn" (ADR-0018).
+         */
+        AppRef: {
+            layer: components["schemas"]["Layer"];
+            name: string;
+            slug: string;
+        };
         AppRow: {
             backings: components["schemas"]["BackingRow"][];
             /** Format: date-time */
@@ -1567,13 +1577,13 @@ export interface components {
             name: string;
             /** @description Only grants held by privileged accounts. */
             privileged_only?: boolean;
-            /** @description Slug of the one system to review; omit for every system. */
+            /** @description Slug of the one source to review; omit for every source. */
             system?: string | null;
         };
         CreateRequest: {
             /**
              * Format: uuid
-             * @description Which of their accounts in that system; defaults to the regular one.
+             * @description Which of their accounts in that source; defaults to the regular one.
              */
             account_id?: string | null;
             /** Format: uuid */
@@ -1653,7 +1663,7 @@ export interface components {
         };
         Fulfil: {
             /**
-             * @description It was done by hand in the system; record that rather than asking
+             * @description It was done by hand at the source; record that rather than asking
              *     the connector.
              */
             manual?: boolean;
@@ -1776,6 +1786,11 @@ export interface components {
             acted_at?: string | null;
             acted_by?: string | null;
             action?: components["schemas"]["ItemAction"] | null;
+            /**
+             * @description The apps this leads to, when any is defined over it: the source's
+             *     for an account, the entitlement's (through groups) for a grant.
+             */
+            apps: components["schemas"]["AppRef"][];
             assignee?: components["schemas"]["PersonRef"] | null;
             /** Format: uuid */
             case_id: string;
@@ -1848,7 +1863,10 @@ export interface components {
             account_id: string;
             account_name: string;
             entitlement: string;
-            /** @description `direct`, `via group`, … as the grant says. */
+            /**
+             * @description `direct` when a grant names the account, `via group` when it
+             *     reaches them through a membership.
+             */
             provenance: string;
             /** Format: uuid */
             resource_id: string;
@@ -2117,6 +2135,8 @@ export interface components {
             account_id?: string | null;
             account_name?: string | null;
             approvals: components["schemas"]["Approval"][];
+            /** @description The apps the entitlement leads to, when any is defined over it. */
+            apps: components["schemas"]["AppRef"][];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -2191,6 +2211,8 @@ export interface components {
             /** Format: uuid */
             account_id: string;
             account_name: string;
+            /** @description The apps the grant leads to, when any is defined over it. */
+            apps: components["schemas"]["AppRef"][];
             /** Format: uuid */
             campaign_id: string;
             /** Format: date-time */
@@ -4551,7 +4573,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unknown system */
+            /** @description Unknown source */
             404: {
                 headers: {
                     [name: string]: unknown;

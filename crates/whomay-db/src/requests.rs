@@ -11,6 +11,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::apps::{self, AppRef};
 use crate::org::{PersonRef, person_ref_from};
 use crate::queries::{EntitlementSummary, ResourceSummary, SystemRef};
 
@@ -83,6 +84,8 @@ pub struct Request {
     pub account_classification: Option<String>,
     pub entitlement: EntitlementSummary,
     pub system: SystemRef,
+    /// The apps the entitlement leads to, when any is defined over it.
+    pub apps: Vec<AppRef>,
     pub justification: String,
     pub requested_by: String,
     pub requested_by_id: Uuid,
@@ -102,7 +105,11 @@ pub struct Request {
     pub approvals: Vec<Approval>,
 }
 
-const REQUEST_SELECT: &str = "
+static REQUEST_SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    REQUEST_SELECT_TEMPLATE.replace("{ENTITLEMENT_APPS}", &apps::apps_from_entitlement("e.id"))
+});
+
+const REQUEST_SELECT_TEMPLATE: &str = "
     select q.id, q.status::text as status, q.account_id, a.display_name as account_name,
            a.classification as account_classification,
            q.justification, q.created_at, q.decided_at, q.fulfilled_at, q.fulfilment, q.error,
@@ -115,7 +122,8 @@ const REQUEST_SELECT: &str = "
            r.id as resource_id, rt.slug as resource_type, rt.traits as resource_traits,
            r.external_id as resource_external_id, r.display_name as resource_name,
            exists (select 1 from access_grant g where g.entitlement_id = e.id and g.principal_kind = 'account'
-                     and g.principal_id = q.account_id and upper_inf(g.validity)) as granted
+                     and g.principal_id = q.account_id and upper_inf(g.validity)) as granted,
+           {ENTITLEMENT_APPS} as apps
       from access_request q
       join identity p on p.id = q.identity_id
       join entitlement e on e.id = q.entitlement_id
@@ -153,6 +161,7 @@ fn request_from(r: &sqlx::postgres::PgRow) -> Request {
             slug: r.get("system_slug"),
             name: r.get("system_name"),
         },
+        apps: apps::apps_from_json(r.get("apps")),
         justification: r.get("justification"),
         requested_by: r.get("requested_by"),
         requested_by_id: r.get("requested_by_id"),
@@ -205,7 +214,7 @@ async fn with_approvals(pool: &PgPool, mut requests: Vec<Request>) -> sqlx::Resu
 }
 
 pub async fn request(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<Request>> {
-    let sql = format!("{REQUEST_SELECT} where q.id = $1");
+    let sql = format!("{select} where q.id = $1", select = *REQUEST_SELECT);
     let row = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(id)
         .fetch_optional(pool)
@@ -231,9 +240,10 @@ pub async fn list(pool: &PgPool, org_id: Uuid, scope: Scope) -> sqlx::Result<Vec
         Scope::Mine { person, user } => (person, Some(user), false),
     };
     let sql = format!(
-        "{REQUEST_SELECT} where s.org_id = $1
+        "{select} where s.org_id = $1
            and ($2 or q.identity_id is not distinct from $3 or q.requested_by = $4)
-         order by (q.status = 'pending') desc, (q.status = 'approved') desc, q.created_at desc"
+         order by (q.status = 'pending') desc, (q.status = 'approved') desc, q.created_at desc",
+        select = *REQUEST_SELECT
     );
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(org_id)
@@ -248,10 +258,11 @@ pub async fn list(pool: &PgPool, org_id: Uuid, scope: Scope) -> sqlx::Result<Vec
 /// Requests with an approval waiting on this person.
 pub async fn awaiting(pool: &PgPool, approver: Uuid) -> sqlx::Result<Vec<Request>> {
     let sql = format!(
-        "{REQUEST_SELECT} where q.status = 'pending'
+        "{select} where q.status = 'pending'
            and exists (select 1 from request_approval ap where ap.request_id = q.id
                          and ap.approver_id = $1 and ap.decision = 'pending')
-         order by q.created_at"
+         order by q.created_at",
+        select = *REQUEST_SELECT
     );
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(approver)
@@ -263,10 +274,11 @@ pub async fn awaiting(pool: &PgPool, approver: Uuid) -> sqlx::Result<Vec<Request
 /// Pending requests with an approval that only admins can give.
 pub async fn awaiting_admins(pool: &PgPool, org_id: Uuid) -> sqlx::Result<Vec<Request>> {
     let sql = format!(
-        "{REQUEST_SELECT} where s.org_id = $1 and q.status = 'pending'
+        "{select} where s.org_id = $1 and q.status = 'pending'
            and exists (select 1 from request_approval ap where ap.request_id = q.id
                          and ap.approver_id is null and ap.decision = 'pending')
-         order by q.created_at"
+         order by q.created_at",
+        select = *REQUEST_SELECT
     );
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(org_id)

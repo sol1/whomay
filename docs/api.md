@@ -24,7 +24,7 @@ admins and operators, admin routes to admins.
 | `GET /api/v1/sources/{slug}/accounts`, `/grants?limit=`, `/resources?type=` | current accounts, grants and resources of a source |
 | `GET /api/v1/accounts/orphans` | accounts linked to nobody |
 | `PUT /api/v1/accounts/{id}/identity`, `/accounts/{id}/classification` | link or unlink an account by hand; set regular, privileged or service (operator) |
-| `GET /api/v1/people`, `/people/{id}`, `/people/duplicates` | people and their accounts across systems; `?status=deprovisioned` for leavers; likely duplicates |
+| `GET /api/v1/people`, `/people/{id}`, `/people/duplicates` | people and their accounts across sources; `?status=deprovisioned` for leavers; likely duplicates |
 | `PUT /api/v1/people/{id}/manager`, `POST /people/{id}/merge` | set a reporting line by hand; merge two people (operator) |
 | `GET /api/v1/org-chart` | the reporting tree |
 | `GET`/`PUT`/`DELETE /api/v1/owners` | owners of sources, resources, entitlements and apps |

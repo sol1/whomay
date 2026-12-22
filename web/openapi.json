@@ -2592,7 +2592,7 @@
             }
           },
           "404": {
-            "description": "Unknown system",
+            "description": "Unknown source",
             "content": {
               "application/json": {
                 "schema": {
@@ -4169,6 +4169,26 @@
           }
         }
       },
+      "AppRef": {
+        "type": "object",
+        "description": "An app that a grant or account leads to, and on which layer. Workflow\nitems carry these so the work reads as \"VPN\" rather than \"membership\nof grp-vpn\" (ADR-0018).",
+        "required": [
+          "slug",
+          "name",
+          "layer"
+        ],
+        "properties": {
+          "layer": {
+            "$ref": "#/components/schemas/Layer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        }
+      },
       "AppRow": {
         "type": "object",
         "required": [
@@ -4990,7 +5010,7 @@
               "string",
               "null"
             ],
-            "description": "Slug of the one system to review; omit for every system."
+            "description": "Slug of the one source to review; omit for every source."
           }
         }
       },
@@ -5007,7 +5027,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Which of their accounts in that system; defaults to the regular one."
+            "description": "Which of their accounts in that source; defaults to the regular one."
           },
           "entitlement_id": {
             "type": "string",
@@ -5234,7 +5254,7 @@
         "properties": {
           "manual": {
             "type": "boolean",
-            "description": "It was done by hand in the system; record that rather than asking\nthe connector."
+            "description": "It was done by hand at the source; record that rather than asking\nthe connector."
           }
         }
       },
@@ -5525,6 +5545,7 @@
           "account_id",
           "account_name",
           "system",
+          "apps",
           "since",
           "cleared",
           "provisionable"
@@ -5573,6 +5594,13 @@
                 "type": "null"
               }
             ]
+          },
+          "apps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppRef"
+            },
+            "description": "The apps this leads to, when any is defined over it: the source's\nfor an account, the entitlement's (through groups) for a grant."
           },
           "assignee": {
             "oneOf": [
@@ -5778,7 +5806,7 @@
           },
           "provenance": {
             "type": "string",
-            "description": "`direct`, `via group`, … as the grant says."
+            "description": "`direct` when a grant names the account, `via group` when it\nreaches them through a membership."
           },
           "resource_id": {
             "type": "string",
@@ -6478,6 +6506,7 @@
           "person",
           "entitlement",
           "system",
+          "apps",
           "justification",
           "requested_by",
           "requested_by_id",
@@ -6513,6 +6542,13 @@
             "items": {
               "$ref": "#/components/schemas/Approval"
             }
+          },
+          "apps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppRef"
+            },
+            "description": "The apps the entitlement leads to, when any is defined over it."
           },
           "created_at": {
             "type": "string",
@@ -6741,6 +6777,7 @@
           "account_name",
           "privileged",
           "system",
+          "apps",
           "entitlement",
           "decision",
           "held",
@@ -6753,6 +6790,13 @@
           },
           "account_name": {
             "type": "string"
+          },
+          "apps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppRef"
+            },
+            "description": "The apps the grant leads to, when any is defined over it."
           },
           "campaign_id": {
             "type": "string",

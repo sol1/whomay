@@ -59,6 +59,77 @@ pub enum Layer {
     Connect,
 }
 
+/// An app that a grant or account leads to, and on which layer. Workflow
+/// items carry these so the work reads as "VPN" rather than "membership
+/// of grp-vpn" (ADR-0018).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct AppRef {
+    pub slug: String,
+    pub name: String,
+    pub layer: Layer,
+}
+
+/// SQL expression: the apps an entitlement leads to, following group
+/// memberships the way `EFFECTIVE` does, as a JSON array of [`AppRef`]
+/// ordered by name. `seed` is an expression for the entitlement id in the
+/// enclosing query; a null seed gives an empty array. Source-kind backings
+/// are not followed: those are reached through the account, see
+/// [`apps_from_source`].
+pub fn apps_from_entitlement(seed: &str) -> String {
+    format!(
+        "coalesce((
+            with recursive chain(entitlement_id, depth) as (
+                select {seed}, 0
+                union
+                select cg.entitlement_id, chain.depth + 1
+                  from access_grant cg
+                  join chain on cg.principal_kind = 'entitlement' and cg.principal_id = chain.entitlement_id
+                 where cg.status = 'observed' and upper_inf(cg.validity) and chain.depth < 8
+            )
+            select json_agg(json_build_object('slug', x.slug, 'name', x.name, 'layer', x.layer) order by x.name, x.layer)
+              from (select distinct cap.slug, cap.name,
+                           case when coalesce(crt.traits @> array['network'], false) then 'connect' else 'login' end as layer
+                      from chain
+                      join entitlement ce on ce.id = chain.entitlement_id
+                      join resource cr on cr.id = ce.resource_id
+                      join resource_type crt on crt.id = cr.resource_type_id
+                      join application_backing cb on cb.system_id = cr.system_id
+                           and ((cb.kind = 'resource' and cb.resource_external_id = cr.external_id)
+                             or (cb.kind = 'entitlement' and cb.resource_external_id = cr.external_id
+                                 and cb.entitlement_external_id = ce.external_id))
+                      join application cap on cap.id = cb.app_id) x
+        ), '[]'::json)"
+    )
+}
+
+/// SQL expression: the apps backed by a whole source, as a JSON array of
+/// [`AppRef`] on the login layer. `system_id` is an expression for the
+/// source's id in the enclosing query. An account in the source leads to
+/// these.
+pub fn apps_from_source(system_id: &str) -> String {
+    format!(
+        "coalesce((select json_agg(json_build_object('slug', cap.slug, 'name', cap.name, 'layer', 'login') order by cap.name)
+                     from application_backing cb join application cap on cap.id = cb.app_id
+                    where cb.kind = 'source' and cb.system_id = {system_id}), '[]'::json)"
+    )
+}
+
+/// The array one of the expressions above produced.
+pub fn apps_from_json(v: serde_json::Value) -> Vec<AppRef> {
+    serde_json::from_value(v).unwrap_or_default()
+}
+
+/// The apps an entitlement leads to, directly or through group
+/// memberships; what a request for it, or a grant of it, is about.
+pub async fn reached_from(pool: &PgPool, entitlement_id: Uuid) -> sqlx::Result<Vec<AppRef>> {
+    let sql = format!("select {} as apps", apps_from_entitlement("$1::uuid"));
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(entitlement_id)
+        .fetch_one(pool)
+        .await?;
+    Ok(apps_from_json(row.get("apps")))
+}
+
 impl Layer {
     fn of(network: bool) -> Self {
         if network {

@@ -6,6 +6,13 @@ move forward.
 
 ## Unreleased
 
+- Workflow items say which app they lead to. A leaver item, a review
+  item and a request each carry the apps defined over the grant or
+  account, through group memberships, with the layer (login or
+  connect); the console shows them after the item.
+- `whomay-server source export` and `source import` move a source between
+  instances, connector settings included, through a pipe.
+- Wording: the last places that said "system" to people now say source.
 - **Who may connect** (ADR-0019). A source can be a network control
   (Knocknoc, a VPN, a zero-trust product): its resource types take the
   `network` trait, from the source's "Network resource types" or from

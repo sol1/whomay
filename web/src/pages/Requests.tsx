@@ -13,6 +13,7 @@ import {
   type AccessRequest,
   type UserRow,
 } from "../api/client";
+import { ForApps } from "../components/AppRefs";
 import { PersonPicker } from "../components/PersonPicker";
 import { StatusPill } from "../components/StatusPill";
 import { TimeAgo } from "../components/TimeAgo";
@@ -55,6 +56,7 @@ export function what(r: AccessRequest) {
       {e.purpose === "assignment" ? "Membership of " : <>{e.display_name} on </>}
       <Link to={`/resources/${e.resource.id}`}>{e.resource.display_name}</Link>
       <span className="muted"> in {r.system.name}</span>
+      <ForApps apps={r.apps} />
     </>
   );
 }

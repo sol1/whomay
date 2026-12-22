@@ -404,6 +404,32 @@ async fn scenario(
     assert_eq!(bob_reach.len(), 1);
     assert_eq!(bob_reach[0].provenance, "via group");
     assert_eq!(reach[0].provenance, "direct");
+    // What a grant or request of an entitlement leads to, as workflow
+    // items say it: the group membership reaches the door through the
+    // group, the app's own entitlement is plain login.
+    let entitlement = |ext: &str| {
+        sqlx::query_scalar::<_, Uuid>(
+            "select e.id from entitlement e join resource r on r.id = e.resource_id
+              where r.system_id = $1 and e.external_id = $2 and upper_inf(e.validity)",
+        )
+        .bind(system_id)
+        .bind(ext.to_string())
+        .fetch_one(&pool)
+    };
+    let via_group = apps::reached_from(&pool, entitlement("grp-vpn:member").await.unwrap())
+        .await
+        .unwrap();
+    // The membership itself is a login backing, and through the group's
+    // grant on the door it is a connect one too.
+    assert_eq!(via_group.len(), 2);
+    assert!(via_group.iter().all(|a| a.slug == app.slug));
+    assert_eq!(via_group[0].layer, apps::Layer::Connect);
+    assert_eq!(via_group[1].layer, apps::Layer::Login);
+    let direct = apps::reached_from(&pool, entitlement("app-droids:member").await.unwrap())
+        .await
+        .unwrap();
+    assert_eq!(direct.len(), 1);
+    assert_eq!(direct[0].layer, apps::Layer::Login);
     apps::remove_backing(&pool, org_id, app.id, gate.id, "tester")
         .await
         .unwrap();

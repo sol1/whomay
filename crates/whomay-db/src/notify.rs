@@ -376,7 +376,7 @@ pub async fn request_settled(pool: &PgPool, request_id: Uuid) -> sqlx::Result<us
         "approved" => (
             format!("Approved: {what} for {person}"),
             format!(
-                "Everyone asked has approved {what} for {person}. It is granted next: by whomay where the system allows, otherwise by hand."
+                "Everyone asked has approved {what} for {person}. It is granted next: by whomay where the source allows, otherwise by hand."
             ),
         ),
         "denied" => (
@@ -390,7 +390,7 @@ pub async fn request_settled(pool: &PgPool, request_id: Uuid) -> sqlx::Result<us
         "fulfilled" => (
             format!("Granted: {what} for {person}"),
             format!(
-                "{person} now has {what}{}. The next sync of the system confirms it.",
+                "{person} now has {what}{}. The next sync of the source confirms it.",
                 match q.get::<Option<String>, _>("fulfilment").as_deref() {
                     Some("connector") => ", granted by whomay through the connector",
                     _ => ", recorded as granted by hand",
@@ -446,7 +446,7 @@ pub async fn leaver_items(pool: &PgPool, org_id: Uuid) -> sqlx::Result<usize> {
             Some(id) => (
                 Recipient::Person(id),
                 format!(
-                    "{person} has left, and still holds {} you answer for. Remove them in the system and record it, or keep them on purpose with a reason. Whomay revokes what it may when an admin asks.",
+                    "{person} has left, and still holds {} you answer for. Remove them at the source and record it, or keep them on purpose with a reason. Whomay revokes what it may when an admin asks.",
                     plural(n, "thing", "things")
                 ),
             ),

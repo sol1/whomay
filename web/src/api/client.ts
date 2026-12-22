@@ -48,6 +48,7 @@ export type Holder = Schemas["Holder"];
 export type Suggestion = Schemas["Suggestion"];
 export type AppHeld = Schemas["AppHeld"];
 export type Layer = Schemas["Layer"];
+export type AppRef = Schemas["AppRef"];
 export type NetworkReach = Schemas["NetworkReach"];
 
 export const api = createClient<paths>({ baseUrl: "/" });

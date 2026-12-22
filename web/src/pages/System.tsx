@@ -195,7 +195,7 @@ function Syncs({ slug }: { slug: string }) {
         <tr><th>Started</th><th>Status</th><th>Result</th></tr>
       </thead>
       <tbody>
-        {q.data.length === 0 && <EmptyRow cols={3}>This system has never been synced.</EmptyRow>}
+        {q.data.length === 0 && <EmptyRow cols={3}>This source has never been synced.</EmptyRow>}
         {q.data.map((r) => (
           <tr key={r.id}>
             <td title={absolute(r.started_at)}><TimeAgo at={r.started_at} /></td>

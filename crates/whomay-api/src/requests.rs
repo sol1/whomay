@@ -72,7 +72,7 @@ pub async fn awaiting_requests(
 pub struct CreateRequest {
     /// Who the access is for; defaults to the signed-in user's person.
     pub identity_id: Option<Uuid>,
-    /// Which of their accounts in that system; defaults to the regular one.
+    /// Which of their accounts in that source; defaults to the regular one.
     pub account_id: Option<Uuid>,
     pub entitlement_id: Uuid,
     pub justification: String,
@@ -139,7 +139,7 @@ pub async fn create_request(
         Some(a) => {
             if !candidates.iter().any(|(id, _, _)| *id == a) {
                 return Err(ApiError::NotFound(format!(
-                    "account {a} of that person in that system"
+                    "account {a} of that person in that source"
                 )));
             }
             Some(a)
@@ -295,7 +295,7 @@ pub async fn approve_request(
 
 #[derive(Deserialize, ToSchema)]
 pub struct Fulfil {
-    /// It was done by hand in the system; record that rather than asking
+    /// It was done by hand at the source; record that rather than asking
     /// the connector.
     #[serde(default)]
     pub manual: bool,
@@ -333,13 +333,13 @@ pub async fn fulfil_request(
     } else {
         let Some(account_id) = request.account_id else {
             return Err(ApiError::BadRequest(
-                "the person has no account in that system to grant to; create one first or record it as done by hand".into(),
+                "the person has no account in that source to grant to; create one first or record it as done by hand".into(),
             ));
         };
         let system = crate::system(pool, &request.system.slug).await?;
         if !system.provisioning {
             return Err(ApiError::BadRequest(format!(
-                "whomay may not make changes in {}; turn provisioning on for the system, or record it as done by hand",
+                "whomay may not make changes in {}; turn provisioning on for the source, or record it as done by hand",
                 system.name
             )));
         }
