@@ -5,6 +5,7 @@ import {
   useActOnCaseItem,
   useApps,
   useCasePrompts,
+  useCaseProposal,
   useCases,
   useMyCaseItems,
   useOpenCase,
@@ -13,6 +14,8 @@ import {
   type Case,
   type CaseItem,
   type CaseKind,
+  type Proposed,
+  type ProposedInput,
   type UserRow,
 } from "../api/client";
 import { StatusPill } from "../components/StatusPill";
@@ -41,8 +44,8 @@ export const KINDS: KindInfo[] = [
     plural: "Joiners",
     verb: "Set up a new starter's access before day one",
     path: "/workflows/joiners",
-    lede: "A joiner case lists what a new starter should get, copied from a colleague or a bundle, and tracks each item until a sync shows it granted.",
-    opens: false,
+    lede: "Open a case before the start date, for someone the people source lists or for someone it does not yet. Copy what a colleague holds: each entitlement opens a request for its owners, each account waits for the source to show it, each manual app is a step for its owner. The case closes when everything is in place.",
+    opens: true,
   },
   {
     kind: "mover",
@@ -98,7 +101,7 @@ export function CasesPage({ user, kind }: { user: UserRow; kind: CaseKind }) {
   return (
     <>
       <p className="lede">{info.lede}</p>
-      {canOperate(user) && <OpenLeaver />}
+      {canOperate(user) && (kind === "leaver" ? <OpenLeaver /> : <OpenJoiner />)}
       <Mine user={user} kind={kind} />
       <section>
         <h2>Cases</h2>
@@ -242,12 +245,176 @@ function OpenLeaver() {
   );
 }
 
+type Pick = { id: string; name: string };
+
+/** One line of a proposal: what it is and where it leads. */
+function proposed(p: Proposed) {
+  if (p.target === "app" && p.app) return <>{p.app.name} <span className="pill">Manual</span></>;
+  if (p.target === "account") return <>An account in {p.system?.name}<ForApps apps={p.apps} /></>;
+  const e = p.entitlement;
+  if (!e) return <span className="muted">something</span>;
+  return (
+    <>
+      {e.purpose === "assignment" ? "Membership of " : <>{e.display_name} on </>}
+      {e.resource.display_name}
+      {p.system && <span className="muted"> in {p.system.name}</span>}
+      <ForApps apps={p.apps} />
+    </>
+  );
+}
+
+function keyOf(p: Proposed): string {
+  return `${p.target}:${p.entitlement?.id ?? ""}:${p.system?.slug ?? ""}:${p.app?.slug ?? ""}`;
+}
+
+/** The operator's joiner form: who, their start, a colleague to copy, and the manager's word. */
+function OpenJoiner() {
+  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<"listed" | "new">("listed");
+  const [picked, setPicked] = useState<Pick | null>(null);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [manager, setManager] = useState<Pick | null>(null);
+  const [start, setStart] = useState("");
+  const [note, setNote] = useState("");
+  const [template, setTemplate] = useState<Pick | null>(null);
+  const [dropped, setDropped] = useState<Set<string>>(new Set());
+  const [managerApproved, setManagerApproved] = useState(true);
+  const proposal = useCaseProposal(template?.id ?? null);
+  const openCase = useOpenCase();
+  const navigate = useNavigate();
+  const chosenPerson = mode === "listed" ? picked : null;
+  const ready = mode === "listed" ? !!picked : name.trim() !== "" && email.includes("@");
+  const items: ProposedInput[] = (proposal.data ?? [])
+    .filter((p) => !dropped.has(keyOf(p)))
+    .map((p) => ({
+      target: p.target,
+      entitlement_id: p.entitlement?.id ?? null,
+      system_id: p.system_id ?? null,
+      app_id: p.app_id ?? null,
+    }));
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!ready) return;
+    openCase.mutate(
+      {
+        kind: "joiner",
+        identity_id: chosenPerson?.id ?? null,
+        new_person: mode === "new" ? { display_name: name.trim(), email: email.trim(), manager_id: manager?.id ?? null } : null,
+        effective_at: start || null,
+        note: note || null,
+        manual_apps: [],
+        template_identity_id: template?.id ?? null,
+        items,
+        manager_approved: managerApproved,
+      },
+      { onSuccess: (c) => void navigate(casePath(c)) },
+    );
+  };
+  if (!open) {
+    return (
+      <p style={{ marginBottom: "1.5rem" }}>
+        <button onClick={() => setOpen(true)}>Open a joiner case</button>
+        <span className="muted"> before the start date, from a copy of a colleague.</span>
+      </p>
+    );
+  }
+  return (
+    <section className="panel" style={{ marginTop: 0, marginBottom: "1.5rem" }}>
+      <h3>Open a joiner case</h3>
+      <form className="form wide" onSubmit={submit}>
+        <div className="field">
+          <span className="label">Who is joining</span>
+          <div className="actions-inline" style={{ marginBottom: "0.5rem" }}>
+            <label className="inline"><input type="radio" checked={mode === "listed"} onChange={() => setMode("listed")} /> Already in the people source</label>
+            <label className="inline"><input type="radio" checked={mode === "new"} onChange={() => setMode("new")} /> Not in any source yet</label>
+          </div>
+          {mode === "listed" && (picked ? (
+            <p><b>{picked.name}</b> <button type="button" className="quiet" onClick={() => setPicked(null)}>Change</button></p>
+          ) : (
+            <PersonPicker onPick={(id, n) => setPicked({ id, name: n })} />
+          ))}
+          {mode === "new" && (
+            <div className="row">
+              <label>Name<input type="text" value={name} onChange={(e) => setName(e.target.value)} required /></label>
+              <label>Email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
+              <div className="field">
+                <span className="label">Manager</span>
+                {manager ? (
+                  <p><b>{manager.name}</b> <button type="button" className="quiet" onClick={() => setManager(null)}>Change</button></p>
+                ) : (
+                  <PersonPicker onPick={(id, n) => setManager({ id, name: n })} placeholder="Who they report to" />
+                )}
+              </div>
+              <span className="hint block">Whomay makes the person now and links their accounts by email as the sources show them.</span>
+            </div>
+          )}
+        </div>
+        <label>
+          Start date
+          <input type="date" value={start} onChange={(e) => setStart(e.target.value)} />
+        </label>
+        <label>
+          Note
+          <input type="text" value={note} onChange={(e) => setNote(e.target.value)} placeholder="The role, or anything the owners should know" />
+        </label>
+        <div className="field">
+          <span className="label">Copy the access of</span>
+          {template ? (
+            <p><b>{template.name}</b> <button type="button" className="quiet" onClick={() => { setTemplate(null); setDropped(new Set()); }}>Change</button></p>
+          ) : (
+            <PersonPicker onPick={(id, n) => setTemplate({ id, name: n })} placeholder="A colleague in the same role" exclude={picked ? [picked.id] : []} />
+          )}
+          {template && proposal.isPending && <Loading what="what they hold" />}
+          {template && proposal.data && proposal.data.length === 0 && (
+            <p className="muted">{template.name} holds nothing that leads to an app. Define apps over what they hold, or copy someone else.</p>
+          )}
+          {template && proposal.data && proposal.data.length > 0 && (
+            <>
+              <span className="hint block">Untick what this person does not need. Each entitlement opens a request for its owners; an account waits for the source to show it; a manual app is a step for its owner.</span>
+              <ul className="choices">
+                {proposal.data.map((p) => {
+                  const k = keyOf(p);
+                  return (
+                    <li key={k}>
+                      <label className="inline check">
+                        <input type="checkbox" checked={!dropped.has(k)} onChange={(e) => { const next = new Set(dropped); if (e.target.checked) next.delete(k); else next.add(k); setDropped(next); }} />{" "}
+                        {proposed(p)}
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
+        </div>
+        <label className="inline check">
+          <input type="checkbox" checked={managerApproved} onChange={(e) => setManagerApproved(e.target.checked)} /> The manager has approved this access; record it once on every request.
+        </label>
+        <div className="actions-inline">
+          <button type="submit" disabled={!ready || openCase.isPending}>{openCase.isPending ? "Opening…" : "Open the case"}</button>
+          <button type="button" className="quiet" onClick={() => setOpen(false)}>Cancel</button>
+          {openCase.isError && <span className="attention small">{openCase.error.message}</span>}
+        </div>
+      </form>
+    </section>
+  );
+}
+
 /** What an item is: a manual step, the account itself, or what the account holds. */
 export function what(i: CaseItem) {
   if (i.target === "app" && i.app) {
     return (
       <>
         {i.app.name} <span className="pill" title="No source shows this; a person confirms it">Manual</span>
+      </>
+    );
+  }
+  if (i.target === "account" && !i.account_id) {
+    return (
+      <>
+        An account in {i.system?.name ?? "a source"}
+        <ForApps apps={i.apps} />
       </>
     );
   }
@@ -300,7 +467,15 @@ export function ItemState({ i }: { i: CaseItem }) {
     return (
       <>
         <StatusPill status="waiting" />
-        <span className="muted small"> {i.action === "revoked" ? "revoke sent" : "removed by hand"}{i.acted_by && <> by {i.acted_by}</>} <TimeAgo at={i.acted_at} /></span>
+        <span className="muted small"> {i.action === "revoked" ? "revoke sent" : i.kind === "add" ? "done by hand" : "removed by hand"}{i.acted_by && <> by {i.acted_by}</>} <TimeAgo at={i.acted_at} /></span>
+      </>
+    );
+  }
+  if (i.kind === "add" && i.request_id) {
+    return (
+      <>
+        <StatusPill status={i.request_status === "pending" ? "pending" : i.request_status === "approved" ? "approved" : i.request_status === "denied" ? "denied" : "open"} />
+        <span className="muted small"> <Link to={`/workflows/requests/${i.request_id}`}>the request</Link>{i.request_status === "approved" && ", to be granted"}</span>
       </>
     );
   }
@@ -321,11 +496,14 @@ export function ItemActions({ i, admin, mine }: { i: CaseItem; admin: boolean; m
   if (!admin && !mine) return null;
   const busy = act.isPending || revoke.isPending;
   const manualStep = i.target === "app";
+  const adding = i.kind === "add";
+  const doneLabel = manualStep ? "Done" : adding ? (i.target === "account" ? "Account created" : "Granted by hand") : "Removed by hand";
+  const keepLabel = manualStep || adding ? "Not needed" : "Keep";
   if (keeping !== null) {
     return (
       <form className="actions-inline" onSubmit={(e) => { e.preventDefault(); act.mutate({ id: i.id, action: "kept", note: keeping }, { onSuccess: () => setKeeping(null) }); }}>
-        <input type="text" value={keeping} onChange={(e) => setKeeping(e.target.value)} placeholder={manualStep ? "Why it is not needed" : "Why it stays"} autoFocus required />
-        <button type="submit" disabled={busy}>{manualStep ? "Not needed" : "Keep it"}</button>
+        <input type="text" value={keeping} onChange={(e) => setKeeping(e.target.value)} placeholder={manualStep || adding ? "Why it is not needed" : "Why it stays"} autoFocus required />
+        <button type="submit" disabled={busy}>{manualStep || adding ? "Not needed" : "Keep it"}</button>
         <button type="button" className="quiet" onClick={() => setKeeping(null)}>Back</button>
       </form>
     );
@@ -335,15 +513,22 @@ export function ItemActions({ i, admin, mine }: { i: CaseItem; admin: boolean; m
       {admin && i.provisionable && (
         <button disabled={busy} onClick={() => revoke.mutate(i.id)}>{revoke.isPending ? "Revoking…" : "Revoke now"}</button>
       )}
-      <button className="quiet" disabled={busy} onClick={() => act.mutate({ id: i.id, action: "manual" })}>{manualStep ? "Done" : "Removed by hand"}</button>
-      <button className="quiet" disabled={busy} onClick={() => setKeeping("")}>{manualStep ? "Not needed" : "Keep"}</button>
+      <button className="quiet" disabled={busy} onClick={() => act.mutate({ id: i.id, action: "manual" })}>{doneLabel}</button>
+      <button className="quiet" disabled={busy} onClick={() => setKeeping("")}>{keepLabel}</button>
       {(act.isError || revoke.isError) && <span className="attention small">{(act.error ?? revoke.error)?.message}</span>}
     </span>
   );
 }
 
-/** How a case's person stands, for a leaver: gone, leaving on a day, or leaving. */
+/** How a case's person stands: leaving or gone, joining, away, moving. */
 export function leaving(c: Case) {
+  if (c.kind === "joiner") {
+    return c.effective_at ? <>starts on {c.effective_at}</> : <>is joining</>;
+  }
+  if (c.kind === "suspender") {
+    return c.effective_at ? <>is away from {c.effective_at}{c.until && <> until {c.until}</>}</> : <>is away</>;
+  }
+  if (c.kind === "mover") return <>is changing role</>;
   if (c.left_at) return <>left the people source <span title={absolute(c.left_at)}><TimeAgo at={c.left_at} /></span></>;
   if (c.effective_at) return <>leaves on {c.effective_at}</>;
   return <>is leaving</>;
@@ -364,7 +549,9 @@ function Mine({ user, kind }: { user: UserRow; kind: CaseKind }) {
     <section>
       <h2>Waiting on you</h2>
       <p className="muted" style={{ marginBottom: "0.75rem" }}>
-        Things you answer for that a leaver holds{admin && ", and things nobody owns"}. Remove them in the source and say so here, or keep them on purpose with a reason.
+        {kind === "joiner"
+          ? <>Things you answer for that a new starter is to get{admin && ", and things nobody owns"}. Set them up at the source and say so here, or mark them not needed.</>
+          : <>Things you answer for that a leaver holds{admin && ", and things nobody owns"}. Remove them in the source and say so here, or keep them on purpose with a reason.</>}
       </p>
       <TableWrap>
         <tbody>
@@ -383,7 +570,7 @@ function GroupRows({ caseId, items, admin, me }: { caseId: string; items: CaseIt
     <>
       <tr className="group">
         <td colSpan={3}>
-          <Link to={`/people/${p.id}`}>{p.display_name}</Link> is leaving; <Link to={casePath({ id: caseId })}>the case</Link> lists everything.
+          <Link to={`/people/${p.id}`}>{p.display_name}</Link> {items[0].case_kind === "joiner" ? "is joining" : items[0].case_kind === "suspender" ? "is away" : items[0].case_kind === "mover" ? "is changing role" : "is leaving"}; <Link to={casePath({ id: caseId })}>the case</Link> lists everything.
         </td>
       </tr>
       {items.map((i) => (
@@ -421,12 +608,19 @@ function Cases({ kind, status }: { kind: CaseKind; status: "open" | null }) {
   return (
     <TableWrap>
       <thead>
-        <tr><th>Person</th><th>Last day</th><th>Left</th><th>Still in</th><th style={{ width: "26%" }}>Progress</th><th>Status</th></tr>
+        <tr>
+          <th>Person</th>
+          <th>{kind === "joiner" ? "Starts" : kind === "suspender" ? "Away from" : "Last day"}</th>
+          <th>{kind === "joiner" ? "Copy of" : kind === "leaver" ? "Left" : "Until"}</th>
+          <th>{kind === "joiner" ? "To get in" : "Still in"}</th>
+          <th style={{ width: "26%" }}>Progress</th>
+          <th>Status</th>
+        </tr>
       </thead>
       <tbody>
         {q.data.length === 0 && (
           <EmptyRow cols={6}>
-            {status === "open" ? "No leaver holds anything whomay knows about." : "No leaver cases yet."}
+            {status === "open" ? `No open ${kindInfo(kind).title.toLowerCase()} cases.` : `No ${kindInfo(kind).title.toLowerCase()} cases yet.`}
           </EmptyRow>
         )}
         {q.data.map((c) => (
@@ -436,7 +630,13 @@ function Cases({ kind, status }: { kind: CaseKind; status: "open" | null }) {
               {c.person.title && <div className="muted small">{c.person.title}</div>}
             </td>
             <td className="when">{c.effective_at ?? <span className="muted">—</span>}</td>
-            <td className="when">{c.left_at ? <TimeAgo at={c.left_at} /> : <span className="muted">not yet</span>}</td>
+            <td className="when">
+              {kind === "joiner"
+                ? (c.template ? <Link to={`/people/${c.template.id}`}>{c.template.display_name}</Link> : <span className="muted">—</span>)
+                : kind === "leaver"
+                  ? (c.left_at ? <TimeAgo at={c.left_at} /> : <span className="muted">not yet</span>)
+                  : (c.until ?? <span className="muted">—</span>)}
+            </td>
             <td className="muted">{c.systems.length ? c.systems.join(", ") : "—"}</td>
             <td><CaseProgress c={c} /></td>
             <td>

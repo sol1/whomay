@@ -27,7 +27,7 @@ export function AppPage({ user }: { user: UserRow }) {
   const operator = canOperate(user);
   if (q.isPending) return <Loading what="app" />;
   if (q.isError) return <ErrorNotice error={q.error} />;
-  const { app, holders } = q.data;
+  const { app, holders, recorded } = q.data;
   const names = new Map(app.backings.map((b) => [b.id, b.kind === "source" ? `account in ${b.source.name}` : b.display_name]));
   return (
     <>
@@ -38,7 +38,7 @@ export function AppPage({ user }: { user: UserRow }) {
           <p className="subtitle">
             {app.description || "No description yet."}{" "}
             {app.backings.length === 0
-              ? <>A manual app: no source shows who holds it, so whomay only knows what workflows record.</>
+              ? <>A manual app: no source shows who holds it, so whomay knows only what cases record: {recorded.length.toLocaleString()} {recorded.length === 1 ? "person holds" : "people hold"} it.</>
               : app.gated
                 ? <>Gated by a network control. {app.people_both.toLocaleString()} {app.people_both === 1 ? "person" : "people"} can both log in and connect; {app.people_login_only.toLocaleString()} can log in but not connect; <b className={app.people_connect_only ? "attention" : ""}>{app.people_connect_only.toLocaleString()} can connect but {app.people_connect_only === 1 ? "has" : "have"} no login</b>.</>
                 : <>{app.holders.toLocaleString()} {app.holders === 1 ? "account holds" : "accounts hold"} it, {app.people.toLocaleString()} {app.people === 1 ? "person" : "people"}.</>}
@@ -77,7 +77,7 @@ export function AppPage({ user }: { user: UserRow }) {
           <tr><th>Person</th><th>Account</th><th>Source</th><th>Kind</th><th>Layer</th><th>Through</th></tr>
         </thead>
         <tbody>
-          {holders.length === 0 && <EmptyRow cols={6}>{app.backings.length === 0 ? "A manual app has no observed holders." : "Nobody holds this now."}</EmptyRow>}
+          {holders.length === 0 && <EmptyRow cols={6}>{app.backings.length === 0 ? "A manual app has no observed holders; the people cases have recorded are below." : "Nobody holds this now."}</EmptyRow>}
           {holders.map((h) => (
             <tr key={h.account_id}>
               <td>{h.person ? <Link to={`/people/${h.person.id}`}>{h.person.display_name}</Link> : <span className="attention">nobody matched</span>}</td>
@@ -90,6 +90,27 @@ export function AppPage({ user }: { user: UserRow }) {
           ))}
         </tbody>
       </TableWrap>
+
+      {(app.backings.length === 0 || recorded.length > 0) && (
+        <>
+          <h2>Recorded holders</h2>
+          <p className="muted">People a joiner or leaver case has recorded as holding this app, since no source can show it.</p>
+          <TableWrap>
+            <thead>
+              <tr><th>Person</th><th>Title</th></tr>
+            </thead>
+            <tbody>
+              {recorded.length === 0 && <EmptyRow cols={2}>Nobody recorded yet. A done joiner step records a holder; a done leaver step removes one.</EmptyRow>}
+              {recorded.map((p) => (
+                <tr key={p.id}>
+                  <td><Link to={`/people/${p.id}`}>{p.display_name}</Link></td>
+                  <td className="muted">{p.title ?? ""}</td>
+                </tr>
+              ))}
+            </tbody>
+          </TableWrap>
+        </>
+      )}
     </>
   );
 }

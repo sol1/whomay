@@ -364,6 +364,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cases/proposal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["case_proposal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cases/summary": {
         parameters: {
             query?: never;
@@ -1301,6 +1317,11 @@ export interface components {
         AppDetail: {
             app: components["schemas"]["AppRow"];
             holders: components["schemas"]["AppHolder"][];
+            /**
+             * @description People a case has recorded as holding it: the holders of an app no
+             *     source shows (ADR-0020).
+             */
+            recorded: components["schemas"]["PersonRef"][];
         };
         /** @description An app a person holds, and through which backings. */
         AppHeld: {
@@ -1397,6 +1418,12 @@ export interface components {
              * @description People who can log in but cannot connect.
              */
             people_login_only: number;
+            /**
+             * Format: int64
+             * @description People a case has recorded as holding the app, for an app no
+             *     source shows (ADR-0020).
+             */
+            recorded: number;
             slug: string;
             /** Format: date-time */
             updated_at: string;
@@ -1516,7 +1543,7 @@ export interface components {
         Case: {
             /**
              * Format: int64
-             * @description Items a sync has shown gone, or a person has done.
+             * @description Items a sync has shown settled, or a person has done.
              */
             cleared: number;
             close_note?: string | null;
@@ -1532,7 +1559,7 @@ export interface components {
             items: number;
             /**
              * Format: int64
-             * @description Items kept on purpose.
+             * @description Items kept on purpose, or not needed.
              */
             kept: number;
             kind: components["schemas"]["CaseKind"];
@@ -1555,8 +1582,9 @@ export interface components {
             person: components["schemas"]["PersonRef"];
             /** @description `open` or `closed`. */
             status: string;
-            /** @description Sources, and manual apps, the person still has something in. */
+            /** @description Sources, and manual apps, the case has something in. */
             systems: string[];
+            template?: components["schemas"]["PersonRef"] | null;
             /** @description A suspension's planned return, as `YYYY-MM-DD`. */
             until?: string | null;
             /**
@@ -1592,7 +1620,7 @@ export interface components {
             case_id: string;
             /** @description The workflow the case belongs to. */
             case_kind: components["schemas"]["CaseKind"];
-            /** @description A sync has shown it gone, or a person has done it. */
+            /** @description A sync has shown it settled, or a person has done it. */
             cleared: boolean;
             /** Format: date-time */
             cleared_at?: string | null;
@@ -1613,8 +1641,18 @@ export interface components {
              */
             provisionable: boolean;
             /**
+             * Format: uuid
+             * @description For an `add` on an entitlement: the access request carrying it.
+             */
+            request_id?: string | null;
+            /**
+             * @description That request's status: `pending`, `approved`, `denied`,
+             *     `fulfilled` or `cancelled`.
+             */
+            request_status?: string | null;
+            /**
              * Format: date-time
-             * @description When the account or grant was first seen; for a manual app, when
+             * @description When the account or grant was first seen; for anything else, when
              *     the case opened.
              */
             since: string;
@@ -1980,6 +2018,16 @@ export interface components {
             /** @description The control's own address for it, when it publishes one. */
             url?: string | null;
         };
+        /**
+         * @description A person no source lists yet, made for a joiner case (ADR-0020,
+         *     decision 2). Correlation adopts them by email when a source lists them.
+         */
+        NewPersonInput: {
+            display_name: string;
+            email: string;
+            /** Format: uuid */
+            manager_id?: string | null;
+        };
         Notification: {
             /** Format: int32 */
             attempts: number;
@@ -2008,15 +2056,31 @@ export interface components {
          */
         OidcAuthMethod: "basic" | "post";
         OpenCase: {
-            /** @description The last day, as `YYYY-MM-DD`. */
+            /** @description The last day or start date, as `YYYY-MM-DD`. */
             effective_at?: string | null;
-            /** Format: uuid */
-            identity_id: string;
-            /** @description Only `leaver` opens today. */
+            /**
+             * Format: uuid
+             * @description The person, when a source lists them.
+             */
+            identity_id?: string | null;
+            /** @description Joiner: what to add, as ticked from the proposal. */
+            items?: components["schemas"]["ProposedInput"][];
+            /** @description `leaver` or `joiner`; the others come later. */
             kind: components["schemas"]["CaseKind"];
-            /** @description Apps with no backing to list as steps a person confirms. */
+            /**
+             * @description Joiner: the manager has approved this access; recorded once on
+             *     every request the case opens.
+             */
+            manager_approved?: boolean;
+            /** @description Leaver: apps with no backing to list as steps a person confirms. */
             manual_apps?: string[];
+            new_person?: components["schemas"]["NewPersonInput"] | null;
             note?: string | null;
+            /**
+             * Format: uuid
+             * @description Joiner: the person whose access is copied.
+             */
+            template_identity_id?: string | null;
         };
         OrgChart: {
             /**
@@ -2226,6 +2290,40 @@ export interface components {
             since: string;
             /** @description Why whomay points at them. */
             why: string;
+        };
+        /**
+         * @description Something a case could list: what a template holds, or what a person
+         *     holds, in the shape of an item to be.
+         */
+        Proposed: {
+            app?: components["schemas"]["AppRef"] | null;
+            /**
+             * Format: uuid
+             * @description For a manual app: its id, to ask for it.
+             */
+            app_id?: string | null;
+            /** @description The apps this leads to. */
+            apps: components["schemas"]["AppRef"][];
+            entitlement?: components["schemas"]["EntitlementSummary"] | null;
+            system?: components["schemas"]["SystemRef"] | null;
+            /**
+             * Format: uuid
+             * @description For an account: the source's id, to ask for it.
+             */
+            system_id?: string | null;
+            target: components["schemas"]["Target"];
+            /** @description Where it came from, such as "held by Sam". */
+            why: string;
+        };
+        /** @description An item the operator asks for, from a proposal. */
+        ProposedInput: {
+            /** Format: uuid */
+            app_id?: string | null;
+            /** Format: uuid */
+            entitlement_id?: string | null;
+            /** Format: uuid */
+            system_id?: string | null;
+            target: components["schemas"]["Target"];
         };
         /** @description What deleting a system takes with it. */
         Removal: {
@@ -3387,7 +3485,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The case, filled with what the person holds now */
+            /** @description The case, filled: for a leaver, what the person holds now; for a joiner, what was ticked */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3396,7 +3494,7 @@ export interface operations {
                     "application/json": components["schemas"]["Case"];
                 };
             };
-            /** @description A kind that does not open yet, or a bad date */
+            /** @description A kind that does not open yet, a bad date, or no person */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -3405,7 +3503,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unknown person */
+            /** @description Unknown person or manager */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3567,6 +3665,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Prompt"][];
+                };
+            };
+        };
+    };
+    case_proposal: {
+        parameters: {
+            query: {
+                /** @description The person whose access to copy. */
+                template: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What a joiner case would list when copying the template: every entitlement, source account and manual app of theirs that leads to an app */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Proposed"][];
+                };
+            };
+            /** @description Unknown person */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

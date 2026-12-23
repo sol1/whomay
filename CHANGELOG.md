@@ -14,6 +14,16 @@ move forward.
   people source later drops the person, that attaches to the open case
   instead of opening a second. API: `/api/v1/cases…`; the
   `/api/v1/leavers…` routes stay as aliases for one release.
+- **Joiner cases, from a copy of a colleague.** An operator opens one
+  before the start date, for a person the people source lists or for one
+  it does not yet (whomay makes the person and adopts them by email when
+  a source lists them), and ticks what to copy from a colleague's
+  access. Each entitlement opens an access request for its owners, with
+  the manager's approval recorded once for the case; an account waits
+  for the source to show it; a manual app is a step for its owner. Items
+  clear when a sync shows the grant or account, and the case closes when
+  everything is in place. Doing a manual app's step records the person
+  as holding the app, so manual apps now have recorded holders.
 - **The front page is the work.** Search, then a tile per workflow
   (Joiner, Mover, Leaver, Suspender) and Reports with live counts, then
   what waits on you. The headline numbers moved to Reports. The top bar

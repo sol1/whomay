@@ -845,7 +845,7 @@
         },
         "responses": {
           "200": {
-            "description": "The case, filled with what the person holds now",
+            "description": "The case, filled: for a leaver, what the person holds now; for a joiner, what was ticked",
             "content": {
               "application/json": {
                 "schema": {
@@ -855,7 +855,7 @@
             }
           },
           "400": {
-            "description": "A kind that does not open yet, or a bad date",
+            "description": "A kind that does not open yet, a bad date, or no person",
             "content": {
               "application/json": {
                 "schema": {
@@ -865,7 +865,7 @@
             }
           },
           "404": {
-            "description": "Unknown person",
+            "description": "Unknown person or manager",
             "content": {
               "application/json": {
                 "schema": {
@@ -1070,6 +1070,51 @@
                   "items": {
                     "$ref": "#/components/schemas/Prompt"
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cases/proposal": {
+      "get": {
+        "tags": [
+          "cases"
+        ],
+        "operationId": "case_proposal",
+        "parameters": [
+          {
+            "name": "template",
+            "in": "query",
+            "description": "The person whose access to copy.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What a joiner case would list when copying the template: every entitlement, source account and manual app of theirs that leads to an app",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Proposed"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown person",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -4251,7 +4296,8 @@
         "description": "An app with everyone who holds it now.",
         "required": [
           "app",
-          "holders"
+          "holders",
+          "recorded"
         ],
         "properties": {
           "app": {
@@ -4262,6 +4308,13 @@
             "items": {
               "$ref": "#/components/schemas/AppHolder"
             }
+          },
+          "recorded": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PersonRef"
+            },
+            "description": "People a case has recorded as holding it: the holders of an app no\nsource shows (ADR-0020)."
           }
         }
       },
@@ -4412,6 +4465,7 @@
           "people_both",
           "people_connect_only",
           "people_login_only",
+          "recorded",
           "owners",
           "created_at",
           "updated_at"
@@ -4485,6 +4539,11 @@
             "type": "integer",
             "format": "int64",
             "description": "People who can log in but cannot connect."
+          },
+          "recorded": {
+            "type": "integer",
+            "format": "int64",
+            "description": "People a case has recorded as holding the app, for an app no\nsource shows (ADR-0020)."
           },
           "slug": {
             "type": "string"
@@ -4855,7 +4914,7 @@
           "cleared": {
             "type": "integer",
             "format": "int64",
-            "description": "Items a sync has shown gone, or a person has done."
+            "description": "Items a sync has shown settled, or a person has done."
           },
           "close_note": {
             "type": [
@@ -4895,7 +4954,7 @@
           "kept": {
             "type": "integer",
             "format": "int64",
-            "description": "Items kept on purpose."
+            "description": "Items kept on purpose, or not needed."
           },
           "kind": {
             "$ref": "#/components/schemas/CaseKind"
@@ -4943,7 +5002,18 @@
             "items": {
               "type": "string"
             },
-            "description": "Sources, and manual apps, the person still has something in."
+            "description": "Sources, and manual apps, the case has something in."
+          },
+          "template": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef",
+                "description": "For a joiner or mover: the person whose access was copied."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "until": {
             "type": [
@@ -5081,7 +5151,7 @@
           },
           "cleared": {
             "type": "boolean",
-            "description": "A sync has shown it gone, or a person has done it."
+            "description": "A sync has shown it settled, or a person has done it."
           },
           "cleared_at": {
             "type": [
@@ -5094,7 +5164,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/EntitlementSummary",
-                "description": "For grant items: what is held."
+                "description": "For grant and entitlement items: what is held or to be granted."
               },
               {
                 "type": "null"
@@ -5136,16 +5206,31 @@
             "type": "boolean",
             "description": "Whomay may revoke this itself: a grant in a source with\nprovisioning on."
           },
+          "request_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "For an `add` on an entitlement: the access request carrying it."
+          },
+          "request_status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "That request's status: `pending`, `approved`, `denied`,\n`fulfilled` or `cancelled`."
+          },
           "since": {
             "type": "string",
             "format": "date-time",
-            "description": "When the account or grant was first seen; for a manual app, when\nthe case opened."
+            "description": "When the account or grant was first seen; for anything else, when\nthe case opened."
           },
           "system": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/SystemRef",
-                "description": "The source the account or grant is in; none on a manual app."
+                "description": "The source the account, grant or entitlement is in; none on a\nmanual app."
               },
               {
                 "type": "null"
@@ -6139,6 +6224,29 @@
           }
         }
       },
+      "NewPersonInput": {
+        "type": "object",
+        "description": "A person no source lists yet, made for a joiner case (ADR-0020,\ndecision 2). Correlation adopts them by email when a source lists them.",
+        "required": [
+          "display_name",
+          "email"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "manager_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
       "Notification": {
         "type": "object",
         "required": [
@@ -6225,8 +6333,7 @@
       "OpenCase": {
         "type": "object",
         "required": [
-          "kind",
-          "identity_id"
+          "kind"
         ],
         "properties": {
           "effective_at": {
@@ -6234,15 +6341,30 @@
               "string",
               "null"
             ],
-            "description": "The last day, as `YYYY-MM-DD`."
+            "description": "The last day or start date, as `YYYY-MM-DD`."
           },
           "identity_id": {
-            "type": "string",
-            "format": "uuid"
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The person, when a source lists them."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProposedInput"
+            },
+            "description": "Joiner: what to add, as ticked from the proposal."
           },
           "kind": {
             "$ref": "#/components/schemas/CaseKind",
-            "description": "Only `leaver` opens today."
+            "description": "`leaver` or `joiner`; the others come later."
+          },
+          "manager_approved": {
+            "type": "boolean",
+            "description": "Joiner: the manager has approved this access; recorded once on\nevery request the case opens."
           },
           "manual_apps": {
             "type": "array",
@@ -6250,13 +6372,32 @@
               "type": "string",
               "format": "uuid"
             },
-            "description": "Apps with no backing to list as steps a person confirms."
+            "description": "Leaver: apps with no backing to list as steps a person confirms."
+          },
+          "new_person": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NewPersonInput",
+                "description": "For a joiner: the person to make, when no source lists them yet."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "note": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "template_identity_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Joiner: the person whose access is copied."
           }
         }
       },
@@ -6812,6 +6953,113 @@
           "why": {
             "type": "string",
             "description": "Why whomay points at them."
+          }
+        }
+      },
+      "Proposed": {
+        "type": "object",
+        "description": "Something a case could list: what a template holds, or what a person\nholds, in the shape of an item to be.",
+        "required": [
+          "target",
+          "apps",
+          "why"
+        ],
+        "properties": {
+          "app": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AppRef",
+                "description": "For a manual app: the app."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "app_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "For a manual app: its id, to ask for it."
+          },
+          "apps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppRef"
+            },
+            "description": "The apps this leads to."
+          },
+          "entitlement": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EntitlementSummary",
+                "description": "For an entitlement: what is to be granted."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "system": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SystemRef",
+                "description": "For an entitlement or an account: the source it is in."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "system_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "For an account: the source's id, to ask for it."
+          },
+          "target": {
+            "$ref": "#/components/schemas/Target"
+          },
+          "why": {
+            "type": "string",
+            "description": "Where it came from, such as \"held by Sam\"."
+          }
+        }
+      },
+      "ProposedInput": {
+        "type": "object",
+        "description": "An item the operator asks for, from a proposal.",
+        "required": [
+          "target"
+        ],
+        "properties": {
+          "app_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "entitlement_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "system_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "target": {
+            "$ref": "#/components/schemas/Target"
           }
         }
       },

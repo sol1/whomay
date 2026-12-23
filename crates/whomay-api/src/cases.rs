@@ -11,7 +11,8 @@ use time::Date;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 use whomay_db::cases::{
-    self, Case, CaseItem, CaseKind, ItemAction, KindSummary, NewCase, OpenError, Prompt,
+    self, Case, CaseItem, CaseKind, ItemAction, KindSummary, NewCase, NewPerson, OpenError, Opener,
+    Prompt, Proposed, ProposedInput,
 };
 
 use crate::auth::{CurrentUser, Operator};
@@ -62,17 +63,38 @@ pub async fn list_leavers(
     ))
 }
 
+/// A person no source lists yet, made for a joiner case (ADR-0020,
+/// decision 2). Correlation adopts them by email when a source lists them.
+#[derive(Deserialize, ToSchema)]
+pub struct NewPersonInput {
+    pub display_name: String,
+    pub email: String,
+    pub manager_id: Option<Uuid>,
+}
+
 #[derive(Deserialize, ToSchema)]
 pub struct OpenCase {
-    /// Only `leaver` opens today.
+    /// `leaver` or `joiner`; the others come later.
     pub kind: CaseKind,
-    pub identity_id: Uuid,
-    /// The last day, as `YYYY-MM-DD`.
+    /// The person, when a source lists them.
+    pub identity_id: Option<Uuid>,
+    /// For a joiner: the person to make, when no source lists them yet.
+    pub new_person: Option<NewPersonInput>,
+    /// The last day or start date, as `YYYY-MM-DD`.
     pub effective_at: Option<String>,
     pub note: Option<String>,
-    /// Apps with no backing to list as steps a person confirms.
+    /// Leaver: apps with no backing to list as steps a person confirms.
     #[serde(default)]
     pub manual_apps: Vec<Uuid>,
+    /// Joiner: the person whose access is copied.
+    pub template_identity_id: Option<Uuid>,
+    /// Joiner: what to add, as ticked from the proposal.
+    #[serde(default)]
+    pub items: Vec<ProposedInput>,
+    /// Joiner: the manager has approved this access; recorded once on
+    /// every request the case opens.
+    #[serde(default)]
+    pub manager_approved: bool,
 }
 
 #[utoipa::path(
@@ -80,9 +102,9 @@ pub struct OpenCase {
     path = "/api/v1/cases",
     request_body = OpenCase,
     responses(
-        (status = 200, description = "The case, filled with what the person holds now", body = Case),
-        (status = 400, description = "A kind that does not open yet, or a bad date", body = ErrorBody),
-        (status = 404, description = "Unknown person", body = ErrorBody),
+        (status = 200, description = "The case, filled: for a leaver, what the person holds now; for a joiner, what was ticked", body = Case),
+        (status = 400, description = "A kind that does not open yet, a bad date, or no person", body = ErrorBody),
+        (status = 404, description = "Unknown person or manager", body = ErrorBody),
         (status = 409, description = "The person already has an open case of that kind", body = ErrorBody),
     )
 )]
@@ -104,20 +126,84 @@ pub async fn open_case(
         .as_deref()
         .map(str::trim)
         .filter(|n| !n.is_empty());
+    let new_person = match &body.new_person {
+        Some(p) => {
+            let display_name = p.display_name.trim();
+            let email = p.email.trim();
+            if display_name.is_empty() || !email.contains('@') {
+                return Err(ApiError::BadRequest(
+                    "a new person needs a name and an email address".into(),
+                ));
+            }
+            Some(NewPerson {
+                display_name,
+                email,
+                manager_id: p.manager_id,
+            })
+        }
+        None => None,
+    };
     let new = NewCase {
         kind: body.kind,
         identity_id: body.identity_id,
+        new_person,
         effective_at,
         note,
         manual_apps: &body.manual_apps,
+        template_identity_id: body.template_identity_id,
+        items: &body.items,
+        manager_approved: body.manager_approved,
     };
-    match cases::open(pool, org(&state)?, new, op.0.id, &op.0.username).await {
+    let opener = Opener {
+        user_id: op.0.id,
+        username: &op.0.username,
+        identity_id: op.0.identity_id,
+    };
+    match cases::open(pool, org(&state)?, new, opener).await {
         Ok(case) => Ok(Json(case)),
-        Err(OpenError::NotYet) => Err(ApiError::BadRequest(OpenError::NotYet.to_string())),
+        Err(e @ (OpenError::NotYet | OpenError::NeedsPerson)) => {
+            Err(ApiError::BadRequest(e.to_string()))
+        }
         Err(OpenError::UnknownPerson) => Err(ApiError::NotFound("person".into())),
+        Err(OpenError::UnknownManager) => Err(ApiError::NotFound("manager".into())),
         Err(e @ OpenError::AlreadyOpen(_)) => Err(ApiError::Conflict(e.to_string())),
         Err(OpenError::Db(e)) => Err(e.into()),
     }
+}
+
+#[derive(Deserialize, IntoParams)]
+pub struct ProposalQuery {
+    /// The person whose access to copy.
+    pub template: Uuid,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/cases/proposal",
+    params(ProposalQuery),
+    responses(
+        (status = 200, description = "What a joiner case would list when copying the template: every entitlement, source account and manual app of theirs that leads to an app", body = Vec<Proposed>),
+        (status = 404, description = "Unknown person", body = ErrorBody),
+    )
+)]
+pub async fn case_proposal(
+    State(state): State<AppState>,
+    _op: Operator,
+    Query(q): Query<ProposalQuery>,
+) -> Result<Json<Vec<Proposed>>, ApiError> {
+    let pool = pool(&state)?;
+    let org_id = org(&state)?;
+    let known: bool = sqlx::query_scalar(
+        "select exists(select 1 from identity where id = $1 and org_id = $2 and upper_inf(validity))",
+    )
+    .bind(q.template)
+    .bind(org_id)
+    .fetch_one(pool)
+    .await?;
+    if !known {
+        return Err(ApiError::NotFound(format!("person {}", q.template)));
+    }
+    Ok(Json(cases::proposal(pool, org_id, q.template).await?))
 }
 
 #[utoipa::path(

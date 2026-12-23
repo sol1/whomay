@@ -942,6 +942,7 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         cases::my_case_items,
         cases::case_summary,
         cases::case_prompts,
+        cases::case_proposal,
         cases::case_detail,
         cases::close_case,
         cases::act_on_case_item,
@@ -1060,6 +1061,9 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         whomay_db::cases::Prompt,
         whomay_db::cases::KindSummary,
         cases::OpenCase,
+        cases::NewPersonInput,
+        whomay_db::cases::Proposed,
+        whomay_db::cases::ProposedInput,
         cases::CaseDetail,
         cases::CloseCase,
         cases::Act,
@@ -1195,6 +1199,7 @@ pub fn router(state: AppState, web_dir: Option<&FsPath>) -> Router {
         .route("/api/v1/cases/mine", get(cases::my_case_items))
         .route("/api/v1/cases/summary", get(cases::case_summary))
         .route("/api/v1/cases/prompts", get(cases::case_prompts))
+        .route("/api/v1/cases/proposal", get(cases::case_proposal))
         .route("/api/v1/cases/{id}", get(cases::case_detail))
         .route("/api/v1/cases/{id}/close", post(cases::close_case))
         .route("/api/v1/cases/{id}/revoke-all", post(cases::revoke_case))

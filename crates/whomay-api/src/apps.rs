@@ -84,6 +84,9 @@ pub async fn create_app(
 pub struct AppDetail {
     pub app: AppRow,
     pub holders: Vec<AppHolder>,
+    /// People a case has recorded as holding it: the holders of an app no
+    /// source shows (ADR-0020).
+    pub recorded: Vec<whomay_db::org::PersonRef>,
 }
 
 #[utoipa::path(
@@ -105,7 +108,12 @@ pub async fn app_detail(
         .await?
         .ok_or_else(|| ApiError::NotFound(format!("app {slug}")))?;
     let holders = apps::holders(pool, org, app.id).await?;
-    Ok(Json(AppDetail { app, holders }))
+    let recorded = apps::manual_holders(pool, app.id).await?;
+    Ok(Json(AppDetail {
+        app,
+        holders,
+        recorded,
+    }))
 }
 
 #[utoipa::path(

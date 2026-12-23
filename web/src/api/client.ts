@@ -37,6 +37,8 @@ export type ItemAction = Schemas["ItemAction"];
 export type CasePrompt = Schemas["Prompt"];
 export type KindSummary = Schemas["KindSummary"];
 export type OpenCase = Schemas["OpenCase"];
+export type Proposed = Schemas["Proposed"];
+export type ProposedInput = Schemas["ProposedInput"];
 export type ReportDef = Schemas["ReportDef"];
 export type Report = Schemas["Report"];
 export type UserRow = Schemas["UserRow"];
@@ -700,9 +702,19 @@ export function useCasePrompts(kind: CaseKind) {
   });
 }
 
+export function useCaseProposal(template: string | null) {
+  return useQuery({
+    queryKey: ["cases", "proposal", template],
+    queryFn: () => unwrap(api.GET("/api/v1/cases/proposal", { params: { query: { template: template ?? "" } } })),
+    enabled: !!template,
+  });
+}
+
 function invalidateCases(client: ReturnType<typeof useQueryClient>) {
   void client.invalidateQueries({ queryKey: ["cases"] });
   void client.invalidateQueries({ queryKey: ["people"] });
+  void client.invalidateQueries({ queryKey: ["requests"] });
+  void client.invalidateQueries({ queryKey: ["apps"] });
 }
 
 export function useOpenCase() {

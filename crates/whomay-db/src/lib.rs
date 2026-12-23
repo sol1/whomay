@@ -138,6 +138,7 @@ pub const MERGE_FOLLOWERS: &[(&str, &str)] = &[
     ("lifecycle_case", "identity_id"),
     ("lifecycle_case", "template_identity_id"),
     ("lifecycle_item", "assignee_id"),
+    ("app_holding", "identity_id"),
     ("notification", "to_identity_id"),
 ];
 pub mod users;

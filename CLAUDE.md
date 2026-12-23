@@ -32,7 +32,9 @@ workspace, PostgreSQL, web frontend. Pre-alpha.
   derived holders and suggestions), `org` (reporting lines, merge), `owners`,
   `reviews`, `requests`, `cases` (ADR-0020: lifecycle cases in
   `lifecycle_case` and `lifecycle_item`, kinds joiner, mover, leaver and
-  suspender; only the leaver opens today), `reports` (the fixed report
+  suspender; the leaver and the joiner open today; `cases::holdings`
+  turns what a person holds into proposals, `cases::open` takes the
+  ticked ones), `reports` (the fixed report
   list; CSV exports are audited), `users`, `queries`, `connectors` (the
   connector catalogue: built-in types in `builtin()`, an organisation's
   own in `connector_type`; a type names the `BATON_*` variables a

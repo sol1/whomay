@@ -21,9 +21,10 @@ export function CasePage({ user }: { user: UserRow }) {
   const open = c.status === "open";
   const revocable = items.filter((i) => !i.cleared && !i.action && i.provisionable).length;
   const steps = items.filter((i) => i.target === "app");
+  const adds = items.filter((i) => i.kind === "add" && i.target !== "app");
   const byAccount = new Map<string, CaseItem[]>();
   for (const i of items) {
-    if (i.target === "app" || !i.account_id) continue;
+    if (i.target === "app" || i.kind === "add" || !i.account_id) continue;
     const list = byAccount.get(i.account_id) ?? [];
     list.push(i);
     byAccount.set(i.account_id, list);
@@ -73,26 +74,54 @@ export function CasePage({ user }: { user: UserRow }) {
       )}
       {(revokeAll.isError || close.isError) && <div className="notice bad" style={{ marginBottom: "1rem" }}>{(revokeAll.error ?? close.error)?.message}</div>}
 
-      <h2>{c.left_at ? "What they still hold" : "What they hold"}</h2>
-      <p>
-        Each account, and every direct grant on it. Access through group membership goes when the membership does. An item clears when a sync shows it gone, whoever removed it.
-      </p>
-      <TableWrap>
-        <thead>
-          <tr><th>What</th><th>Who answers</th><th>Where it stands</th><th></th></tr>
-        </thead>
-        <tbody>
-          {byAccount.size === 0 && <tr className="empty"><td colSpan={4}>No account or grant whomay knows about.</td></tr>}
-          {[...byAccount.values()].map((group) => (
-            <AccountGroup key={group[0].account_id ?? group[0].id} items={group} admin={admin} me={me} open={open} />
-          ))}
-        </tbody>
-      </TableWrap>
+      {adds.length > 0 && (
+        <>
+          <h2>What they get</h2>
+          <p>
+            Each entitlement is carried by an access request its owners approve; whomay grants it where the source allows, else somebody does and records it here. An account waits for the source to show it. An item clears when a sync shows it in place.
+          </p>
+          <TableWrap>
+            <thead>
+              <tr><th>What</th><th>Who answers</th><th>Where it stands</th><th></th></tr>
+            </thead>
+            <tbody>
+              {adds.map((i) => (
+                <tr key={i.id}>
+                  <td>{what(i)}</td>
+                  <td>{i.assignee ? <Link to={`/people/${i.assignee.id}`}>{i.assignee.display_name}</Link> : <span className="muted">Operators (nobody owns this)</span>}</td>
+                  <td><ItemState i={i} /></td>
+                  <td className="num actions-col">{open && <ItemActions i={i} admin={admin} mine={!!i.assignee && i.assignee.id === me} />}</td>
+                </tr>
+              ))}
+            </tbody>
+          </TableWrap>
+        </>
+      )}
+
+      {(byAccount.size > 0 || c.kind === "leaver") && (
+        <>
+          <h2 style={{ marginTop: adds.length ? "2rem" : undefined }}>{c.left_at ? "What they still hold" : "What they hold"}</h2>
+          <p>
+            Each account, and every direct grant on it. Access through group membership goes when the membership does. An item clears when a sync shows it gone, whoever removed it.
+          </p>
+          <TableWrap>
+            <thead>
+              <tr><th>What</th><th>Who answers</th><th>Where it stands</th><th></th></tr>
+            </thead>
+            <tbody>
+              {byAccount.size === 0 && <tr className="empty"><td colSpan={4}>No account or grant whomay knows about.</td></tr>}
+              {[...byAccount.values()].map((group) => (
+                <AccountGroup key={group[0].account_id ?? group[0].id} items={group} admin={admin} me={me} open={open} />
+              ))}
+            </tbody>
+          </TableWrap>
+        </>
+      )}
 
       {steps.length > 0 && (
         <>
           <h2 style={{ marginTop: "2rem" }}>Steps to do by hand</h2>
-          <p>Apps no source shows. The app's owner does the step and records it here; nothing else can clear it.</p>
+          <p>Apps no source shows. The app's owner does the step and records it here; nothing else can clear it. Whomay then records the person as {c.kind === "leaver" ? "no longer holding" : "holding"} the app.</p>
           <TableWrap>
             <thead>
               <tr><th>Step</th><th>Who answers</th><th>Where it stands</th><th></th></tr>

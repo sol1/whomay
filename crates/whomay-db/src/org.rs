@@ -475,6 +475,17 @@ pub async fn merge_people(pool: &PgPool, duplicate: Uuid, into: Uuid) -> sqlx::R
     .bind(duplicate)
     .execute(&mut *tx)
     .await?;
+    // A manual app both hold: the duplicate's holding closes rather than
+    // moving onto the survivor's.
+    sqlx::query(
+        "update app_holding h set validity = tstzrange(lower(h.validity), now(), '[)')
+          where h.identity_id = $1 and upper_inf(h.validity)
+            and exists (select 1 from app_holding h2 where h2.identity_id = $2 and h2.app_id = h.app_id and upper_inf(h2.validity))",
+    )
+    .bind(duplicate)
+    .bind(into)
+    .execute(&mut *tx)
+    .await?;
     for (table, column) in crate::MERGE_FOLLOWERS {
         let sql = format!("update {table} set {column} = $2 where {column} = $1");
         sqlx::query(sqlx::AssertSqlSafe(sql))

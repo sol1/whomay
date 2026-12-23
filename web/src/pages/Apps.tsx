@@ -51,8 +51,8 @@ export function AppsTable() {
               {a.gated && <> <span className="pill" title="A network control decides who may reach it; the app page shows who can connect and who can log in">Gated</span></>}
               {a.backings.some((b) => !b.live) && <> <span className="pill warn" title="A backing points at something the source no longer shows">Stale backing</span></>}
             </td>
-            <td className="num">{a.holders.toLocaleString()}</td>
-            <td className="num">{a.people.toLocaleString()}</td>
+            <td className="num">{a.backings.length === 0 ? <span className="muted">—</span> : a.holders.toLocaleString()}</td>
+            <td className="num">{a.backings.length === 0 ? <span title="People cases have recorded as holding it">{a.recorded.toLocaleString()}</span> : a.people.toLocaleString()}</td>
             <td>
               {a.owners.length === 0
                 ? <span className="attention">nobody</span>

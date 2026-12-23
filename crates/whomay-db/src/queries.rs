@@ -1037,6 +1037,10 @@ pub async fn delete_system(
         format!(
             "update lifecycle_item set assignee_id = null where assignee_id in ({CREATED_PEOPLE})"
         ),
+        format!(
+            "update lifecycle_case set template_identity_id = null where template_identity_id in ({CREATED_PEOPLE})"
+        ),
+        format!("delete from app_holding where identity_id in ({CREATED_PEOPLE})"),
         format!("delete from lifecycle_case where identity_id in ({CREATED_PEOPLE})"),
         format!(
             "delete from review_item where account_id in ({SYSTEM_ACCOUNTS}) or grant_id in ({SYSTEM_GRANTS})"

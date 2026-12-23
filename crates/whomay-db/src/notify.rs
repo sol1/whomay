@@ -423,14 +423,16 @@ fn describe(purpose: &str, entitlement: String, resource: String, system: String
 }
 
 /// Case items not yet announced: each assignee hears about theirs, the
-/// operators about the ones nobody owns. Marks them notified.
+/// operators about the ones nobody owns. An item carried by an access
+/// request is announced by the request instead. Marks them notified.
 pub async fn case_items(pool: &PgPool, org_id: Uuid) -> sqlx::Result<usize> {
     let rows = sqlx::query(
-        "select li.case_id, li.assignee_id, p.display_name as person, count(*) as n,
-                array_agg(li.id) as ids, (c.left_at is not null) as gone, c.effective_at::text as last_day
+        "select li.case_id, li.assignee_id, c.kind, p.display_name as person, count(*) as n,
+                array_agg(li.id) as ids, (c.left_at is not null) as gone, c.effective_at::text as day
            from lifecycle_item li join lifecycle_case c on c.id = li.case_id join identity p on p.id = c.identity_id
-          where c.org_id = $1 and c.status = 'open' and c.kind = 'leaver' and li.notified_at is null and li.action is null
-          group by li.case_id, li.assignee_id, p.display_name, c.left_at, c.effective_at",
+          where c.org_id = $1 and c.status = 'open' and li.notified_at is null and li.action is null
+            and li.request_id is null
+          group by li.case_id, li.assignee_id, c.kind, p.display_name, c.left_at, c.effective_at",
     )
     .bind(org_id)
     .fetch_all(pool)
@@ -439,40 +441,75 @@ pub async fn case_items(pool: &PgPool, org_id: Uuid) -> sqlx::Result<usize> {
     for r in rows {
         let case_id: Uuid = r.get("case_id");
         let assignee: Option<Uuid> = r.get("assignee_id");
+        let kind: String = r.get("kind");
         let person: String = r.get("person");
         let n: i64 = r.get("n");
         let ids: Vec<Uuid> = r.get("ids");
         let gone: bool = r.get("gone");
-        let last_day: Option<String> = r.get("last_day");
-        let leaving = match (gone, last_day) {
-            (true, _) => format!("{person} has left"),
-            (false, Some(day)) => format!("{person} is leaving on {day}"),
-            (false, None) => format!("{person} is leaving"),
+        let day: Option<String> = r.get("day");
+        let things = plural(n, "thing", "things");
+        let (lead, yours, nobodys) = match kind.as_str() {
+            "joiner" => (
+                match &day {
+                    Some(d) => format!("{person} starts on {d}"),
+                    None => format!("{person} is joining"),
+                },
+                format!(
+                    "{things} you answer for are to be set up for them. Do it at the source and record it, or mark it not needed."
+                ),
+                format!(
+                    "{things} that nobody owns are to be set up for them. Operators do those, or mark them not needed."
+                ),
+            ),
+            "suspender" => (
+                match &day {
+                    Some(d) => format!("{person} is away from {d}"),
+                    None => format!("{person} is away"),
+                },
+                format!(
+                    "{things} you answer for are on the checklist. Do each step and record it here."
+                ),
+                format!("{things} that nobody owns are on the checklist for the operators."),
+            ),
+            "mover" => (
+                format!("{person} is changing role"),
+                format!(
+                    "{things} you answer for are to change. Record each as done, or keep it on purpose."
+                ),
+                format!("{things} that nobody owns are to change; operators decide those."),
+            ),
+            _ => (
+                match (gone, &day) {
+                    (true, _) => format!("{person} has left"),
+                    (false, Some(d)) => format!("{person} is leaving on {d}"),
+                    (false, None) => format!("{person} is leaving"),
+                },
+                format!(
+                    "and still holds {things} you answer for. Remove them at the source and record it, or keep them on purpose with a reason. Whomay revokes what it may when an operator asks."
+                ),
+                format!(
+                    "and still holds {things} that nobody owns. Operators decide those: remove them, have whomay revoke what it may, or keep them on purpose."
+                ),
+            ),
+        };
+        let subject = match kind.as_str() {
+            "joiner" => format!("{lead}: access to set up"),
+            "suspender" => format!("{lead}: a checklist for you"),
+            "mover" => format!("{lead}: access to change"),
+            _ => format!("{lead} and still holds access"),
         };
         let (to, body) = match assignee {
-            Some(id) => (
-                Recipient::Person(id),
-                format!(
-                    "{leaving}, and still holds {} you answer for. Remove them at the source and record it, or keep them on purpose with a reason. Whomay revokes what it may when an operator asks.",
-                    plural(n, "thing", "things")
-                ),
-            ),
-            None => (
-                Recipient::Admins,
-                format!(
-                    "{leaving}, and still holds {} that nobody owns. Operators decide those: remove them, have whomay revoke what it may, or keep them on purpose.",
-                    plural(n, "thing", "things")
-                ),
-            ),
+            Some(id) => (Recipient::Person(id), format!("{lead}, {yours}")),
+            None => (Recipient::Admins, format!("{lead}, {nobodys}")),
         };
         sent += enqueue(
             pool,
             org_id,
             to,
             &Message {
-                kind: "leaver_assigned",
+                kind: "case_assigned",
                 ref_id: Some(case_id),
-                subject: format!("{leaving} and still holds access"),
+                subject,
                 body,
                 path: Some(format!("/workflows/cases/{case_id}")),
             },

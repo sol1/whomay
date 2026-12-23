@@ -188,6 +188,9 @@ pub struct AppRow {
     pub people_connect_only: i64,
     /// People who can log in but cannot connect.
     pub people_login_only: i64,
+    /// People a case has recorded as holding the app, for an app no
+    /// source shows (ADR-0020).
+    pub recorded: i64,
     pub owners: Vec<PersonRef>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
@@ -474,11 +477,26 @@ async fn owners_of_org(
     Ok(out)
 }
 
+/// Open manual holdings per app.
+async fn recorded_of_org(pool: &PgPool, org_id: Uuid) -> sqlx::Result<BTreeMap<Uuid, i64>> {
+    let rows = sqlx::query(
+        "select app_id, count(*) as n from app_holding where org_id = $1 and upper_inf(validity) group by app_id",
+    )
+    .bind(org_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| (r.get::<Uuid, _>("app_id"), r.get::<i64, _>("n")))
+        .collect())
+}
+
 fn assemble(
     rows: &[sqlx::postgres::PgRow],
     reach: &Reach,
     backings: &mut BTreeMap<Uuid, Vec<BackingRow>>,
     owners: &mut BTreeMap<Uuid, Vec<PersonRef>>,
+    recorded: &BTreeMap<Uuid, i64>,
 ) -> Vec<AppRow> {
     rows.iter()
         .map(|r| {
@@ -502,6 +520,7 @@ fn assemble(
                 people_both: both,
                 people_connect_only: ar.connect_people.len() as i64 - both,
                 people_login_only: ar.login_people.len() as i64 - both,
+                recorded: recorded.get(&id).copied().unwrap_or(0),
                 backings,
                 owners: owners.remove(&id).unwrap_or_default(),
                 created_at: r.get("created_at"),
@@ -524,7 +543,14 @@ pub async fn list(pool: &PgPool, org_id: Uuid) -> sqlx::Result<Vec<AppRow>> {
     let reach = reach(pool, org_id).await?;
     let mut backings = backings_of_org(pool, org_id, &reach).await?;
     let mut owners = owners_of_org(pool, org_id).await?;
-    Ok(assemble(&rows, &reach, &mut backings, &mut owners))
+    let recorded = recorded_of_org(pool, org_id).await?;
+    Ok(assemble(
+        &rows,
+        &reach,
+        &mut backings,
+        &mut owners,
+        &recorded,
+    ))
 }
 
 /// One app by slug.
@@ -543,7 +569,24 @@ pub async fn by_slug(pool: &PgPool, org_id: Uuid, slug: &str) -> sqlx::Result<Op
     let reach = reach(pool, org_id).await?;
     let mut backings = backings_of_org(pool, org_id, &reach).await?;
     let mut owners = owners_of_org(pool, org_id).await?;
-    Ok(assemble(&rows, &reach, &mut backings, &mut owners).pop())
+    let recorded = recorded_of_org(pool, org_id).await?;
+    Ok(assemble(&rows, &reach, &mut backings, &mut owners, &recorded).pop())
+}
+
+/// People a case has recorded as holding the app now (ADR-0020): the
+/// holders of an app no source shows.
+pub async fn manual_holders(pool: &PgPool, app_id: Uuid) -> sqlx::Result<Vec<PersonRef>> {
+    let rows = sqlx::query(
+        "select p.id as p_id, p.display_name as p_display_name, p.primary_email as p_primary_email,
+                p.title as p_title, p.status::text as p_status
+           from app_holding h join identity p on p.id = h.identity_id
+          where h.app_id = $1 and upper_inf(h.validity)
+          order by p.display_name",
+    )
+    .bind(app_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.iter().map(|r| person_ref_from(r, "p_")).collect())
 }
 
 /// Whether the organisation already has an app with this name's slug,
@@ -987,6 +1030,30 @@ pub async fn held_by(pool: &PgPool, org_id: Uuid, identity_id: Uuid) -> sqlx::Re
             connect: network,
         });
     }
+    // Manual apps a case has recorded them holding.
+    let rows = sqlx::query(
+        "select ap.id, ap.slug, ap.name from app_holding h join application ap on ap.id = h.app_id
+          where h.identity_id = $2 and ap.org_id = $1 and upper_inf(h.validity) order by ap.name",
+    )
+    .bind(org_id)
+    .bind(identity_id)
+    .fetch_all(pool)
+    .await?;
+    for r in &rows {
+        let id: Uuid = r.get("id");
+        if out.iter().any(|h| h.id == id) {
+            continue;
+        }
+        out.push(AppHeld {
+            id,
+            slug: r.get("slug"),
+            name: r.get("name"),
+            via: vec!["recorded in a case".into()],
+            login: true,
+            connect: false,
+        });
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(out)
 }
 
