@@ -232,6 +232,11 @@ const ITEM_HELD: &str = "case
            and ag.entitlement_id = li.entitlement_id and ag.status = 'observed' and upper_inf(ag.validity))
     when li.kind = 'add' and li.target = 'account' then not exists (
         select 1 from account aa where aa.identity_id = c.identity_id and aa.system_id = li.system_id and upper_inf(aa.validity))
+    when li.kind = 'check' and li.target = 'grant' then li.action is distinct from 'manual' and upper_inf(g.validity)
+    when li.kind = 'disable' and li.target = 'account' then li.action is distinct from 'manual' and upper_inf(a.validity)
+         and coalesce(a.attrs->>'status', 'enabled') not in ('disabled', 'suspended', 'deleted')
+    when li.kind = 'check' and li.target = 'account' then li.action is distinct from 'manual' and upper_inf(a.validity)
+         and coalesce(a.attrs->>'status', 'enabled') in ('disabled', 'suspended')
     when li.target = 'grant' then upper_inf(g.validity)
     when li.target = 'account' then upper_inf(a.validity)
     else li.action is distinct from 'manual' end";
@@ -461,6 +466,8 @@ const ITEM_SELECT_TEMPLATE: &str = "
                 when li.kind = 'add' and li.target = 'account' then (
                     select min(lower(aa.validity)) from account aa
                      where aa.identity_id = c.identity_id and aa.system_id = li.system_id and upper_inf(aa.validity))
+                when li.kind in ('check', 'disable') and li.target in ('grant', 'account') then
+                    coalesce(case when li.action = 'manual' then li.acted_at end, upper(g.validity), upper(a.validity), a.recorded_at)
                 when li.target = 'grant' then upper(g.validity)
                 when li.target = 'account' then upper(a.validity)
                 else case when li.action = 'manual' then li.acted_at end end as cleared_at,
@@ -716,11 +723,29 @@ pub async fn close_case(
     Ok(n > 0)
 }
 
+/// For a mover: how a proposal stands against what the person holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Change {
+    /// The target has it, the person does not.
+    Add,
+    /// The person has it, the target does not: the owner keeps or removes.
+    Remove,
+    /// Both have it: nothing to do.
+    Keep,
+}
+
 /// Something a case could list: what a template holds, or what a person
 /// holds, in the shape of an item to be.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct Proposed {
     pub target: Target,
+    /// For a mover's diff: add, remove or keep.
+    pub change: Option<Change>,
+    /// When the person holds it: the grant, for a `remove`.
+    pub grant_id: Option<Uuid>,
+    /// When the person holds it: the account, for a `remove`.
+    pub account_id: Option<Uuid>,
     /// For an entitlement: what is to be granted.
     pub entitlement: Option<EntitlementSummary>,
     /// For an entitlement or an account: the source it is in.
@@ -753,9 +778,15 @@ impl Proposed {
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct ProposedInput {
     pub target: Target,
+    /// `add` (the default) or, for a mover, `remove`.
+    pub kind: Option<ItemKind>,
     pub entitlement_id: Option<Uuid>,
     pub system_id: Option<Uuid>,
     pub app_id: Option<Uuid>,
+    /// For a `remove`: the grant the person holds.
+    pub grant_id: Option<Uuid>,
+    /// For a `remove`: the account the person holds.
+    pub account_id: Option<Uuid>,
 }
 
 /// What a person holds now, as proposals: the direct grants that lead
@@ -770,17 +801,18 @@ pub async fn holdings(
 ) -> sqlx::Result<Vec<Proposed>> {
     let mut out = Vec::new();
     let sql = format!(
-        "with recursive rooted(account_id, entitlement_id, root_id, depth) as (
-            select g.principal_id, g.entitlement_id, g.entitlement_id, 0
+        "with recursive rooted(account_id, entitlement_id, root_id, grant_id, depth) as (
+            select g.principal_id, g.entitlement_id, g.entitlement_id, g.id, 0
               from access_grant g
               join account a on a.id = g.principal_id and g.principal_kind = 'account'
              where a.identity_id = $2 and upper_inf(a.validity) and g.status = 'observed' and upper_inf(g.validity)
             union
-            select rooted.account_id, g.entitlement_id, rooted.root_id, rooted.depth + 1
+            select rooted.account_id, g.entitlement_id, rooted.root_id, rooted.grant_id, rooted.depth + 1
               from access_grant g
               join rooted on g.principal_kind = 'entitlement' and g.principal_id = rooted.entitlement_id
              where g.status = 'observed' and upper_inf(g.validity) and rooted.depth < 8)
          select distinct on (re.id) re.id as entitlement_id, re.external_id as entitlement_external_id,
+                rooted.grant_id, rooted.account_id,
                 re.slug as entitlement_slug, re.display_name as entitlement_name, re.purpose::text as purpose,
                 rr.id as resource_id, rrt.slug as resource_type, rrt.traits as resource_traits,
                 rr.external_id as resource_external_id, rr.display_name as resource_name,
@@ -797,7 +829,7 @@ pub async fn holdings(
            join resource rr on rr.id = re.resource_id
            join resource_type rrt on rrt.id = rr.resource_type_id
            join system rs on rs.id = rr.system_id
-          order by re.id",
+          order by re.id, rooted.grant_id",
         apps = apps::apps_from_entitlement("re.id")
     );
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
@@ -808,6 +840,9 @@ pub async fn holdings(
     for r in &rows {
         out.push(Proposed {
             target: Target::Entitlement,
+            change: None,
+            grant_id: r.get("grant_id"),
+            account_id: r.get("account_id"),
             entitlement: Some(EntitlementSummary {
                 id: r.get("entitlement_id"),
                 external_id: r.get("entitlement_external_id"),
@@ -834,13 +869,13 @@ pub async fn holdings(
         });
     }
     let sql = format!(
-        "select distinct on (s.id) s.id as system_id, s.slug as system_slug, s.name as system_name, {apps} as apps
+        "select distinct on (s.id) s.id as system_id, s.slug as system_slug, s.name as system_name, a.id as account_id, {apps} as apps
            from account a
            join system s on s.id = a.system_id
            join application_backing b on b.kind = 'source' and b.system_id = s.id
            join application ap on ap.id = b.app_id and ap.org_id = $1
           where a.identity_id = $2 and upper_inf(a.validity)
-          order by s.id",
+          order by s.id, (a.classification = 'privileged'), a.id",
         apps = apps::apps_from_source("s.id")
     );
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
@@ -851,6 +886,9 @@ pub async fn holdings(
     for r in &rows {
         out.push(Proposed {
             target: Target::Account,
+            change: None,
+            grant_id: None,
+            account_id: r.get("account_id"),
             entitlement: None,
             system: Some(SystemRef {
                 slug: r.get("system_slug"),
@@ -879,6 +917,9 @@ pub async fn holdings(
         };
         out.push(Proposed {
             target: Target::App,
+            change: None,
+            grant_id: None,
+            account_id: None,
             entitlement: None,
             system: None,
             system_id: None,
@@ -924,6 +965,44 @@ pub async fn proposal(
         &format!("held by {name}"),
     )
     .await
+}
+
+/// A mover's diff: the target's proposals against what the person holds.
+/// What only the target has is an `add`; what only the person has is a
+/// `remove`, with the grant or account to take away; what both have is a
+/// `keep`, listed with no item.
+pub async fn diff(
+    pool: &PgPool,
+    org_id: Uuid,
+    identity_id: Uuid,
+    target: Vec<Proposed>,
+) -> sqlx::Result<Vec<Proposed>> {
+    let mine = holdings(pool, org_id, identity_id, "held now").await?;
+    let mut out: Vec<Proposed> = Vec::new();
+    for mut p in target {
+        p.change = Some(match mine.iter().find(|m| m.key() == p.key()) {
+            Some(m) => {
+                p.grant_id = m.grant_id;
+                p.account_id = m.account_id;
+                Change::Keep
+            }
+            None => Change::Add,
+        });
+        out.push(p);
+    }
+    for mut m in mine {
+        if out.iter().any(|p| p.key() == m.key()) {
+            continue;
+        }
+        m.change = Some(Change::Remove);
+        out.push(m);
+    }
+    out.sort_by_key(|p| match p.change {
+        Some(Change::Add) => 0,
+        Some(Change::Remove) => 1,
+        _ => 2,
+    });
+    Ok(out)
 }
 
 /// Whose peers: a person's (the others reporting to their manager), or
@@ -1016,6 +1095,8 @@ pub struct NewCase<'a> {
     pub new_person: Option<NewPerson<'a>>,
     /// The last day, start date or first day away.
     pub effective_at: Option<Date>,
+    /// Suspender: the planned return.
+    pub until: Option<Date>,
     pub note: Option<&'a str>,
     /// Leaver: manual apps (no backing) to list as `check` items.
     pub manual_apps: &'a [Uuid],
@@ -1028,12 +1109,15 @@ pub struct NewCase<'a> {
     /// Joiner: the manager's approval, recorded once for the case
     /// (decision 3).
     pub manager_approved: bool,
+    /// Joiner and mover: carry each `add` on an entitlement by an access
+    /// request. Off for a reinstatement, where the owners already agreed.
+    pub open_requests: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum OpenError {
-    #[error("mover and suspender cases come in a later release")]
-    NotYet,
+    #[error("the case is not an open suspension")]
+    NotASuspension,
     #[error("no such person")]
     UnknownPerson,
     #[error("say who the case is about: a person, or a name and email for one no source lists yet")]
@@ -1183,9 +1267,6 @@ pub async fn open(
     new: NewCase<'_>,
     by: Opener<'_>,
 ) -> Result<Case, OpenError> {
-    if !matches!(new.kind, CaseKind::Leaver | CaseKind::Joiner) {
-        return Err(OpenError::NotYet);
-    }
     let identity_id = match (new.identity_id, &new.new_person) {
         (Some(id), _) => {
             let known: bool = sqlx::query_scalar(
@@ -1218,14 +1299,15 @@ pub async fn open(
         return Err(OpenError::AlreadyOpen(new.kind.as_str()));
     }
     let id: Uuid = sqlx::query_scalar(
-        "insert into lifecycle_case (org_id, identity_id, kind, opened_by, effective_at, note, template_identity_id, bundle_id)
-         values ($1, $2, $3, $4, $5, $6, $7, $8) returning id",
+        "insert into lifecycle_case (org_id, identity_id, kind, opened_by, effective_at, until, note, template_identity_id, bundle_id)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id",
     )
     .bind(org_id)
     .bind(identity_id)
     .bind(new.kind.as_str())
     .bind(by.user_id)
     .bind(new.effective_at)
+    .bind(new.until)
     .bind(new.note)
     .bind(new.template_identity_id)
     .bind(new.bundle_id)
@@ -1252,8 +1334,14 @@ pub async fn open(
                 }
             }
         }
-        CaseKind::Joiner => {
+        CaseKind::Joiner | CaseKind::Mover => {
             for item in new.items {
+                if item.kind == Some(ItemKind::Remove) {
+                    if add_remove_item(&mut tx, id, item, identity_id, org_id).await? {
+                        listed += 1;
+                    }
+                    continue;
+                }
                 let added = match item.target {
                     Target::Entitlement => {
                         let Some(entitlement_id) = item.entitlement_id else {
@@ -1313,7 +1401,9 @@ pub async fn open(
                 }
             }
         }
-        _ => {}
+        CaseKind::Suspender => {
+            listed += fill_suspension_items(&mut tx, id, identity_id).await?;
+        }
     }
     crate::audit::record(
         &mut tx,
@@ -1337,13 +1427,282 @@ pub async fn open(
     .await?;
     tx.commit().await?;
 
-    if new.kind == CaseKind::Joiner {
+    if matches!(new.kind, CaseKind::Joiner | CaseKind::Mover) && new.open_requests {
         open_requests(pool, org_id, id, identity_id, &new, by).await?;
     }
     crate::notify::case_items(pool, org_id).await?;
     case(pool, id)
         .await?
         .ok_or(OpenError::Db(sqlx::Error::RowNotFound))
+}
+
+/// Lists for a mover what the person holds that the target lacks, as a
+/// `remove` the owner keeps or removes.
+async fn add_remove_item(
+    conn: &mut PgConnection,
+    case_id: Uuid,
+    item: &ProposedInput,
+    identity_id: Uuid,
+    org_id: Uuid,
+) -> sqlx::Result<bool> {
+    let n = match (item.target, item.grant_id, item.account_id) {
+        (Target::Entitlement | Target::Grant, Some(grant_id), _) => {
+            let sql = format!(
+                "insert into lifecycle_item (case_id, kind, target, account_id, grant_id, assignee_id)
+                 select $1, 'remove', 'grant', a.id, g.id, {owner}
+                   from access_grant g
+                   join account a on a.id = g.principal_id and g.principal_kind = 'account'
+                   join entitlement e on e.id = g.entitlement_id
+                   join resource r on r.id = e.resource_id
+                   join system s on s.id = r.system_id
+                  where g.id = $2 and a.identity_id = $3 and s.org_id = $4 and upper_inf(g.validity)
+                 on conflict do nothing",
+                owner = entitlement_assignee("$3")
+            );
+            sqlx::query(sqlx::AssertSqlSafe(sql))
+                .bind(case_id)
+                .bind(grant_id)
+                .bind(identity_id)
+                .bind(org_id)
+                .execute(conn)
+                .await?
+                .rows_affected()
+        }
+        (Target::Account, _, Some(account_id)) => {
+            let sql = format!(
+                "insert into lifecycle_item (case_id, kind, target, account_id, assignee_id)
+                 select $1, 'remove', 'account', a.id, {owner}
+                   from account a join system s on s.id = a.system_id
+                  where a.id = $2 and a.identity_id = $3 and s.org_id = $4 and upper_inf(a.validity)
+                 on conflict do nothing",
+                owner = owner_of("system", "a.system_id", "$3")
+            );
+            sqlx::query(sqlx::AssertSqlSafe(sql))
+                .bind(case_id)
+                .bind(account_id)
+                .bind(identity_id)
+                .bind(org_id)
+                .execute(conn)
+                .await?
+                .rows_affected()
+        }
+        (Target::App, _, _) => {
+            let Some(app_id) = item.app_id else {
+                return Ok(false);
+            };
+            // Taking a manual app away is a step for its owner.
+            let sql = format!(
+                "insert into lifecycle_item (case_id, kind, target, app_id, assignee_id)
+                 select $1, 'remove', 'app', ap.id, {owner}
+                   from application ap where ap.id = $2 and ap.org_id = $4
+                 on conflict do nothing",
+                owner = owner_of("app", "ap.id", "$3")
+            );
+            sqlx::query(sqlx::AssertSqlSafe(sql))
+                .bind(case_id)
+                .bind(app_id)
+                .bind(identity_id)
+                .bind(org_id)
+                .execute(conn)
+                .await?
+                .rows_affected()
+        }
+        _ => 0,
+    };
+    Ok(n > 0)
+}
+
+/// A suspension's checklist (ADR-0020, decision 6): cut what connects,
+/// as a `check` per connect-layer grant for whoever answers for it, and
+/// disable each account at its source, as a `disable` for the source's
+/// owner. Logins are left alone: that is what makes it not a leaver.
+async fn fill_suspension_items(
+    conn: &mut PgConnection,
+    case_id: Uuid,
+    identity_id: Uuid,
+) -> sqlx::Result<usize> {
+    let sql = format!(
+        "insert into lifecycle_item (case_id, kind, target, account_id, grant_id, assignee_id)
+         select $1, 'check', 'grant', a.id, g.id, {owner}
+           from account a
+           join access_grant g on g.principal_kind = 'account' and g.principal_id = a.id
+                               and upper_inf(g.validity) and g.status = 'observed'
+           join entitlement e on e.id = g.entitlement_id
+           join resource r on r.id = e.resource_id
+           join resource_type rt on rt.id = r.resource_type_id
+           join system s on s.id = r.system_id
+          where a.identity_id = $2 and upper_inf(a.validity) and rt.traits @> array['network']
+         on conflict do nothing",
+        owner = entitlement_assignee("$2")
+    );
+    let mut n = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(case_id)
+        .bind(identity_id)
+        .execute(&mut *conn)
+        .await?
+        .rows_affected() as usize;
+    let sql = format!(
+        "insert into lifecycle_item (case_id, kind, target, account_id, assignee_id)
+         select $1, 'disable', 'account', a.id, {owner}
+           from account a
+          where a.identity_id = $2 and upper_inf(a.validity)
+            and coalesce(a.attrs->>'status', 'enabled') not in ('disabled', 'suspended', 'deleted')
+         on conflict do nothing",
+        owner = owner_of("system", "a.system_id", "$2")
+    );
+    n += sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(case_id)
+        .bind(identity_id)
+        .execute(&mut *conn)
+        .await?
+        .rows_affected() as usize;
+    Ok(n)
+}
+
+/// The person is back: closes the suspension and opens the reverse
+/// checklist as a joiner-shaped case, an `add` per connect grant that was
+/// cut and a re-enable (`check` on the account) per account disabled.
+/// Returns the new case.
+pub async fn reinstate(
+    pool: &PgPool,
+    org_id: Uuid,
+    case_id: Uuid,
+    by: Opener<'_>,
+) -> Result<Case, OpenError> {
+    let suspension = case(pool, case_id)
+        .await?
+        .filter(|c| c.kind == CaseKind::Suspender && c.status == "open")
+        .ok_or(OpenError::NotASuspension)?;
+    let items = case_items(pool, case_id).await?;
+    let done: Vec<&CaseItem> = items
+        .iter()
+        .filter(|i| i.cleared || i.action == Some(ItemAction::Manual))
+        .collect();
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "update lifecycle_case set status = 'closed', closed_at = now(), closed_by = $2, close_note = 'back at work'
+          where id = $1 and status = 'open'",
+    )
+    .bind(case_id)
+    .bind(by.user_id)
+    .execute(&mut *tx)
+    .await?;
+    let id: Uuid = sqlx::query_scalar(
+        "insert into lifecycle_case (org_id, identity_id, kind, opened_by, effective_at, note)
+         values ($1, $2, 'joiner', $3, current_date, $4) returning id",
+    )
+    .bind(org_id)
+    .bind(suspension.person.id)
+    .bind(by.user_id)
+    .bind("back from leave; restoring what the suspension cut")
+    .fetch_one(&mut *tx)
+    .await?;
+    let mut listed = 0usize;
+    for i in done {
+        match (i.kind, i.target) {
+            (ItemKind::Check, Target::Grant) => {
+                let Some(e) = &i.entitlement else { continue };
+                let sql = format!(
+                    "insert into lifecycle_item (case_id, kind, target, entitlement_id, assignee_id)
+                     select $1, 'add', 'entitlement', e.id, {owner}
+                       from entitlement e
+                       join resource r on r.id = e.resource_id
+                       join system s on s.id = r.system_id
+                      where e.id = $2 and upper_inf(e.validity)
+                     on conflict do nothing",
+                    owner = entitlement_assignee("$3")
+                );
+                listed += sqlx::query(sqlx::AssertSqlSafe(sql))
+                    .bind(id)
+                    .bind(e.id)
+                    .bind(suspension.person.id)
+                    .execute(&mut *tx)
+                    .await?
+                    .rows_affected() as usize;
+            }
+            (ItemKind::Disable, Target::Account) => {
+                let Some(account_id) = i.account_id else {
+                    continue;
+                };
+                let sql = format!(
+                    "insert into lifecycle_item (case_id, kind, target, account_id, assignee_id)
+                     select $1, 'check', 'account', a.id, {owner}
+                       from account a where a.id = $2 and upper_inf(a.validity)
+                     on conflict do nothing",
+                    owner = owner_of("system", "a.system_id", "$3")
+                );
+                listed += sqlx::query(sqlx::AssertSqlSafe(sql))
+                    .bind(id)
+                    .bind(account_id)
+                    .bind(suspension.person.id)
+                    .execute(&mut *tx)
+                    .await?
+                    .rows_affected() as usize;
+            }
+            _ => {}
+        }
+    }
+    crate::audit::record(
+        &mut tx,
+        org_id,
+        crate::audit::Entry {
+            actor_kind: "user",
+            actor_id: by.username,
+            action: "case.reinstated",
+            subject_kind: "case",
+            subject_id: Some(case_id),
+            payload: serde_json::json!({ "person": suspension.person.id, "reverse_case": id, "items": listed }),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    crate::notify::case_items(pool, org_id).await?;
+    case(pool, id)
+        .await?
+        .ok_or(OpenError::Db(sqlx::Error::RowNotFound))
+}
+
+/// The person is not coming back: closes the suspension and opens a
+/// leaver case with today as the last day, filled with everything they
+/// hold. Returns the leaver case.
+pub async fn to_leaver(
+    pool: &PgPool,
+    org_id: Uuid,
+    case_id: Uuid,
+    by: Opener<'_>,
+) -> Result<Case, OpenError> {
+    let suspension = case(pool, case_id)
+        .await?
+        .filter(|c| c.kind == CaseKind::Suspender && c.status == "open")
+        .ok_or(OpenError::NotASuspension)?;
+    sqlx::query(
+        "update lifecycle_case set status = 'closed', closed_at = now(), closed_by = $2, close_note = 'not coming back'
+          where id = $1 and status = 'open'",
+    )
+    .bind(case_id)
+    .bind(by.user_id)
+    .execute(pool)
+    .await?;
+    open(
+        pool,
+        org_id,
+        NewCase {
+            kind: CaseKind::Leaver,
+            identity_id: Some(suspension.person.id),
+            new_person: None,
+            effective_at: Some(OffsetDateTime::now_utc().date()),
+            until: None,
+            note: Some("not coming back from leave"),
+            manual_apps: &[],
+            template_identity_id: None,
+            bundle_id: None,
+            items: &[],
+            manager_approved: false,
+            open_requests: false,
+        },
+        by,
+    )
+    .await
 }
 
 /// Opens an access request for every entitlement a joiner case lists,
@@ -1376,11 +1735,16 @@ async fn open_requests(
             .map(|b| format!("the bundle {}", b.name)),
         (None, None) => None,
     };
+    let what = if new.kind == CaseKind::Mover {
+        "Mover case"
+    } else {
+        "Joiner case"
+    };
     let justification = match (new.note, from) {
-        (Some(note), Some(f)) => format!("Joiner case, {f}: {note}"),
-        (Some(note), None) => format!("Joiner case: {note}"),
-        (None, Some(f)) => format!("Joiner case, {f}"),
-        (None, None) => "Joiner case".to_string(),
+        (Some(note), Some(f)) => format!("{what}, {f}: {note}"),
+        (Some(note), None) => format!("{what}: {note}"),
+        (None, Some(f)) => format!("{what}, {f}"),
+        (None, None) => what.to_string(),
     };
     let manager: Option<Uuid> = sqlx::query_scalar("select manager_id from identity where id = $1")
         .bind(identity_id)
@@ -1548,8 +1912,10 @@ pub async fn reconcile(pool: &PgPool, org_id: Uuid) -> sqlx::Result<ReconcileRep
     // nothing listed yet stays open for the operator to fill.
     let sql = format!(
         "update lifecycle_case c set status = 'closed', closed_at = now(),
-                close_note = case c.kind when 'joiner' then 'everything in place' else 'nothing left' end
-          where c.org_id = $1 and c.status = 'open'
+                close_note = case c.kind when 'joiner' then 'everything in place'
+                                         when 'mover' then 'the move is complete'
+                                         else 'nothing left' end
+          where c.org_id = $1 and c.status = 'open' and c.kind <> 'suspender'
             and exists (select 1 from lifecycle_item li where li.case_id = c.id)
             and not exists (select 1 from lifecycle_item li
                               left join account a on a.id = li.account_id

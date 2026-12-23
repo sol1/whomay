@@ -140,6 +140,7 @@ async fn leaver_cases() {
     leavers_are_tracked_to_zero(&pool, org_id).await;
     an_operator_opens_a_leaver_case_ahead_of_the_last_day(&pool, org_id).await;
     a_joiner_is_set_up_from_a_copy_of_a_colleague(&pool, org_id).await;
+    movers_and_suspensions(&pool, org_id).await;
 }
 
 async fn leavers_are_tracked_to_zero(pool: &sqlx::PgPool, org_id: Uuid) {
@@ -578,12 +579,14 @@ async fn ahead_scenario(
             identity_id: Some(bob),
             new_person: None,
             effective_at: Some(last_day),
+            until: None,
             note: Some("moving on"),
             manual_apps: &[vpn.id],
             template_identity_id: None,
             bundle_id: None,
             items: &[],
             manager_approved: false,
+            open_requests: true,
         },
         opener,
     )
@@ -632,24 +635,18 @@ async fn ahead_scenario(
         identity_id: Some(bob),
         new_person: None,
         effective_at: None,
+        until: None,
         note: None,
         manual_apps: &[],
         template_identity_id: None,
         bundle_id: None,
         items: &[],
         manager_approved: false,
+        open_requests: true,
     };
     assert!(matches!(
         leavers::open(&pool, org_id, again.clone(), opener).await,
         Err(OpenError::AlreadyOpen(_))
-    ));
-    let mover = NewCase {
-        kind: CaseKind::Mover,
-        ..again.clone()
-    };
-    assert!(matches!(
-        leavers::open(&pool, org_id, mover, opener).await,
-        Err(OpenError::NotYet)
     ));
     let nobody = NewCase {
         kind: CaseKind::Joiner,
@@ -874,9 +871,12 @@ async fn joiner_scenario(
         .iter()
         .map(|p| ProposedInput {
             target: Target::Entitlement,
+            kind: None,
             entitlement_id: p.entitlement.as_ref().map(|e| e.id),
             system_id: None,
             app_id: None,
+            grant_id: None,
+            account_id: None,
         })
         .collect();
     let start = time::Date::from_calendar_date(2030, time::Month::February, 3).unwrap();
@@ -898,12 +898,14 @@ async fn joiner_scenario(
                 manager_id: Some(carol),
             }),
             effective_at: Some(start),
+            until: None,
             note: Some("starts in support"),
             manual_apps: &[],
             template_identity_id: Some(bob),
             bundle_id: None,
             items: &items,
             manager_approved: true,
+            open_requests: true,
         },
         opener,
     )
@@ -1104,9 +1106,12 @@ async fn joiner_scenario(
         .iter()
         .map(|p| ProposedInput {
             target: Target::Entitlement,
+            kind: None,
             entitlement_id: p.entitlement.as_ref().map(|e| e.id),
             system_id: None,
             app_id: None,
+            grant_id: None,
+            account_id: None,
         })
         .collect();
     let from_bundle_case = leavers::open(
@@ -1117,12 +1122,14 @@ async fn joiner_scenario(
             identity_id: Some(alice),
             new_person: None,
             effective_at: None,
+            until: None,
             note: None,
             manual_apps: &[],
             template_identity_id: None,
             bundle_id: Some(bundle.id),
             items: &bundle_items,
             manager_approved: false,
+            open_requests: true,
         },
         opener,
     )
@@ -1158,6 +1165,328 @@ async fn joiner_scenario(
         .unwrap();
     assert!(after_delete.bundle.is_none());
     assert_eq!(after_delete.items, 2, "the case keeps its items");
+
+    whomay_db::apps::delete(&pool, org_id, app.id, &username)
+        .await
+        .unwrap();
+}
+
+/// ADR-0020: a mover is the diff against a target, adds through requests
+/// and removes to the owners; a suspension is a checklist, reinstated as
+/// the reverse checklist or converted to a leaver.
+async fn movers_and_suspensions(pool: &sqlx::PgPool, org_id: Uuid) {
+    let pool = pool.clone();
+    let run = Uuid::now_v7().simple().to_string();
+    let domain = format!("{run}.example.test");
+    let people_sys = make_system(&pool, org_id, format!("test-{run}-people"), true).await;
+    let apps_sys = make_system(&pool, org_id, format!("test-{run}-apps"), false).await;
+    let user = whomay_db::users::create_user(
+        &pool,
+        org_id,
+        &format!("test-{run}"),
+        "t",
+        "x",
+        whomay_db::users::Role::Operator,
+    )
+    .await
+    .unwrap();
+    let outcome = tokio::spawn(mover_scenario(
+        pool.clone(),
+        org_id,
+        people_sys.clone(),
+        apps_sys.clone(),
+        user.id,
+        user.username.clone(),
+        domain,
+    ))
+    .await;
+    cleanup(&pool, &[people_sys.id, apps_sys.id], user.id).await;
+    if let Err(e) = outcome {
+        std::panic::resume_unwind(e.into_panic());
+    }
+}
+
+async fn mover_scenario(
+    pool: sqlx::PgPool,
+    org_id: Uuid,
+    people_sys: whomay_db::queries::SystemRow,
+    apps_sys: whomay_db::queries::SystemRow,
+    user: Uuid,
+    username: String,
+    domain: String,
+) {
+    let sync = |system: Uuid, obs: Vec<Observation>| {
+        let pool = pool.clone();
+        async move {
+            whomay_sync::ingest::ingest(&pool, system, &obs)
+                .await
+                .unwrap();
+            whomay_sync::people::correlate(&pool, org_id).await.unwrap()
+        }
+    };
+    sync(people_sys.id, people(&domain, true)).await;
+    sync(apps_sys.id, apps(&domain, true)).await;
+    owners::derive_from_grants(&pool, org_id).await.unwrap();
+    let bob = person(&pool, &format!("bob@{domain}")).await;
+    let carol = person(&pool, &format!("carol@{domain}")).await;
+    owners::add_owner(
+        &pool,
+        OwnerSubject::System,
+        apps_sys.id,
+        carol,
+        OwnerSource::Manual,
+    )
+    .await
+    .unwrap();
+    let app = whomay_db::apps::create(
+        &pool,
+        org_id,
+        &whomay_db::apps::AppInput {
+            name: format!("Apollo {domain}"),
+            description: String::new(),
+            instructions: String::new(),
+        },
+        &username,
+    )
+    .await
+    .unwrap();
+    whomay_db::apps::add_backing(
+        &pool,
+        org_id,
+        app.id,
+        &whomay_db::apps::BackingInput {
+            kind: whomay_db::apps::BackingKind::Resource,
+            source: apps_sys.slug.clone(),
+            resource_external_id: Some("p1".into()),
+            entitlement_external_id: None,
+        },
+        &username,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let opener = Opener {
+        user_id: user,
+        username: &username,
+        identity_id: None,
+    };
+
+    // Bob moves into carol's role: her owner grant is to add, his editor
+    // and viewer are to go or be kept.
+    let target = leavers::proposal(&pool, org_id, carol).await.unwrap();
+    let diff = leavers::diff(&pool, org_id, bob, target).await.unwrap();
+    let adds: Vec<_> = diff
+        .iter()
+        .filter(|p| p.change == Some(leavers::Change::Add))
+        .collect();
+    let removes: Vec<_> = diff
+        .iter()
+        .filter(|p| p.change == Some(leavers::Change::Remove))
+        .collect();
+    assert_eq!(adds.len(), 1, "{diff:#?}");
+    assert_eq!(removes.len(), 2, "{diff:#?}");
+    assert!(removes.iter().all(|p| p.grant_id.is_some()), "{removes:#?}");
+    let items: Vec<ProposedInput> = diff
+        .iter()
+        .filter(|p| p.change != Some(leavers::Change::Keep))
+        .map(|p| ProposedInput {
+            target: p.target,
+            kind: Some(if p.change == Some(leavers::Change::Add) {
+                ItemKind::Add
+            } else {
+                ItemKind::Remove
+            }),
+            entitlement_id: p.entitlement.as_ref().map(|e| e.id),
+            system_id: p.system_id,
+            app_id: p.app_id,
+            grant_id: p.grant_id,
+            account_id: p.account_id,
+        })
+        .collect();
+    let mover = leavers::open(
+        &pool,
+        org_id,
+        NewCase {
+            kind: CaseKind::Mover,
+            identity_id: Some(bob),
+            new_person: None,
+            effective_at: None,
+            until: None,
+            note: Some("into carol's role"),
+            manual_apps: &[],
+            template_identity_id: Some(carol),
+            bundle_id: None,
+            items: &items,
+            manager_approved: false,
+            open_requests: true,
+        },
+        opener,
+    )
+    .await
+    .unwrap();
+    assert_eq!(mover.kind, CaseKind::Mover);
+    assert_eq!(mover.items, 3, "{mover:#?}");
+    let mover_items = leavers::case_items(&pool, mover.id).await.unwrap();
+    let add = mover_items
+        .iter()
+        .find(|i| i.kind == ItemKind::Add)
+        .unwrap();
+    assert_eq!(add.target, Target::Entitlement);
+    assert!(add.request_id.is_some());
+    assert_eq!(add.request_status.as_deref(), Some("pending"), "{add:#?}");
+    let removes: Vec<_> = mover_items
+        .iter()
+        .filter(|i| i.kind == ItemKind::Remove)
+        .collect();
+    assert_eq!(removes.len(), 2);
+    assert!(
+        removes
+            .iter()
+            .all(|i| i.target == Target::Grant && !i.cleared)
+    );
+    assert!(
+        removes
+            .iter()
+            .all(|i| i.assignee.as_ref().map(|p| p.id) == Some(carol)),
+        "{removes:#?}"
+    );
+    // Carol keeps one and the apps source drops the other.
+    let viewer = removes
+        .iter()
+        .find(|i| i.entitlement.as_ref().is_some_and(|e| e.slug == "viewer"))
+        .unwrap();
+    assert!(
+        leavers::act(
+            &pool,
+            viewer.id,
+            ItemAction::Kept,
+            Some("still useful"),
+            user,
+            Some(carol)
+        )
+        .await
+        .unwrap()
+    );
+    let mut without_editor = apps(&domain, true);
+    without_editor.retain(|o| match o {
+        Observation::Grant(g) => {
+            !(g.principal.external_id == "bob" && g.entitlement.slug == "editor")
+        }
+        _ => true,
+    });
+    sync(apps_sys.id, without_editor).await;
+    let mover = leavers::case(&pool, mover.id).await.unwrap().unwrap();
+    assert_eq!(mover.cleared, 1, "{mover:#?}");
+    assert_eq!(mover.kept, 1);
+    assert_eq!(mover.open, 1, "the add waits on its request");
+
+    // Carol goes on leave: a checklist, one disable per account. Nothing
+    // of hers connects, so no grant to cut.
+    let away = time::Date::from_calendar_date(2030, time::Month::March, 1).unwrap();
+    let back = time::Date::from_calendar_date(2030, time::Month::April, 1).unwrap();
+    let suspension = leavers::open(
+        &pool,
+        org_id,
+        NewCase {
+            kind: CaseKind::Suspender,
+            identity_id: Some(carol),
+            new_person: None,
+            effective_at: Some(away),
+            until: Some(back),
+            note: Some("long service leave"),
+            manual_apps: &[],
+            template_identity_id: None,
+            bundle_id: None,
+            items: &[],
+            manager_approved: false,
+            open_requests: false,
+        },
+        opener,
+    )
+    .await
+    .unwrap();
+    assert_eq!(suspension.kind, CaseKind::Suspender);
+    assert_eq!(suspension.until.as_deref(), Some("2030-04-01"));
+    let checklist = leavers::case_items(&pool, suspension.id).await.unwrap();
+    assert_eq!(checklist.len(), 2, "{checklist:#?}");
+    assert!(
+        checklist
+            .iter()
+            .all(|i| i.kind == ItemKind::Disable && i.target == Target::Account && !i.cleared),
+        "{checklist:#?}"
+    );
+    // The source owner disables the apps account; that is the clearing.
+    let apps_account = checklist
+        .iter()
+        .find(|i| i.system.as_ref().is_some_and(|s| s.slug == apps_sys.slug))
+        .unwrap();
+    assert!(
+        leavers::act(&pool, apps_account.id, ItemAction::Manual, None, user, None)
+            .await
+            .unwrap()
+    );
+    let done = leavers::item(&pool, apps_account.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(done.cleared, "{done:#?}");
+    // A suspension does not close itself when everything is done.
+    sync(people_sys.id, people(&domain, true)).await;
+    let still = leavers::case(&pool, suspension.id).await.unwrap().unwrap();
+    assert_eq!(still.status, "open");
+
+    // Carol is back: the reverse checklist re-enables what was disabled.
+    let reverse = leavers::reinstate(&pool, org_id, suspension.id, opener)
+        .await
+        .unwrap();
+    assert_eq!(reverse.kind, CaseKind::Joiner);
+    assert_eq!(reverse.person.id, carol);
+    let closed = leavers::case(&pool, suspension.id).await.unwrap().unwrap();
+    assert_eq!(closed.status, "closed");
+    assert_eq!(closed.close_note.as_deref(), Some("back at work"));
+    let reverse_items = leavers::case_items(&pool, reverse.id).await.unwrap();
+    assert_eq!(reverse_items.len(), 1, "{reverse_items:#?}");
+    assert_eq!(reverse_items[0].kind, ItemKind::Check);
+    assert_eq!(reverse_items[0].target, Target::Account);
+    assert_eq!(reverse_items[0].account_id, apps_account.account_id);
+    // Reinstating twice is refused.
+    assert!(matches!(
+        leavers::reinstate(&pool, org_id, suspension.id, opener).await,
+        Err(OpenError::NotASuspension)
+    ));
+
+    // Bob goes on leave and does not come back: the suspension becomes a
+    // leaver case for today.
+    let bob_away = leavers::open(
+        &pool,
+        org_id,
+        NewCase {
+            kind: CaseKind::Suspender,
+            identity_id: Some(bob),
+            new_person: None,
+            effective_at: Some(away),
+            until: None,
+            note: None,
+            manual_apps: &[],
+            template_identity_id: None,
+            bundle_id: None,
+            items: &[],
+            manager_approved: false,
+            open_requests: false,
+        },
+        opener,
+    )
+    .await
+    .unwrap();
+    let leaver = leavers::to_leaver(&pool, org_id, bob_away.id, opener)
+        .await
+        .unwrap();
+    assert_eq!(leaver.kind, CaseKind::Leaver);
+    assert_eq!(leaver.person.id, bob);
+    assert!(leaver.items >= 3, "{leaver:#?}");
+    assert_eq!(leaver.note.as_deref(), Some("not coming back from leave"));
+    let was = leavers::case(&pool, bob_away.id).await.unwrap().unwrap();
+    assert_eq!(was.close_note.as_deref(), Some("not coming back"));
 
     whomay_db::apps::delete(&pool, org_id, app.id, &username)
         .await

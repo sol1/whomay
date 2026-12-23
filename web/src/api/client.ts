@@ -713,11 +713,28 @@ export type ProposalSource =
   | { peers: string }
   | { under: string };
 
-export function useCaseProposal(source: ProposalSource | null) {
+export function useCaseProposal(source: ProposalSource | null, person: string | null = null) {
   return useQuery({
-    queryKey: ["cases", "proposal", source],
-    queryFn: () => unwrap(api.GET("/api/v1/cases/proposal", { params: { query: source ?? {} } })),
+    queryKey: ["cases", "proposal", source, person],
+    queryFn: () =>
+      unwrap(api.GET("/api/v1/cases/proposal", { params: { query: { ...(source ?? {}), ...(person ? { person } : {}) } } })),
     enabled: !!source,
+  });
+}
+
+export function useReinstate(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => unwrap(api.POST("/api/v1/cases/{id}/reinstate", { params: { path: { id } } })),
+    onSuccess: () => invalidateCases(client),
+  });
+}
+
+export function useSuspensionToLeaver(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => unwrap(api.POST("/api/v1/cases/{id}/leaver", { params: { path: { id } } })),
+    onSuccess: () => invalidateCases(client),
   });
 }
 

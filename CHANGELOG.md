@@ -38,6 +38,17 @@ move forward.
   JumpCloud as it does from Entra. The joiner tile points at people
   with a start date ahead, and the joiner form can start from what the
   new starter's peers hold, each line saying how many of them have it.
+- **Mover cases.** The difference between what someone holds and the
+  new role, copied from a colleague, a bundle or their new peers:
+  additions go through requests with the manager's approval recorded
+  once, removals to the owners who keep or remove, what both have is
+  left alone.
+- **Suspensions**, as a checklist for the owners (ADR-0020, decision
+  6): cut each connect-layer grant and disable each account at its
+  source; logins stay. A step clears when the person who did it records
+  it, or when a sync shows the grant gone or the account disabled. "Back
+  at work" closes the suspension and opens the reverse checklist as a
+  joiner-shaped case; "Not coming back" opens a leaver case for today.
 - **The front page is the work.** Search, then a tile per workflow
   (Joiner, Mover, Leaver, Suspender) and Reports with live counts, then
   what waits on you. The headline numbers moved to Reports. The top bar

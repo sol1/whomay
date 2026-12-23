@@ -949,6 +949,8 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         cases::act_on_case_item,
         cases::revoke_case_item,
         cases::revoke_case,
+        cases::reinstate_case,
+        cases::suspension_to_leaver,
         reports::list_reports,
         reports::get_report,
         bundles::list_bundles,
@@ -1073,6 +1075,7 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         cases::OpenCase,
         cases::NewPersonInput,
         whomay_db::cases::Proposed,
+        whomay_db::cases::Change,
         whomay_db::cases::ProposedInput,
         cases::CaseDetail,
         cases::CloseCase,
@@ -1222,6 +1225,11 @@ pub fn router(state: AppState, web_dir: Option<&FsPath>) -> Router {
         .route("/api/v1/cases/{id}", get(cases::case_detail))
         .route("/api/v1/cases/{id}/close", post(cases::close_case))
         .route("/api/v1/cases/{id}/revoke-all", post(cases::revoke_case))
+        .route("/api/v1/cases/{id}/reinstate", post(cases::reinstate_case))
+        .route(
+            "/api/v1/cases/{id}/leaver",
+            post(cases::suspension_to_leaver),
+        )
         .route(
             "/api/v1/cases/items/{id}/act",
             post(cases::act_on_case_item),

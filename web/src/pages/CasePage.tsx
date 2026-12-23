@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Link, useParams } from "react-router";
-import { canOperate, useCase, useCloseCase, useRevokeCase, type CaseItem, type UserRow } from "../api/client";
+import { Link, useNavigate, useParams } from "react-router";
+import { canOperate, useCase, useCloseCase, useReinstate, useRevokeCase, useSuspensionToLeaver, type CaseItem, type UserRow } from "../api/client";
 import { StatusPill } from "../components/StatusPill";
 import { TimeAgo } from "../components/TimeAgo";
 import { ErrorNotice, Loading, TableWrap } from "../components/Table";
@@ -11,7 +11,11 @@ export function CasePage({ user }: { user: UserRow }) {
   const q = useCase(id);
   const revokeAll = useRevokeCase(id);
   const close = useCloseCase(id);
+  const reinstate = useReinstate(id);
+  const toLeaver = useSuspensionToLeaver(id);
+  const navigate = useNavigate();
   const [closing, setClosing] = useState<string | null>(null);
+  const [askLeaver, setAskLeaver] = useState(false);
   if (q.isPending) return <Loading what="case" />;
   if (q.isError) return <ErrorNotice error={q.error} />;
   const { case: c, items } = q.data;
@@ -47,6 +51,22 @@ export function CasePage({ user }: { user: UserRow }) {
         </div>
         {admin && open && (
           <div className="actions-inline" style={{ alignItems: "flex-start" }}>
+            {c.kind === "suspender" && (
+              <>
+                <button disabled={reinstate.isPending} onClick={() => reinstate.mutate(undefined, { onSuccess: (r) => void navigate(`/workflows/cases/${r.id}`) })}>
+                  {reinstate.isPending ? "Reinstating…" : "Back at work"}
+                </button>
+                {askLeaver
+                  ? (
+                    <span className="actions-inline">
+                      <span className="muted small">Close this and open a leaver case for today?</span>
+                      <button className="danger" disabled={toLeaver.isPending} onClick={() => toLeaver.mutate(undefined, { onSuccess: (l) => void navigate(`/workflows/cases/${l.id}`) })}>Yes, not coming back</button>
+                      <button className="quiet" onClick={() => setAskLeaver(false)}>Back</button>
+                    </span>
+                  )
+                  : <button className="quiet" onClick={() => setAskLeaver(true)}>Not coming back</button>}
+              </>
+            )}
             {revocable > 0 && (
               <button disabled={revokeAll.isPending} onClick={() => revokeAll.mutate()}>
                 {revokeAll.isPending ? "Revoking…" : `Revoke ${revocable === 1 ? "the one grant" : `all ${revocable} grants`} whomay can`}
@@ -72,7 +92,7 @@ export function CasePage({ user }: { user: UserRow }) {
           The next sync shows what is gone.
         </div>
       )}
-      {(revokeAll.isError || close.isError) && <div className="notice bad" style={{ marginBottom: "1rem" }}>{(revokeAll.error ?? close.error)?.message}</div>}
+      {(revokeAll.isError || close.isError || reinstate.isError || toLeaver.isError) && <div className="notice bad" style={{ marginBottom: "1rem" }}>{(revokeAll.error ?? close.error ?? reinstate.error ?? toLeaver.error)?.message}</div>}
 
       {adds.length > 0 && (
         <>
@@ -100,9 +120,15 @@ export function CasePage({ user }: { user: UserRow }) {
 
       {(byAccount.size > 0 || c.kind === "leaver") && (
         <>
-          <h2 style={{ marginTop: adds.length ? "2rem" : undefined }}>{c.left_at ? "What they still hold" : "What they hold"}</h2>
+          <h2 style={{ marginTop: adds.length ? "2rem" : undefined }}>
+            {c.kind === "suspender" ? "The checklist" : c.kind === "mover" ? "What goes, or stays" : c.left_at ? "What they still hold" : "What they hold"}
+          </h2>
           <p>
-            Each account, and every direct grant on it. Access through group membership goes when the membership does. An item clears when a sync shows it gone, whoever removed it.
+            {c.kind === "suspender"
+              ? "Cut what connects and disable each account at its source; logins stay, which is what makes this not a leaver. A step clears when the person who did it records it, or when a sync shows the grant gone or the account disabled."
+              : c.kind === "mover"
+                ? "What the person holds that the new role does not call for. The owner keeps it on purpose or removes it; an item clears when a sync shows it gone."
+                : "Each account, and every direct grant on it. Access through group membership goes when the membership does. An item clears when a sync shows it gone, whoever removed it."}
           </p>
           <TableWrap>
             <thead>

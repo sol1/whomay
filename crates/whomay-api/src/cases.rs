@@ -74,14 +74,15 @@ pub struct NewPersonInput {
 
 #[derive(Deserialize, ToSchema)]
 pub struct OpenCase {
-    /// `leaver` or `joiner`; the others come later.
     pub kind: CaseKind,
     /// The person, when a source lists them.
     pub identity_id: Option<Uuid>,
     /// For a joiner: the person to make, when no source lists them yet.
     pub new_person: Option<NewPersonInput>,
-    /// The last day or start date, as `YYYY-MM-DD`.
+    /// The last day, start date or first day away, as `YYYY-MM-DD`.
     pub effective_at: Option<String>,
+    /// Suspender: the planned return, as `YYYY-MM-DD`.
+    pub until: Option<String>,
     pub note: Option<String>,
     /// Leaver: apps with no backing to list as steps a person confirms.
     #[serde(default)]
@@ -90,7 +91,8 @@ pub struct OpenCase {
     pub template_identity_id: Option<Uuid>,
     /// Joiner: the bundle it starts from.
     pub bundle_id: Option<Uuid>,
-    /// Joiner: what to add, as ticked from the proposal.
+    /// Joiner and mover: what to add (and for a mover, remove), as ticked
+    /// from the proposal.
     #[serde(default)]
     pub items: Vec<ProposedInput>,
     /// Joiner: the manager has approved this access; recorded once on
@@ -116,13 +118,8 @@ pub async fn open_case(
     Json(body): Json<OpenCase>,
 ) -> Result<Json<Case>, ApiError> {
     let pool = pool(&state)?;
-    let effective_at = match body.effective_at.as_deref().map(str::trim) {
-        None | Some("") => None,
-        Some(s) => Some(
-            Date::parse(s, time::macros::format_description!("[year]-[month]-[day]"))
-                .map_err(|_| ApiError::BadRequest("the date must be YYYY-MM-DD".into()))?,
-        ),
-    };
+    let effective_at = parse_day(body.effective_at.as_deref())?;
+    let until = parse_day(body.until.as_deref())?;
     let note = body
         .note
         .as_deref()
@@ -150,12 +147,14 @@ pub async fn open_case(
         identity_id: body.identity_id,
         new_person,
         effective_at,
+        until,
         note,
         manual_apps: &body.manual_apps,
         template_identity_id: body.template_identity_id,
         bundle_id: body.bundle_id,
         items: &body.items,
         manager_approved: body.manager_approved,
+        open_requests: true,
     };
     let opener = Opener {
         user_id: op.0.id,
@@ -164,7 +163,7 @@ pub async fn open_case(
     };
     match cases::open(pool, org(&state)?, new, opener).await {
         Ok(case) => Ok(Json(case)),
-        Err(e @ (OpenError::NotYet | OpenError::NeedsPerson)) => {
+        Err(e @ (OpenError::NeedsPerson | OpenError::NotASuspension)) => {
             Err(ApiError::BadRequest(e.to_string()))
         }
         Err(OpenError::UnknownPerson) => Err(ApiError::NotFound("person".into())),
@@ -174,8 +173,84 @@ pub async fn open_case(
     }
 }
 
+fn parse_day(s: Option<&str>) -> Result<Option<Date>, ApiError> {
+    match s.map(str::trim) {
+        None | Some("") => Ok(None),
+        Some(s) => Date::parse(s, time::macros::format_description!("[year]-[month]-[day]"))
+            .map(Some)
+            .map_err(|_| ApiError::BadRequest("the date must be YYYY-MM-DD".into())),
+    }
+}
+
+/// Closes an open suspension one way or the other.
+fn settle(e: OpenError) -> ApiError {
+    match e {
+        OpenError::NotASuspension | OpenError::NeedsPerson => ApiError::BadRequest(e.to_string()),
+        OpenError::UnknownPerson => ApiError::NotFound("person".into()),
+        OpenError::UnknownManager => ApiError::NotFound("manager".into()),
+        OpenError::AlreadyOpen(_) => ApiError::Conflict(e.to_string()),
+        OpenError::Db(e) => e.into(),
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/cases/{id}/reinstate",
+    params(("id" = Uuid, Path, description = "Suspension case id")),
+    responses(
+        (status = 200, description = "The suspension is closed; the reverse checklist, a joiner-shaped case, is returned", body = Case),
+        (status = 400, description = "Not an open suspension", body = ErrorBody),
+    )
+)]
+pub async fn reinstate_case(
+    State(state): State<AppState>,
+    op: Operator,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Case>, ApiError> {
+    let pool = pool(&state)?;
+    let opener = Opener {
+        user_id: op.0.id,
+        username: &op.0.username,
+        identity_id: op.0.identity_id,
+    };
+    cases::reinstate(pool, org(&state)?, id, opener)
+        .await
+        .map(Json)
+        .map_err(settle)
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/cases/{id}/leaver",
+    params(("id" = Uuid, Path, description = "Suspension case id")),
+    responses(
+        (status = 200, description = "The suspension is closed as not coming back; the leaver case opened for today is returned", body = Case),
+        (status = 400, description = "Not an open suspension", body = ErrorBody),
+        (status = 409, description = "The person already has an open leaver case", body = ErrorBody),
+    )
+)]
+pub async fn suspension_to_leaver(
+    State(state): State<AppState>,
+    op: Operator,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Case>, ApiError> {
+    let pool = pool(&state)?;
+    let opener = Opener {
+        user_id: op.0.id,
+        username: &op.0.username,
+        identity_id: op.0.identity_id,
+    };
+    cases::to_leaver(pool, org(&state)?, id, opener)
+        .await
+        .map(Json)
+        .map_err(settle)
+}
+
 #[derive(Deserialize, IntoParams)]
 pub struct ProposalQuery {
+    /// For a mover: the person whose access the target is set against;
+    /// each line then says add, remove or keep.
+    pub person: Option<Uuid>,
     /// The person whose access to copy.
     pub template: Option<Uuid>,
     /// Or the bundle to start from.
@@ -203,7 +278,7 @@ pub async fn case_proposal(
 ) -> Result<Json<Vec<Proposed>>, ApiError> {
     let pool = pool(&state)?;
     let org_id = org(&state)?;
-    if let Some(template) = q.template {
+    let target = if let Some(template) = q.template {
         let known: bool = sqlx::query_scalar(
             "select exists(select 1 from identity where id = $1 and org_id = $2 and upper_inf(validity))",
         )
@@ -214,27 +289,25 @@ pub async fn case_proposal(
         if !known {
             return Err(ApiError::NotFound(format!("person {template}")));
         }
-        return Ok(Json(cases::proposal(pool, org_id, template).await?));
-    }
-    if let Some(bundle) = q.bundle {
-        return cases::proposal_from_bundle(pool, org_id, bundle)
+        cases::proposal(pool, org_id, template).await?
+    } else if let Some(bundle) = q.bundle {
+        cases::proposal_from_bundle(pool, org_id, bundle)
             .await?
-            .map(Json)
-            .ok_or_else(|| ApiError::NotFound(format!("bundle {bundle}")));
-    }
-    if let Some(person) = q.peers {
-        return Ok(Json(
-            cases::peer_proposal(pool, org_id, Peers::Of(person)).await?,
+            .ok_or_else(|| ApiError::NotFound(format!("bundle {bundle}")))?
+    } else if let Some(person) = q.peers {
+        cases::peer_proposal(pool, org_id, Peers::Of(person)).await?
+    } else if let Some(manager) = q.under {
+        cases::peer_proposal(pool, org_id, Peers::Under(manager)).await?
+    } else {
+        return Err(ApiError::BadRequest(
+            "say whose access to copy, which bundle to start from, or whose peers to look at"
+                .into(),
         ));
+    };
+    match q.person {
+        Some(person) => Ok(Json(cases::diff(pool, org_id, person, target).await?)),
+        None => Ok(Json(target)),
     }
-    if let Some(manager) = q.under {
-        return Ok(Json(
-            cases::peer_proposal(pool, org_id, Peers::Under(manager)).await?,
-        ));
-    }
-    Err(ApiError::BadRequest(
-        "say whose access to copy, which bundle to start from, or whose peers to look at".into(),
-    ))
 }
 
 #[utoipa::path(

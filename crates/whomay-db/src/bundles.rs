@@ -633,6 +633,9 @@ pub async fn proposal(
                     continue;
                 }
                 out.push(Proposed {
+                    change: None,
+                    grant_id: None,
+                    account_id: None,
                     target: Target::Entitlement,
                     entitlement: Some(EntitlementSummary {
                         id: entitlement_id,
@@ -669,6 +672,9 @@ pub async fn proposal(
                     continue;
                 }
                 out.push(Proposed {
+                    change: None,
+                    grant_id: None,
+                    account_id: None,
                     target: Target::Account,
                     entitlement: None,
                     system: item.system.clone(),
@@ -681,6 +687,9 @@ pub async fn proposal(
             }
             Target::App => {
                 out.push(Proposed {
+                    change: None,
+                    grant_id: None,
+                    account_id: None,
                     target: Target::App,
                     entitlement: None,
                     system: None,

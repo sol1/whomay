@@ -524,6 +524,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cases/{id}/leaver": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["suspension_to_leaver"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{id}/reinstate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reinstate_case"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cases/{id}/revoke-all": {
         parameters: {
             query?: never;
@@ -1841,6 +1873,11 @@ export interface components {
          * @enum {string}
          */
         CaseKind: "joiner" | "mover" | "leaver" | "suspender";
+        /**
+         * @description For a mover: how a proposal stands against what the person holds.
+         * @enum {string}
+         */
+        Change: "add" | "remove" | "keep";
         ChangePassword: {
             current_password: string;
             new_password: string;
@@ -2254,16 +2291,18 @@ export interface components {
              * @description Joiner: the bundle it starts from.
              */
             bundle_id?: string | null;
-            /** @description The last day or start date, as `YYYY-MM-DD`. */
+            /** @description The last day, start date or first day away, as `YYYY-MM-DD`. */
             effective_at?: string | null;
             /**
              * Format: uuid
              * @description The person, when a source lists them.
              */
             identity_id?: string | null;
-            /** @description Joiner: what to add, as ticked from the proposal. */
+            /**
+             * @description Joiner and mover: what to add (and for a mover, remove), as ticked
+             *     from the proposal.
+             */
             items?: components["schemas"]["ProposedInput"][];
-            /** @description `leaver` or `joiner`; the others come later. */
             kind: components["schemas"]["CaseKind"];
             /**
              * @description Joiner: the manager has approved this access; recorded once on
@@ -2279,6 +2318,8 @@ export interface components {
              * @description Joiner: the person whose access is copied.
              */
             template_identity_id?: string | null;
+            /** @description Suspender: the planned return, as `YYYY-MM-DD`. */
+            until?: string | null;
         };
         OrgChart: {
             /**
@@ -2496,6 +2537,11 @@ export interface components {
          *     holds, in the shape of an item to be.
          */
         Proposed: {
+            /**
+             * Format: uuid
+             * @description When the person holds it: the account, for a `remove`.
+             */
+            account_id?: string | null;
             app?: components["schemas"]["AppRef"] | null;
             /**
              * Format: uuid
@@ -2504,7 +2550,13 @@ export interface components {
             app_id?: string | null;
             /** @description The apps this leads to. */
             apps: components["schemas"]["AppRef"][];
+            change?: components["schemas"]["Change"] | null;
             entitlement?: components["schemas"]["EntitlementSummary"] | null;
+            /**
+             * Format: uuid
+             * @description When the person holds it: the grant, for a `remove`.
+             */
+            grant_id?: string | null;
             system?: components["schemas"]["SystemRef"] | null;
             /**
              * Format: uuid
@@ -2517,10 +2569,21 @@ export interface components {
         };
         /** @description An item the operator asks for, from a proposal. */
         ProposedInput: {
+            /**
+             * Format: uuid
+             * @description For a `remove`: the account the person holds.
+             */
+            account_id?: string | null;
             /** Format: uuid */
             app_id?: string | null;
             /** Format: uuid */
             entitlement_id?: string | null;
+            /**
+             * Format: uuid
+             * @description For a `remove`: the grant the person holds.
+             */
+            grant_id?: string | null;
+            kind?: components["schemas"]["ItemKind"] | null;
             /** Format: uuid */
             system_id?: string | null;
             target: components["schemas"]["Target"];
@@ -4207,6 +4270,11 @@ export interface operations {
     case_proposal: {
         parameters: {
             query?: {
+                /**
+                 * @description For a mover: the person whose access the target is set against;
+                 *     each line then says add, remove or keep.
+                 */
+                person?: string | null;
                 /** @description The person whose access to copy. */
                 template?: string | null;
                 /** @description Or the bundle to start from. */
@@ -4330,6 +4398,79 @@ export interface operations {
             };
             /** @description Unknown or already closed case */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    suspension_to_leaver: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Suspension case id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The suspension is closed as not coming back; the leaver case opened for today is returned */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Case"];
+                };
+            };
+            /** @description Not an open suspension */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The person already has an open leaver case */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    reinstate_case: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Suspension case id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The suspension is closed; the reverse checklist, a joiner-shaped case, is returned */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Case"];
+                };
+            };
+            /** @description Not an open suspension */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };

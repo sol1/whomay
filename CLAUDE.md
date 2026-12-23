@@ -36,9 +36,11 @@ workspace, PostgreSQL, web frontend. Pre-alpha.
   derived holders and suggestions), `org` (reporting lines, merge), `owners`,
   `reviews`, `requests`, `cases` (ADR-0020: lifecycle cases in
   `lifecycle_case` and `lifecycle_item`, kinds joiner, mover, leaver and
-  suspender; the leaver and the joiner open today; `cases::holdings`
-  turns what a person holds into proposals, `cases::open` takes the
-  ticked ones), `bundles` (ADR-0020: named sets of apps, lines by
+  suspender, all opened by operators; `cases::holdings` turns what a
+  person holds into proposals, `cases::diff` sets a target against
+  them for a mover, `cases::open` takes the ticked ones and fills a
+  suspension's checklist; `reinstate` and `to_leaver` settle a
+  suspension), `bundles` (ADR-0020: named sets of apps, lines by
   external id like backings; `bundles::proposal` and
   `bundles::save_from_person`), `reports` (the fixed report
   list; CSV exports are audited), `users`, `queries`, `connectors` (the
