@@ -10,7 +10,9 @@ The first release with the whole shape in it: sources and apps, people
 and owners, the four lifecycle workflows as cases, reviews, requests
 and reports. In daily use at Sol1 against JumpCloud, Microsoft Entra ID
 and Slack. From here the console and the API grow between minor
-versions; migrations only ever move forward.
+versions; migrations only ever move forward. Thanks to Clayton Chin
+Quan for his input and inspiration, and to Mick from The Confluencial
+for his funny TikToks.
 
 - **Lifecycle cases** (ADR-0020). Leaver cases become one kind of
   lifecycle case, in tables that will also hold joiner, mover and

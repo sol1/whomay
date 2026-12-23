@@ -19,7 +19,7 @@ requests and reports. It is young, so expect the console and the API to
 grow between minor versions. Migrations only ever move forward, and a
 newer image always upgrades an older database.
 
-![The front page of the console: search, a tile per workflow, and what waits on you](docs/screenshots/home.png)
+![The front page of the console: search, a tile per workflow, and what waits on you](docs/screenshots/home-top.png)
 
 ## What it does
 
@@ -224,6 +224,12 @@ migrations/              plain SQL, applied by the server on start
 web/                     the console: TypeScript, React, Vite
 docs/                    decisions, research, guides
 ```
+
+## Thanks
+
+Clayton Chin Quan, for his input and inspiration. Mick from
+[The Confluencial](https://www.tiktok.com/@the.confluencial), for his
+funny TikToks, one of which became the joiner case.
 
 ## Licence
 

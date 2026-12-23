@@ -1,8 +1,9 @@
 # Joiner cases: sort out a new starter's access before day one
 
 A proposal written outside the repository on 2026-12-23 and brought in
-verbatim; ADR-0020's joiner section follows it. Inspired by
-@the.confluencial's "Pitching employee onboarding".
+verbatim; ADR-0020's joiner section follows it. Inspired by "Pitching
+employee onboarding" by Mick from The Confluencial (@the.confluencial
+on TikTok), with thanks.
 
 ## Problem
 
