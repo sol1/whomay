@@ -3,6 +3,10 @@
 #   docker compose pull && docker compose up -d     # the published image
 #   docker compose up --build -d                    # or build it from this checkout
 #
+# This file works on its own, without the repository: fetch it into an
+# empty directory, pull, and up. Pull first; without the source beside
+# it there is nothing to build.
+#
 # WHOMAY_PORT and WHOMAY_DB_PORT change the host ports; WHOMAY_VERSION
 # picks another published image tag. Optional environment fallbacks go
 # in .env (see .env.example).
@@ -25,7 +29,7 @@ services:
       retries: 10
 
   server:
-    image: ghcr.io/sol1/whomay:${WHOMAY_VERSION:-0.1.1}
+    image: ghcr.io/sol1/whomay:${WHOMAY_VERSION:-1.0.0}
     build: .
     restart: unless-stopped
     depends_on:

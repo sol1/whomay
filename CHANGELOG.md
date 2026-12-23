@@ -4,7 +4,13 @@ Notable changes, newest first. whomay is pre-alpha: until 1.0 a minor
 version may change the schema, the API and the console. Migrations only
 move forward.
 
-## Unreleased
+## 1.0.0 (2026-12-23)
+
+The first release with the whole shape in it: sources and apps, people
+and owners, the four lifecycle workflows as cases, reviews, requests
+and reports. In daily use at Sol1 against JumpCloud, Microsoft Entra ID
+and Slack. From here the console and the API grow between minor
+versions; migrations only ever move forward.
 
 - **Lifecycle cases** (ADR-0020). Leaver cases become one kind of
   lifecycle case, in tables that will also hold joiner, mover and

@@ -2,7 +2,7 @@
 
 Open source automated governance system (access governance / IGA): who may
 access what, why, who approved it, and whether they still should. Rust
-workspace, PostgreSQL, web frontend. Pre-alpha.
+workspace, PostgreSQL, web frontend. Released as 1.0.
 
 ## Layout
 

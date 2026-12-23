@@ -17,7 +17,7 @@ changelog entry naming the problem.
 
 ## Supported versions
 
-Pre-alpha: only the latest release gets fixes.
+Only the latest release gets fixes.
 
 ## What whomay does to protect itself
 

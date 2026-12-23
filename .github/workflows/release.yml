@@ -1,4 +1,4 @@
-# On a version tag (v0.1.1): build the image for amd64 and arm64 on
+# On a version tag (v1.0.0): build the image for amd64 and arm64 on
 # native runners, publish it to ghcr.io/sol1/whomay as <version> and
 # latest, and create the GitHub release from the changelog entry.
 name: release

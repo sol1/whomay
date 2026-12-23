@@ -12,10 +12,12 @@ people and org chart behind the accounts, and runs the governance work
 on top: joiners, movers, leavers and suspensions as cases, access
 reviews, access requests, and reports.
 
-**Status: pre-alpha, 0.1.1.** It is in daily use at Sol1 against JumpCloud,
-Microsoft Entra ID and Slack, and it is early: expect the
-schema, the API and the console to change between minor versions until
-1.0. Migrations only ever move forward.
+**Status: 1.0.0.** It is in daily use at Sol1 against JumpCloud,
+Microsoft Entra ID and Slack. It has the bones and the working parts:
+syncing, people, apps, owners, the four lifecycle workflows, reviews,
+requests and reports. It is young, so expect the console and the API to
+grow between minor versions. Migrations only ever move forward, and a
+newer image always upgrades an older database.
 
 ## What it does
 
@@ -71,15 +73,19 @@ schema, the API and the console to change between minor versions until
 
 ## Quick start
 
-You need Docker with Compose. Clone the repository and start the
-published image with a Postgres beside it:
+You need Docker with Compose. The compose file starts the published
+image with a Postgres beside it, and it works on its own:
 
 ```sh
-git clone https://github.com/sol1/whomay.git
-cd whomay
+mkdir whomay && cd whomay
+curl -fsSLO https://raw.githubusercontent.com/sol1/whomay/main/docker-compose.yml
 docker compose pull
 docker compose up -d
 ```
+
+Or clone the repository and run the same two commands in it. Pull
+before the first `up`: the compose file can also build the image from a
+checkout, and without one beside it there is nothing to build.
 
 Open http://127.0.0.1:8080. The first visit asks you to create the
 admin login. Then, under Admin, Sources, add a source: pick a connector,
@@ -90,8 +96,9 @@ Tick "People source" on the source that knows who your people are,
 choose a schedule and press Sync now. Once it has synced, Apps lists
 what it found as suggestions; accept the ones people would recognise.
 
-To build the image from source instead of pulling it, use
-`docker compose up --build -d`. The compose file binds the console to
+To upgrade, `docker compose pull && docker compose up -d` again: the
+new server applies its migrations on start. To build the image from
+source instead of pulling it, use `docker compose up --build -d`. The compose file binds the console to
 127.0.0.1 only; put a TLS-terminating reverse proxy in front of it to
 serve it to others, and set the base URL under Admin, Settings.
 
