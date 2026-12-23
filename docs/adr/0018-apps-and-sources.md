@@ -7,7 +7,7 @@ Status: Accepted (2026-12-19)
 whomay's top-level object has been the **system**: a connector run, with
 the resource types, resources, entitlements, accounts and grants it saw.
 That is the right unit for syncing and the wrong unit for governance.
-Nobody asks "who has what in JumpCloud"; they ask "who has Droids",
+Nobody asks "who has what in JumpCloud"; they ask "who has GitHub",
 "who still has Slack", "who holds the VPN certificate". Those are
 **apps**, and in the data they take four shapes:
 

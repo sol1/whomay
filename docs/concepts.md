@@ -69,9 +69,9 @@ follows the survivor.
 ## Apps and backings
 
 An **app** is what people get access to, named the way your
-organisation names it: Droids, Slack, the VPN. Apps are the vocabulary
+organisation names it: GitHub, Slack, the VPN. Apps are the vocabulary
 of the workflows; nobody wants to review "membership of
-grp-droids-users in JumpCloud".
+grp-github-users in JumpCloud".
 
 Each app is **backed** by what the sources show about it: a resource
 (an SSO application, a licence, a group, with any entitlement on it), a

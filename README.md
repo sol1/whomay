@@ -30,7 +30,7 @@ newer image always upgrades an older database.
   entitlements and grants, with history. JumpCloud, Microsoft Entra ID,
   Slack and a demo connector ship in the image; any other Baton binary
   works too.
-- **Apps.** What people get access to, as you name it: Droids, Slack,
+- **Apps.** What people get access to, as you name it: GitHub, Slack,
   the VPN certificate. Each app is backed by what the sources show about
   it (an SSO application, a licence, a group's membership, every account
   in a source) or by nothing at all when nobody syncs it, and whomay
