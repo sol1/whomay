@@ -9,7 +9,8 @@ services may use which systems, why they may, who said so, and whether
 they still should. It syncs the facts out of identity providers and
 applications, keeps the history of every account and grant, builds the
 people and org chart behind the accounts, and runs the governance work
-on top: access reviews, access requests and leaver cases.
+on top: joiners, movers, leavers and suspensions as cases, access
+reviews, access requests, and reports.
 
 **Status: pre-alpha, 0.1.1.** It is in daily use at Sol1 against JumpCloud,
 Microsoft Entra ID and Slack, and it is early: expect the
@@ -43,12 +44,21 @@ schema, the API and the console to change between minor versions until
   reviewed and requested on its own terms.
 - **Owners.** Who answers for each app, source, resource and entitlement,
   from connectors' ownership grants or set by hand.
-- **Workflows.** Access reviews ask managers or owners to keep or remove
-  each grant. Access requests go to the target's manager and the owners,
-  and are fulfilled through the connector where a source allows it.
-  Leaver cases hand everything a departed person still holds to the
-  people who can remove it, and close themselves when later syncs show
-  it gone.
+- **The lifecycle as cases.** A joiner case lists what a new starter
+  should get, copied from a colleague, a bundle or their peers, before
+  day one; a mover case is the difference between what someone holds
+  and the new role; a leaver case hands everything a departed person
+  still holds to the people who can remove it; a suspension is a
+  checklist to cut what connects and disable accounts while someone is
+  away, reversed when they are back. Every item is handed to the person
+  who answers for it and clears when a later sync shows it done. The
+  front page is the work: a tile per workflow with what waits.
+- **Reviews, requests and reports.** Access reviews ask managers or
+  owners to keep or remove each grant. Access requests go to the
+  target's manager and the owners, and are fulfilled through the
+  connector where a source allows it. Reports table who holds what,
+  privileged accounts, accounts with no person, leavers, sources and
+  review outcomes, with a CSV download that is written to the audit log.
 - **Who may, and how.** For any account or resource, every path to
   access, direct and through groups, as a table and as a graph.
 - **A console** with local login and single sign-on through your OpenID

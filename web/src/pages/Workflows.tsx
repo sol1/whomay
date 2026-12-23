@@ -181,10 +181,10 @@ function More({ n, to }: { n: number; to: string }) {
 }
 
 const STARTS: Record<CaseKind, [string, string]> = {
-  joiner: ["An operator opens one before the start date, from a copy of a colleague or a bundle (coming)", "The manager and the owners approve; whomay grants where it may, and each sync confirms"],
-  mover: ["An operator opens one with the target role (coming)", "Owners keep or remove what the new role lacks; additions go through requests"],
+  joiner: ["An operator opens one before the start date, from a copy of a colleague, a bundle or the new starter's peers", "The owners approve each request, the manager once for the case; whomay grants where it may, and each sync confirms"],
+  mover: ["An operator opens one with the new role as a colleague, a bundle or the new peers", "Owners keep or remove what the new role lacks; additions go through requests"],
   leaver: ["An operator opens one with the last day, or the people source stops listing someone who still holds access", "Whoever owns what they hold; whomay revokes where it may, and each sync confirms what is gone"],
-  suspender: ["An operator opens one with the first day away (coming)", "The owners of what connects, as a checklist; logins stay"],
+  suspender: ["An operator opens one with the first day away and the return", "The owners of what connects and of each account, as a checklist; logins stay. Back at work reverses it"],
 };
 
 function Catalogue({ admin }: { admin: boolean }) {
