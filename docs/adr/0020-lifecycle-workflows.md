@@ -69,14 +69,16 @@ The case page keeps "Revoke everything whomay may"; whomay does not
 revoke on a date by itself.
 
 **Joiner.** A joiner case exists before day one, so nothing depends on
-the new starter knowing what to ask for. Whomay opens one when the
-people source lists a person who has not started: Entra's
-`employeeHireDate` in the future, or a JumpCloud user in the `STAGED`
-state (JumpCloud has no hire date field; when the organisation keeps
-one as a custom attribute, the source's config names it). An operator
-opens one by hand with the name, email, manager and start date, and
-whomay creates the person, whom correlation links to accounts as the
-sources produce them (decision 2). Items are proposed from a template:
+the new starter knowing what to ask for. Whomay points at people the
+people source lists who have not started, on the joiner tile: Entra's
+`employeeHireDate` ahead, or a JumpCloud user in the `STAGED` state
+(JumpCloud has no hire date field; when the organisation keeps one as a
+custom attribute, the source's config names it). The operator opens the
+case from that prompt; whomay does not open it alone, because a case
+with no items is not yet work (amended 2026-12-23, with decision 7's
+"copy first"). An operator also opens one by hand with the name, email,
+manager and start date, and whomay creates the person, whom correlation
+links to accounts as the sources produce them (decision 2). Items are proposed from a template:
 first a **person to clone** or a **bundle**, and, once the sources give
 whomay an org chart worth reading, a **peer baseline**: what the people
 who share the new starter's manager hold now, one item per app and

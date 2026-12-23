@@ -64,6 +64,7 @@ export function PersonPage({ user }: { user: UserRow }) {
             </p>
           )}
           <dl className="facts">
+            {person.starts_at && <><dt>{person.starts_at > new Date().toISOString().slice(0, 10) ? "Starts on" : "Started"}</dt><dd>{person.starts_at}</dd></>}
             {person.employee_type && <><dt>Employee type</dt><dd>{person.employee_type}</dd></>}
             {person.employee_id && <><dt>Employee id</dt><dd>{person.employee_id}</dd></>}
             {person.location && <><dt>Location</dt><dd>{person.location}</dd></>}

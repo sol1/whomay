@@ -668,7 +668,7 @@ const PERSON_SELECT: &str = "
            (select count(*) from account a where a.identity_id = i.id and upper_inf(a.validity)) as accounts,
            (select count(*) from account a where a.identity_id = i.id and upper_inf(a.validity)
                and (i.source_system_id is null or a.system_id <> i.source_system_id)) as other_accounts,
-           i.title, i.department, i.employee_type, i.employee_id, i.location,
+           i.title, i.department, i.employee_type, i.employee_id, i.location, i.starts_at,
            i.manager_source, i.merged_into,
            m.id as m_id, m.display_name as m_display_name, m.primary_email as m_primary_email,
            m.title as m_title, m.status::text as m_status,
@@ -701,6 +701,9 @@ fn person_from(r: &sqlx::postgres::PgRow) -> PersonRow {
             employee_type: r.get("employee_type"),
             employee_id: r.get("employee_id"),
             location: r.get("location"),
+            starts_at: r
+                .get::<Option<time::Date>, _>("starts_at")
+                .map(|d| d.to_string()),
         },
         manager: r
             .get::<Option<Uuid>, _>("m_id")

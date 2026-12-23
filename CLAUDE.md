@@ -22,9 +22,13 @@ workspace, PostgreSQL, web frontend. Pre-alpha.
   only for systems with `provisioning` on), mail delivery (`mail.rs`),
   and Entra profile enrichment from Microsoft Graph (`entra.rs`, after
   every `baton-ms365` sync, because that connector omits the manager),
-  and JumpCloud administrator enrichment (`jumpcloud.rs`, after every
-  `baton-jumpcloud` sync, because that connector names console admins
-  who are not directory users by id alone; they come out privileged).
+  and JumpCloud enrichment (`jumpcloud.rs`, after every
+  `baton-jumpcloud` sync: the connector names console admins who are
+  not directory users by id alone, so they are named and come out
+  privileged; and its user profile is empty, so the directory users are
+  listed for title, department, manager, state and, through
+  `config.start_date_attribute`, the start date). People carry
+  `starts_at` (ADR-0020), read from the profile by correlation.
   `network.rs` derives the `network` trait before ingest (ADR-0019):
   from the source's `config.network_types` or from resources whose
   profile says `network: true`.

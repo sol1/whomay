@@ -95,6 +95,17 @@ fn profile_of(attrs: &Value) -> (Profile, ManagerHint) {
             "employeeNumber",
         ]),
         location: text(&["location", "office", "officeLocation", "office_location"]),
+        starts_at: text(&[
+            "starts_at",
+            "start_date",
+            "startDate",
+            "employee_hire_date",
+            "employeeHireDate",
+            "hire_date",
+            "hireDate",
+        ])
+        .and_then(|d| whomay_db::org::parse_date(&d))
+        .map(|d| d.to_string()),
     };
     let email = text(&["manager", "manager_email", "managerEmail"])
         .filter(|m| m.contains('@'))

@@ -1518,11 +1518,37 @@
               ],
               "format": "uuid"
             }
+          },
+          {
+            "name": "peers",
+            "in": "query",
+            "description": "Or a person whose peers (the others with their manager) to copy.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "under",
+            "in": "query",
+            "description": "Or a manager, all of whose reports are the peers.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "What a joiner case would list: copying the template, every entitlement, source account and manual app of theirs that leads to an app; from a bundle, each of its lines as the sources show it now",
+            "description": "What a joiner case would list: copying the template, every entitlement, source account and manual app of theirs that leads to an app; from a bundle, each of its lines as the sources show it now; from peers, what the people with the same manager hold, with how many of them",
             "content": {
               "application/json": {
                 "schema": {
@@ -1535,7 +1561,7 @@
             }
           },
           "400": {
-            "description": "Neither a template nor a bundle",
+            "description": "Neither a template, a bundle, nor peers",
             "content": {
               "application/json": {
                 "schema": {
@@ -7660,6 +7686,13 @@
               "string",
               "null"
             ]
+          },
+          "starts_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the person starts, as `YYYY-MM-DD` (ADR-0020)."
           },
           "title": {
             "type": [

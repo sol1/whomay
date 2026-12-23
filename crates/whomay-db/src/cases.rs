@@ -926,6 +926,68 @@ pub async fn proposal(
     .await
 }
 
+/// Whose peers: a person's (the others reporting to their manager), or
+/// everyone reporting to a manager, for a person not yet listed.
+#[derive(Debug, Clone, Copy)]
+pub enum Peers {
+    Of(Uuid),
+    Under(Uuid),
+}
+
+/// What the peers hold, as proposals with evidence: "3 of 4 peers have
+/// this" (ADR-0020, decision 7). Peers are the active people with the
+/// same manager; without a manager there are none.
+pub async fn peer_proposal(
+    pool: &PgPool,
+    org_id: Uuid,
+    peers: Peers,
+) -> sqlx::Result<Vec<Proposed>> {
+    let (manager, exclude): (Option<Uuid>, Option<Uuid>) = match peers {
+        Peers::Of(id) => (
+            sqlx::query_scalar("select manager_id from identity where id = $1")
+                .bind(id)
+                .fetch_optional(pool)
+                .await?
+                .flatten(),
+            Some(id),
+        ),
+        Peers::Under(m) => (Some(m), None),
+    };
+    let Some(manager) = manager else {
+        return Ok(vec![]);
+    };
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "select id from identity where org_id = $1 and manager_id = $2 and id is distinct from $3
+            and kind = 'person' and status = 'active' and upper_inf(validity) and merged_into is null",
+    )
+    .bind(org_id)
+    .bind(manager)
+    .bind(exclude)
+    .fetch_all(pool)
+    .await?;
+    let total = ids.len();
+    let mut counted: Vec<(Proposed, usize)> = Vec::new();
+    for id in ids {
+        for p in holdings(pool, org_id, id, "").await? {
+            match counted.iter_mut().find(|(q, _)| q.key() == p.key()) {
+                Some((_, n)) => *n += 1,
+                None => counted.push((p, 1)),
+            }
+        }
+    }
+    counted.sort_by_key(|a| std::cmp::Reverse(a.1));
+    Ok(counted
+        .into_iter()
+        .map(|(mut p, n)| {
+            p.why = format!(
+                "{n} of {total} {} this",
+                if total == 1 { "peer has" } else { "peers have" }
+            );
+            p
+        })
+        .collect())
+}
+
 /// What a joiner case would list when starting from a bundle: each line
 /// of the bundle as the source shows it now.
 pub async fn proposal_from_bundle(
@@ -1169,6 +1231,17 @@ pub async fn open(
     .bind(new.bundle_id)
     .fetch_one(&mut *tx)
     .await?;
+    if new.kind == CaseKind::Joiner
+        && let Some(day) = new.effective_at
+    {
+        sqlx::query(
+            "update identity set starts_at = $2 where id = $1 and starts_at is distinct from $2",
+        )
+        .bind(identity_id)
+        .bind(day)
+        .execute(&mut *tx)
+        .await?;
+    }
     let mut listed = 0usize;
     match new.kind {
         CaseKind::Leaver => {
@@ -1545,6 +1618,15 @@ pub async fn prompts(pool: &PgPool, org_id: Uuid, kind: CaseKind) -> sqlx::Resul
               where p.org_id = $1 and p.kind = 'person' and upper_inf(p.validity) and p.merged_into is null
                 and p.status = 'active' and p.source_account_id is not null
                 and lower(p.validity) > now() - interval '30 days'
+                and (p.starts_at is null or p.starts_at <= current_date)
+                and not exists (select 1 from lifecycle_case c where c.identity_id = p.id and c.kind = 'joiner')
+             union all
+             select {PROMPT_COLUMNS}, p.starts_at::timestamptz as since,
+                    'starts on ' || p.starts_at::text || ', says ' || coalesce(s.name, 'the people source') as why
+               from identity p
+               left join system s on s.id = p.source_system_id
+              where p.org_id = $1 and p.kind = 'person' and upper_inf(p.validity) and p.merged_into is null
+                and p.starts_at > current_date
                 and not exists (select 1 from lifecycle_case c where c.identity_id = p.id and c.kind = 'joiner')
              union all
              select {PROMPT_COLUMNS}, c.effective_at::timestamptz as since,

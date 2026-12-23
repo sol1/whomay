@@ -12,7 +12,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 use whomay_db::cases::{
     self, Case, CaseItem, CaseKind, ItemAction, KindSummary, NewCase, NewPerson, OpenError, Opener,
-    Prompt, Proposed, ProposedInput,
+    Peers, Prompt, Proposed, ProposedInput,
 };
 
 use crate::auth::{CurrentUser, Operator};
@@ -180,6 +180,10 @@ pub struct ProposalQuery {
     pub template: Option<Uuid>,
     /// Or the bundle to start from.
     pub bundle: Option<Uuid>,
+    /// Or a person whose peers (the others with their manager) to copy.
+    pub peers: Option<Uuid>,
+    /// Or a manager, all of whose reports are the peers.
+    pub under: Option<Uuid>,
 }
 
 #[utoipa::path(
@@ -187,8 +191,8 @@ pub struct ProposalQuery {
     path = "/api/v1/cases/proposal",
     params(ProposalQuery),
     responses(
-        (status = 200, description = "What a joiner case would list: copying the template, every entitlement, source account and manual app of theirs that leads to an app; from a bundle, each of its lines as the sources show it now", body = Vec<Proposed>),
-        (status = 400, description = "Neither a template nor a bundle", body = ErrorBody),
+        (status = 200, description = "What a joiner case would list: copying the template, every entitlement, source account and manual app of theirs that leads to an app; from a bundle, each of its lines as the sources show it now; from peers, what the people with the same manager hold, with how many of them", body = Vec<Proposed>),
+        (status = 400, description = "Neither a template, a bundle, nor peers", body = ErrorBody),
         (status = 404, description = "Unknown person or bundle", body = ErrorBody),
     )
 )]
@@ -218,8 +222,18 @@ pub async fn case_proposal(
             .map(Json)
             .ok_or_else(|| ApiError::NotFound(format!("bundle {bundle}")));
     }
+    if let Some(person) = q.peers {
+        return Ok(Json(
+            cases::peer_proposal(pool, org_id, Peers::Of(person)).await?,
+        ));
+    }
+    if let Some(manager) = q.under {
+        return Ok(Json(
+            cases::peer_proposal(pool, org_id, Peers::Under(manager)).await?,
+        ));
+    }
     Err(ApiError::BadRequest(
-        "say whose access to copy, or which bundle to start from".into(),
+        "say whose access to copy, which bundle to start from, or whose peers to look at".into(),
     ))
 }
 

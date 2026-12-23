@@ -1031,6 +1031,37 @@ async fn joiner_scenario(
     let held = whomay_db::apps::held_by(&pool, org_id, dan).await.unwrap();
     assert!(held.iter().any(|h| h.slug == app.slug), "{held:#?}");
 
+    // Dan's peers: bob also reports to carol, so what bob holds is what
+    // one of one peers has.
+    whomay_db::org::set_manager(&pool, bob, Some(carol), whomay_db::org::LineSource::Manual)
+        .await
+        .unwrap();
+    let peers = leavers::peer_proposal(&pool, org_id, leavers::Peers::Of(dan))
+        .await
+        .unwrap();
+    assert_eq!(peers.len(), 2, "{peers:#?}");
+    assert!(
+        peers.iter().all(|p| p.why == "1 of 1 peer has this"),
+        "{peers:#?}"
+    );
+    let under = leavers::peer_proposal(&pool, org_id, leavers::Peers::Under(carol))
+        .await
+        .unwrap();
+    // Under carol: bob and dan both hold editor now, only bob holds viewer.
+    assert!(
+        under.iter().any(|p| p.why == "2 of 2 peers have this"
+            && p.entitlement.as_ref().is_some_and(|e| e.slug == "editor")),
+        "{under:#?}"
+    );
+    // Dan's start date landed on the person.
+    let starts: Option<String> =
+        sqlx::query_scalar("select starts_at::text from identity where id = $1")
+            .bind(dan)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(starts.as_deref(), Some("2030-02-03"));
+
     // Bob's access, saved as a bundle: one line per entitlement that
     // leads to the app, named by external id.
     let bundle = whomay_db::bundles::save_from_person(

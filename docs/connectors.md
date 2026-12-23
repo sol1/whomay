@@ -44,6 +44,16 @@ unmatched accounts with a name until someone links it to a person or
 marks it a service account. Set `admin_profile: false` in the source's
 config to leave them as ids.
 
+The connector's user profile is as thin: no title, department, manager
+or state. So after each sync whomay also lists the directory users
+(`GET /api/systemusers`) with the same key and writes title, department,
+employee type and id, location, manager and state (`STAGED` before the
+first day) into each user's profile, where correlation reads them for
+the person and the org chart. JumpCloud has no start-date field; if the
+organisation keeps one as a custom attribute, name it in the source's
+config as `start_date_attribute` and whomay reads it as the person's
+start (ADR-0020). Set `user_profile: false` to turn the listing off.
+
 From the command line, with the key in the environment:
 
 ```sh

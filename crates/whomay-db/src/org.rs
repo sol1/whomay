@@ -19,6 +19,22 @@ pub struct Profile {
     pub employee_type: Option<String>,
     pub employee_id: Option<String>,
     pub location: Option<String>,
+    /// When the person starts, as `YYYY-MM-DD` (ADR-0020).
+    pub starts_at: Option<String>,
+}
+
+/// `YYYY-MM-DD`, or the date part of an ISO instant; `None` for anything
+/// else.
+pub fn parse_date(s: &str) -> Option<time::Date> {
+    let s = s.trim();
+    if s.len() < 10 {
+        return None;
+    }
+    time::Date::parse(
+        &s[..10],
+        time::macros::format_description!("[year]-[month]-[day]"),
+    )
+    .ok()
 }
 
 /// Where a reporting line came from.
@@ -84,12 +100,13 @@ pub async fn person_ref(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<PersonRe
 /// Updates the profile columns when they differ. Returns whether anything
 /// changed.
 pub async fn update_profile(pool: &PgPool, id: Uuid, p: &Profile) -> sqlx::Result<bool> {
+    let starts_at = p.starts_at.as_deref().and_then(parse_date);
     let n = sqlx::query(
         "update identity set title = $2, department = $3, employee_type = $4, employee_id = $5,
-                location = $6, recorded_at = now()
+                location = $6, starts_at = coalesce($7, starts_at), recorded_at = now()
           where id = $1 and (title is distinct from $2 or department is distinct from $3
                 or employee_type is distinct from $4 or employee_id is distinct from $5
-                or location is distinct from $6)",
+                or location is distinct from $6 or ($7::date is not null and starts_at is distinct from $7))",
     )
     .bind(id)
     .bind(&p.title)
@@ -97,6 +114,7 @@ pub async fn update_profile(pool: &PgPool, id: Uuid, p: &Profile) -> sqlx::Resul
     .bind(&p.employee_type)
     .bind(&p.employee_id)
     .bind(&p.location)
+    .bind(starts_at)
     .execute(pool)
     .await?
     .rows_affected();

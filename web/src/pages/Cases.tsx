@@ -279,7 +279,7 @@ function OpenJoiner() {
   const [manager, setManager] = useState<Pick | null>(null);
   const [start, setStart] = useState("");
   const [note, setNote] = useState("");
-  const [from, setFrom] = useState<"person" | "bundle">("person");
+  const [from, setFrom] = useState<"person" | "bundle" | "peers">("person");
   const [template, setTemplate] = useState<Pick | null>(null);
   const [bundleId, setBundleId] = useState("");
   const [dropped, setDropped] = useState<Set<string>>(new Set());
@@ -287,10 +287,18 @@ function OpenJoiner() {
   const [saving, setSaving] = useState<string | null>(null);
   const bundles = useBundles();
   const saveBundle = useBundleFromPerson();
-  const proposal = useCaseProposal(from === "person" ? (template?.id ?? null) : null, from === "bundle" ? (bundleId || null) : null);
+  const peersOf = mode === "listed" ? (picked ? { peers: picked.id } : null) : (manager ? { under: manager.id } : null);
+  const proposal = useCaseProposal(
+    from === "person" ? (template ? { template: template.id } : null)
+      : from === "bundle" ? (bundleId ? { bundle: bundleId } : null)
+        : peersOf,
+  );
   const openCase = useOpenCase();
   const navigate = useNavigate();
-  const source = from === "person" ? template : (bundles.data?.find((b) => b.id === bundleId) ? { id: bundleId, name: bundles.data.find((b) => b.id === bundleId)!.name } : null);
+  const chosenBundle = bundles.data?.find((b) => b.id === bundleId);
+  const source = from === "person" ? template
+    : from === "bundle" ? (chosenBundle ? { id: bundleId, name: chosenBundle.name } : null)
+      : (peersOf ? { id: "peers", name: mode === "listed" ? "Their peers" : `${manager?.name}'s reports` } : null);
   const chosenPerson = mode === "listed" ? picked : null;
   const ready = mode === "listed" ? !!picked : name.trim() !== "" && email.includes("@");
   const items: ProposedInput[] = (proposal.data ?? [])
@@ -372,7 +380,11 @@ function OpenJoiner() {
           <div className="actions-inline" style={{ marginBottom: "0.5rem" }}>
             <label className="inline"><input type="radio" checked={from === "person"} onChange={() => { setFrom("person"); setDropped(new Set()); }} /> A colleague's access</label>
             <label className="inline"><input type="radio" checked={from === "bundle"} onChange={() => { setFrom("bundle"); setDropped(new Set()); }} /> A bundle</label>
+            <label className="inline"><input type="radio" checked={from === "peers"} onChange={() => { setFrom("peers"); setDropped(new Set()); }} /> What their peers hold</label>
           </div>
+          {from === "peers" && !peersOf && (
+            <p className="muted">{mode === "listed" ? "Pick the person first; their peers are the others who report to their manager." : "Pick the manager first; the peers are everyone who reports to them."}</p>
+          )}
           {from === "person" && (template ? (
             <p>
               <b>{template.name}</b> <button type="button" className="quiet" onClick={() => { setTemplate(null); setDropped(new Set()); }}>Change</button>
@@ -405,7 +417,7 @@ function OpenJoiner() {
           )}
           {source && proposal.isPending && <Loading what="what it holds" />}
           {source && proposal.data && proposal.data.length === 0 && (
-            <p className="muted">{source.name} {from === "person" ? "holds nothing that leads to an app. Define apps over what they hold, or copy someone else." : "has no line the sources currently show."}</p>
+            <p className="muted">{from === "person" ? `${source.name} holds nothing that leads to an app. Define apps over what they hold, or copy someone else.` : from === "bundle" ? `${source.name} has no line the sources currently show.` : "No peers hold anything that leads to an app, or the person has no manager in whomay. Copy a colleague or use a bundle instead."}</p>
           )}
           {source && proposal.data && proposal.data.length > 0 && (
             <>
@@ -418,6 +430,7 @@ function OpenJoiner() {
                       <label className="inline check">
                         <input type="checkbox" checked={!dropped.has(k)} onChange={(e) => { const next = new Set(dropped); if (e.target.checked) next.delete(k); else next.add(k); setDropped(next); }} />{" "}
                         {proposed(p)}
+                        {from === "peers" && <span className="muted small"> {p.why}</span>}
                       </label>
                     </li>
                   );

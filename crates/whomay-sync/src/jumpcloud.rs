@@ -14,6 +14,14 @@
 //! The account is marked privileged: console administration is privileged
 //! access, and ADR-0008 says a privileged account never makes a person of
 //! its own. Set `config.admin_profile` to `false` to turn this off.
+//!
+//! The connector's user profile is as thin: no title, department,
+//! manager or state. After a sync whomay also lists the directory users
+//! (`GET /api/systemusers`) and writes those into each user resource's
+//! profile where correlation reads them, with the user's state (`STAGED`
+//! before their first day) and, when `config.start_date_attribute` names
+//! a custom attribute, their start date (ADR-0020). Set
+//! `config.user_profile` to `false` to turn this off.
 
 use std::time::Duration;
 
@@ -149,6 +157,168 @@ pub struct EnrichReport {
     pub updated: usize,
     /// Ids JumpCloud does not know as administrators.
     pub unknown: usize,
+    /// Directory users JumpCloud listed.
+    pub users: usize,
+    /// User resources whose profile changed.
+    pub profiles_updated: usize,
+}
+
+/// A directory user as `GET /api/systemusers` lists it; the fields the
+/// profile reads.
+#[derive(Debug, Default, Deserialize)]
+pub struct DirectoryUser {
+    #[serde(rename = "_id")]
+    pub id: String,
+    pub email: Option<String>,
+    pub username: Option<String>,
+    /// `STAGED`, `ACTIVATED` or `SUSPENDED`.
+    pub state: Option<String>,
+    pub suspended: Option<bool>,
+    pub department: Option<String>,
+    #[serde(rename = "jobTitle")]
+    pub job_title: Option<String>,
+    #[serde(rename = "employeeType")]
+    pub employee_type: Option<String>,
+    #[serde(rename = "employeeIdentifier")]
+    pub employee_identifier: Option<String>,
+    pub location: Option<String>,
+    /// The manager's user id.
+    pub manager: Option<String>,
+    #[serde(default)]
+    pub attributes: Vec<CustomAttribute>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct CustomAttribute {
+    pub name: String,
+    pub value: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct UserPage {
+    #[serde(rename = "totalCount")]
+    total_count: Option<usize>,
+    #[serde(default)]
+    results: Vec<DirectoryUser>,
+}
+
+/// The profile keys correlation reads, from one directory user. Blank
+/// fields are left out so they do not overwrite what a connector gave.
+/// `start_attribute` names the custom attribute that carries the start
+/// date, if the organisation keeps one.
+pub fn profile_patch(u: &DirectoryUser, start_attribute: Option<&str>) -> Value {
+    let mut p = serde_json::Map::new();
+    let mut put = |k: &str, v: Option<&str>| {
+        if let Some(v) = v {
+            p.insert(k.into(), json!(v));
+        }
+    };
+    put("job_title", clean(&u.job_title));
+    put("department", clean(&u.department));
+    put("employee_type", clean(&u.employee_type));
+    put("employee_id", clean(&u.employee_identifier));
+    put("location", clean(&u.location));
+    put("manager_id", clean(&u.manager));
+    put("state", clean(&u.state));
+    if let Some(name) = start_attribute {
+        let value = u
+            .attributes
+            .iter()
+            .find(|a| a.name.eq_ignore_ascii_case(name))
+            .and_then(|a| clean(&a.value))
+            .map(|v| &v[..v.len().min(10)])
+            .filter(|v| v.len() == 10);
+        put("starts_at", value);
+    }
+    Value::Object(p)
+}
+
+/// Every directory user, a page at a time.
+async fn directory_users(
+    http: &reqwest::Client,
+    creds: &Credentials,
+) -> Result<Vec<DirectoryUser>, JumpCloudError> {
+    let mut out = Vec::new();
+    let mut skip = 0usize;
+    loop {
+        let mut req = http
+            .get(format!("{API}/systemusers"))
+            .query(&[("limit", "100"), ("skip", &skip.to_string())])
+            .query(&[(
+                "fields",
+                "_id email username state suspended department jobTitle employeeType employeeIdentifier location manager attributes",
+            )])
+            .header("x-api-key", &creds.api_key)
+            .header("accept", "application/json");
+        if let Some(org) = &creds.org_id {
+            req = req.header("x-org-id", org);
+        }
+        let res = req
+            .send()
+            .await
+            .map_err(|e| JumpCloudError::Api(e.to_string()))?;
+        let status = res.status();
+        if !status.is_success() {
+            let body = res.text().await.unwrap_or_default();
+            let why = body.chars().take(300).collect::<String>();
+            return Err(JumpCloudError::Api(format!("{status}: {why}")));
+        }
+        let page: UserPage = res
+            .json()
+            .await
+            .map_err(|e| JumpCloudError::Api(e.to_string()))?;
+        let got = page.results.len();
+        out.extend(page.results);
+        skip += got;
+        let total = page.total_count.unwrap_or(0);
+        if got == 0 || skip >= total {
+            break;
+        }
+    }
+    Ok(out)
+}
+
+/// Writes each directory user's profile onto their user resource, where
+/// correlation reads it. The user's external id is JumpCloud's `_id`.
+async fn enrich_users(
+    pool: &PgPool,
+    system: &SystemRow,
+    http: &reqwest::Client,
+    creds: &Credentials,
+    report: &mut EnrichReport,
+) -> Result<(), JumpCloudError> {
+    let start_attribute = system
+        .config
+        .get("start_date_attribute")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let users = directory_users(http, creds).await?;
+    report.users = users.len();
+    for u in &users {
+        if u.id.is_empty() {
+            continue;
+        }
+        let patch = profile_patch(u, start_attribute);
+        let n = sqlx::query(
+            "update resource r set attrs = jsonb_set(r.attrs, '{profile}', coalesce(r.attrs->'profile', '{}'::jsonb) || $3::jsonb),
+                    recorded_at = now()
+               from resource_type rt
+              where r.system_id = $1 and r.external_id = $2 and upper_inf(r.validity)
+                and rt.id = r.resource_type_id and rt.traits @> array['user']
+                and not (coalesce(r.attrs->'profile', '{}'::jsonb) @> $3::jsonb)",
+        )
+        .bind(system.id)
+        .bind(&u.id)
+        .bind(&patch)
+        .execute(pool)
+        .await?
+        .rows_affected();
+        if n > 0 {
+            report.profiles_updated += 1;
+        }
+    }
+    Ok(())
 }
 
 /// One administrator by id; `None` when JumpCloud has no such administrator.
@@ -198,6 +368,15 @@ pub async fn enrich(pool: &PgPool, system: &SystemRow) -> Result<EnrichReport, J
         .timeout(Duration::from_secs(60))
         .build()
         .map_err(|e| JumpCloudError::Config(e.to_string()))?;
+    let mut report = EnrichReport::default();
+    if system
+        .config
+        .get("user_profile")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        enrich_users(pool, system, &http, &creds, &mut report).await?;
+    }
     // Accounts that came out of the sync with nothing but an id.
     let rows: Vec<(Uuid, String, Option<Uuid>)> = sqlx::query_as(
         "select id, external_id, resource_id from account
@@ -207,10 +386,7 @@ pub async fn enrich(pool: &PgPool, system: &SystemRow) -> Result<EnrichReport, J
     .bind(system.id)
     .fetch_all(pool)
     .await?;
-    let mut report = EnrichReport {
-        candidates: rows.len(),
-        ..Default::default()
-    };
+    report.candidates = rows.len();
     for (account_id, external_id, resource_id) in rows {
         // JumpCloud ids are hex; anything else is not something to put in a URL.
         if external_id.is_empty()
@@ -259,12 +435,37 @@ pub async fn enrich(pool: &PgPool, system: &SystemRow) -> Result<EnrichReport, J
 
 /// The report as it is stored on the sync run.
 pub fn report_json(r: &EnrichReport) -> Value {
-    json!({ "candidates": r.candidates, "admins": r.admins, "updated": r.updated, "unknown": r.unknown })
+    json!({
+        "candidates": r.candidates, "admins": r.admins, "updated": r.updated, "unknown": r.unknown,
+        "users": r.users, "profiles_updated": r.profiles_updated,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_user_patch_reads_the_profile_and_the_start_attribute() {
+        let u: DirectoryUser = serde_json::from_value(json!({
+            "_id": "abc",
+            "email": "sam@example.com",
+            "state": "STAGED",
+            "department": "Support",
+            "jobTitle": "",
+            "manager": "m1",
+            "attributes": [{ "name": "StartDate", "value": "2030-02-03T00:00:00Z" }]
+        }))
+        .unwrap();
+        let p = profile_patch(&u, Some("startdate"));
+        assert_eq!(p["department"], "Support");
+        assert_eq!(p["manager_id"], "m1");
+        assert_eq!(p["state"], "STAGED");
+        assert_eq!(p["starts_at"], "2030-02-03");
+        assert!(p.get("job_title").is_none(), "blank title is left alone");
+        let without = profile_patch(&u, None);
+        assert!(without.get("starts_at").is_none());
+    }
 
     fn system(connector: Option<&str>, config: Value) -> SystemRow {
         SystemRow {

@@ -30,6 +30,14 @@ move forward.
   may name the title it suits. A colleague's access can be saved as a
   bundle from the joiner form, and a joiner case can start from one.
   API: `/api/v1/bundles…`, `/api/v1/apps/{slug}/choices`.
+- **Start dates and the peer baseline.** People carry a start date:
+  Entra's `employeeHireDate`, a JumpCloud custom attribute named in the
+  source's config, or the date on a joiner case. After each JumpCloud
+  sync whomay now lists the directory users for title, department,
+  manager, employee type and state, so the org chart fills in from
+  JumpCloud as it does from Entra. The joiner tile points at people
+  with a start date ahead, and the joiner form can start from what the
+  new starter's peers hold, each line saying how many of them have it.
 - **The front page is the work.** Search, then a tile per workflow
   (Joiner, Mover, Leaver, Suspender) and Reports with live counts, then
   what waits on you. The headline numbers moved to Reports. The top bar

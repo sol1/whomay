@@ -2473,6 +2473,8 @@ export interface components {
             employee_id?: string | null;
             employee_type?: string | null;
             location?: string | null;
+            /** @description When the person starts, as `YYYY-MM-DD` (ADR-0020). */
+            starts_at?: string | null;
             title?: string | null;
         };
         /**
@@ -4209,6 +4211,10 @@ export interface operations {
                 template?: string | null;
                 /** @description Or the bundle to start from. */
                 bundle?: string | null;
+                /** @description Or a person whose peers (the others with their manager) to copy. */
+                peers?: string | null;
+                /** @description Or a manager, all of whose reports are the peers. */
+                under?: string | null;
             };
             header?: never;
             path?: never;
@@ -4216,7 +4222,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description What a joiner case would list: copying the template, every entitlement, source account and manual app of theirs that leads to an app; from a bundle, each of its lines as the sources show it now */
+            /** @description What a joiner case would list: copying the template, every entitlement, source account and manual app of theirs that leads to an app; from a bundle, each of its lines as the sources show it now; from peers, what the people with the same manager hold, with how many of them */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4225,7 +4231,7 @@ export interface operations {
                     "application/json": components["schemas"]["Proposed"][];
                 };
             };
-            /** @description Neither a template nor a bundle */
+            /** @description Neither a template, a bundle, nor peers */
             400: {
                 headers: {
                     [name: string]: unknown;

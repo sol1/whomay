@@ -94,6 +94,8 @@ pub struct GraphUser {
     pub employee_type: Option<String>,
     pub office_location: Option<String>,
     pub user_type: Option<String>,
+    /// `employeeHireDate`, an ISO instant; the date part is the start.
+    pub employee_hire_date: Option<String>,
     pub manager: Option<GraphManager>,
 }
 
@@ -128,6 +130,13 @@ pub fn profile_patch(u: &GraphUser) -> Value {
     put("employee_type", clean(&u.employee_type));
     put("location", clean(&u.office_location));
     put("user_type", clean(&u.user_type));
+    // Graph gives an instant; a date before 1900 is its "unset".
+    put(
+        "starts_at",
+        clean(&u.employee_hire_date)
+            .map(|d| &d[..d.len().min(10)])
+            .filter(|d| d.len() == 10 && !d.starts_with("0001") && !d.starts_with("1900")),
+    );
     if let Some(m) = &u.manager {
         put("manager_id", Some(m.id.as_str()));
         put(
@@ -185,7 +194,7 @@ async fn token(http: &reqwest::Client, creds: &GraphCredentials) -> Result<Strin
 /// Every user in the tenant, with their manager.
 async fn users(http: &reqwest::Client, token: &str) -> Result<Vec<GraphUser>, EntraError> {
     let mut url = format!(
-        "{GRAPH}/users?$select=id,userPrincipalName,mail,jobTitle,department,employeeId,employeeType,officeLocation,userType&$expand=manager($select=id,mail,userPrincipalName)&$top=999"
+        "{GRAPH}/users?$select=id,userPrincipalName,mail,jobTitle,department,employeeId,employeeType,officeLocation,userType,employeeHireDate&$expand=manager($select=id,mail,userPrincipalName)&$top=999"
     );
     let mut out = Vec::new();
     loop {

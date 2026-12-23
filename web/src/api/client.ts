@@ -707,12 +707,17 @@ export function useCasePrompts(kind: CaseKind) {
   });
 }
 
-export function useCaseProposal(template: string | null, bundle: string | null = null) {
+export type ProposalSource =
+  | { template: string }
+  | { bundle: string }
+  | { peers: string }
+  | { under: string };
+
+export function useCaseProposal(source: ProposalSource | null) {
   return useQuery({
-    queryKey: ["cases", "proposal", template, bundle],
-    queryFn: () =>
-      unwrap(api.GET("/api/v1/cases/proposal", { params: { query: template ? { template } : { bundle: bundle ?? "" } } })),
-    enabled: !!template || !!bundle,
+    queryKey: ["cases", "proposal", source],
+    queryFn: () => unwrap(api.GET("/api/v1/cases/proposal", { params: { query: source ?? {} } })),
+    enabled: !!source,
   });
 }
 
