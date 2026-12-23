@@ -248,3 +248,24 @@ pub async fn remove_backing(
         Err(ApiError::NotFound(format!("backing {id} on app {slug}")))
     }
 }
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/apps/{slug}/choices",
+    params(("slug" = String, Path, description = "App slug")),
+    responses(
+        (status = 200, description = "What can be asked for about the app: its entitlements, the sources an account in which means the app, or a manual step", body = whomay_db::apps::AppChoices),
+        (status = 404, description = "No such app", body = ErrorBody),
+    )
+)]
+pub async fn app_choices(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+) -> Result<Json<whomay_db::apps::AppChoices>, ApiError> {
+    let pool = pool(&state)?;
+    let org = org(&state)?;
+    let app = apps::by_slug(pool, org, &slug)
+        .await?
+        .ok_or_else(|| ApiError::NotFound(format!("app {slug}")))?;
+    Ok(Json(apps::choices(pool, app.id).await?))
+}

@@ -24,6 +24,12 @@ move forward.
   clear when a sync shows the grant or account, and the case closes when
   everything is in place. Doing a manual app's step records the person
   as holding the app, so manual apps now have recorded holders.
+- **Bundles.** Named sets of apps a joiner starts from, kept beside the
+  apps (`/bundles`): each line an app and, for a backed app, the
+  entitlement to grant, named by external id like a backing; a bundle
+  may name the title it suits. A colleague's access can be saved as a
+  bundle from the joiner form, and a joiner case can start from one.
+  API: `/api/v1/bundles…`, `/api/v1/apps/{slug}/choices`.
 - **The front page is the work.** Search, then a tile per workflow
   (Joiner, Mover, Leaver, Suspender) and Reports with live counts, then
   what waits on you. The headline numbers moved to Reports. The top bar

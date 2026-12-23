@@ -38,6 +38,11 @@ export type CasePrompt = Schemas["Prompt"];
 export type KindSummary = Schemas["KindSummary"];
 export type OpenCase = Schemas["OpenCase"];
 export type Proposed = Schemas["Proposed"];
+export type Bundle = Schemas["Bundle"];
+export type BundleItem = Schemas["BundleItem"];
+export type BundleInput = Schemas["BundleInput"];
+export type BundleItemInput = Schemas["BundleItemInput"];
+export type AppChoices = Schemas["AppChoices"];
 export type ProposedInput = Schemas["ProposedInput"];
 export type ReportDef = Schemas["ReportDef"];
 export type Report = Schemas["Report"];
@@ -702,11 +707,86 @@ export function useCasePrompts(kind: CaseKind) {
   });
 }
 
-export function useCaseProposal(template: string | null) {
+export function useCaseProposal(template: string | null, bundle: string | null = null) {
   return useQuery({
-    queryKey: ["cases", "proposal", template],
-    queryFn: () => unwrap(api.GET("/api/v1/cases/proposal", { params: { query: { template: template ?? "" } } })),
-    enabled: !!template,
+    queryKey: ["cases", "proposal", template, bundle],
+    queryFn: () =>
+      unwrap(api.GET("/api/v1/cases/proposal", { params: { query: template ? { template } : { bundle: bundle ?? "" } } })),
+    enabled: !!template || !!bundle,
+  });
+}
+
+// ---- bundles ----
+
+export function useBundles() {
+  return useQuery({
+    queryKey: ["bundles"],
+    queryFn: () => unwrap(api.GET("/api/v1/bundles")),
+  });
+}
+
+export function useBundle(slug: string) {
+  return useQuery({
+    queryKey: ["bundles", slug],
+    queryFn: () => unwrap(api.GET("/api/v1/bundles/{slug}", { params: { path: { slug } } })),
+    enabled: !!slug,
+  });
+}
+
+function invalidateBundles(client: ReturnType<typeof useQueryClient>) {
+  void client.invalidateQueries({ queryKey: ["bundles"] });
+  void client.invalidateQueries({ queryKey: ["cases", "proposal"] });
+}
+
+export function useSaveBundle() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ slug, input }: { slug: string | null; input: BundleInput }) =>
+      slug
+        ? unwrap(api.PUT("/api/v1/bundles/{slug}", { params: { path: { slug } }, body: input }))
+        : unwrap(api.POST("/api/v1/bundles", { body: input })),
+    onSuccess: () => invalidateBundles(client),
+  });
+}
+
+export function useBundleFromPerson() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { identity_id: string; name: string; description?: string; title_match?: string | null }) =>
+      unwrap(api.POST("/api/v1/bundles/from-person", { body })),
+    onSuccess: () => invalidateBundles(client),
+  });
+}
+
+export function useDeleteBundle() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (slug: string) => unwrap(api.DELETE("/api/v1/bundles/{slug}", { params: { path: { slug } } })),
+    onSuccess: () => invalidateBundles(client),
+  });
+}
+
+export function useAddBundleItem(slug: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: BundleItemInput) => unwrap(api.POST("/api/v1/bundles/{slug}/items", { params: { path: { slug } }, body })),
+    onSuccess: () => invalidateBundles(client),
+  });
+}
+
+export function useRemoveBundleItem(slug: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => unwrap(api.DELETE("/api/v1/bundles/{slug}/items/{id}", { params: { path: { slug, id } } })),
+    onSuccess: () => invalidateBundles(client),
+  });
+}
+
+export function useAppChoices(slug: string | null) {
+  return useQuery({
+    queryKey: ["apps", slug, "choices"],
+    queryFn: () => unwrap(api.GET("/api/v1/apps/{slug}/choices", { params: { path: { slug: slug ?? "" } } })),
+    enabled: !!slug,
   });
 }
 

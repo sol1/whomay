@@ -22,6 +22,7 @@ import { RequestPage } from "./pages/Request";
 import { CasesPage } from "./pages/Cases";
 import { CasePage } from "./pages/CasePage";
 import { ReportPage, ReportsPage } from "./pages/Reports";
+import { BundlePage, BundlesPage } from "./pages/Bundles";
 import { Badge, WorkflowsLayout, WorkflowsOverview, useWaiting } from "./pages/Workflows";
 
 export default function App() {
@@ -71,6 +72,8 @@ export default function App() {
           <Route path="/" element={<HomePage user={user} />} />
           <Route path="/apps" element={<AppsPage user={user} />} />
           <Route path="/apps/:slug" element={<AppPage user={user} />} />
+          <Route path="/bundles" element={<BundlesPage user={user} />} />
+          <Route path="/bundles/:slug" element={<BundlePage user={user} />} />
           <Route path="/sources/:slug" element={<SystemPage user={user} />} />
           {/* Sources were systems until ADR-0018; links in people's hands still say so. */}
           <Route path="/systems/*" element={<MovedToSources />} />

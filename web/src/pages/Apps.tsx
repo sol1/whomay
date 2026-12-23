@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Link } from "react-router";
+import { Link, NavLink } from "react-router";
 import {
   canOperate,
   useAcceptSuggestion,
@@ -65,6 +65,16 @@ export function AppsTable() {
   );
 }
 
+/** Apps and bundles sit side by side (ADR-0020, decision 4). */
+export function AppsTabs() {
+  return (
+    <nav className="tabs" aria-label="Apps">
+      <NavLink to="/apps" end>Apps</NavLink>
+      <NavLink to="/bundles">Bundles</NavLink>
+    </nav>
+  );
+}
+
 export function AppsPage({ user }: { user: UserRow }) {
   const operator = canOperate(user);
   const [defining, setDefining] = useState(false);
@@ -81,6 +91,7 @@ export function AppsPage({ user }: { user: UserRow }) {
           <div><button onClick={() => setDefining(true)}>Define an app</button></div>
         )}
       </div>
+      <AppsTabs />
       {defining && <DefineApp onDone={() => setDefining(false)} />}
       <AppsTable />
       <Suggestions operator={operator} />

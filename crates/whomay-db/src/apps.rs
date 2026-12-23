@@ -131,7 +131,7 @@ pub async fn reached_from(pool: &PgPool, entitlement_id: Uuid) -> sqlx::Result<V
 }
 
 impl Layer {
-    fn of(network: bool) -> Self {
+    pub(crate) fn of(network: bool) -> Self {
         if network {
             Layer::Connect
         } else {
@@ -571,6 +571,113 @@ pub async fn by_slug(pool: &PgPool, org_id: Uuid, slug: &str) -> sqlx::Result<Op
     let mut owners = owners_of_org(pool, org_id).await?;
     let recorded = recorded_of_org(pool, org_id).await?;
     Ok(assemble(&rows, &reach, &mut backings, &mut owners, &recorded).pop())
+}
+
+/// One entitlement an app's backings expose: what a bundle or a joiner
+/// can ask for, named by external id like a backing.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct EntitlementChoice {
+    pub system: SystemRef,
+    pub system_id: Uuid,
+    pub resource_external_id: String,
+    pub resource_name: String,
+    pub entitlement_external_id: String,
+    pub entitlement_name: String,
+    /// `assignment`, `permission` or `ownership`.
+    pub purpose: String,
+    pub layer: Layer,
+}
+
+/// A source an app is backed by as a whole: an account there is the app.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct SourceChoice {
+    pub system: SystemRef,
+    pub system_id: Uuid,
+}
+
+/// What can be asked for about an app: its entitlements, the sources an
+/// account in which means the app, or a manual step.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct AppChoices {
+    pub entitlements: Vec<EntitlementChoice>,
+    pub sources: Vec<SourceChoice>,
+    /// No backing at all: the only choice is a step a person confirms.
+    pub manual: bool,
+}
+
+pub async fn choices(pool: &PgPool, app_id: Uuid) -> sqlx::Result<AppChoices> {
+    let rows = sqlx::query(
+        "select distinct s.id as system_id, s.slug as system_slug, s.name as system_name,
+                r.external_id as resource_external_id, r.display_name as resource_name,
+                e.external_id as entitlement_external_id, e.display_name as entitlement_name,
+                e.purpose::text as purpose, coalesce(rt.traits @> array['network'], false) as network
+           from application_backing b
+           join system s on s.id = b.system_id
+           join resource r on r.system_id = b.system_id and r.external_id = b.resource_external_id and upper_inf(r.validity)
+           join resource_type rt on rt.id = r.resource_type_id
+           join entitlement e on e.resource_id = r.id and upper_inf(e.validity)
+                and (b.kind = 'resource' or e.external_id = b.entitlement_external_id)
+          where b.app_id = $1 and b.kind in ('resource', 'entitlement')
+          order by s.name, r.display_name, e.display_name",
+    )
+    .bind(app_id)
+    .fetch_all(pool)
+    .await?;
+    let entitlements = rows
+        .iter()
+        .map(|r| EntitlementChoice {
+            system: SystemRef {
+                slug: r.get("system_slug"),
+                name: r.get("system_name"),
+            },
+            system_id: r.get("system_id"),
+            resource_external_id: r.get("resource_external_id"),
+            resource_name: r.get("resource_name"),
+            entitlement_external_id: r.get("entitlement_external_id"),
+            entitlement_name: r.get("entitlement_name"),
+            purpose: r.get("purpose"),
+            layer: Layer::of(r.get("network")),
+        })
+        .collect();
+    let rows = sqlx::query(
+        "select distinct s.id as system_id, s.slug as system_slug, s.name as system_name
+           from application_backing b join system s on s.id = b.system_id
+          where b.app_id = $1 and b.kind = 'source' order by s.name",
+    )
+    .bind(app_id)
+    .fetch_all(pool)
+    .await?;
+    let sources = rows
+        .iter()
+        .map(|r| SourceChoice {
+            system: SystemRef {
+                slug: r.get("system_slug"),
+                name: r.get("system_name"),
+            },
+            system_id: r.get("system_id"),
+        })
+        .collect();
+    let manual: bool = sqlx::query_scalar(
+        "select not exists (select 1 from application_backing where app_id = $1)",
+    )
+    .bind(app_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(AppChoices {
+        entitlements,
+        sources,
+        manual,
+    })
+}
+
+/// The apps defined over a source as a whole, on the login layer.
+pub async fn over_source(pool: &PgPool, system_id: Uuid) -> sqlx::Result<Vec<AppRef>> {
+    let sql = format!("select {} as apps", apps_from_source("$1::uuid"));
+    let v: serde_json::Value = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .bind(system_id)
+        .fetch_one(pool)
+        .await?;
+    Ok(apps_from_json(v))
 }
 
 /// People a case has recorded as holding the app now (ADR-0020): the

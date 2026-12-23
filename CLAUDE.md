@@ -34,7 +34,9 @@ workspace, PostgreSQL, web frontend. Pre-alpha.
   `lifecycle_case` and `lifecycle_item`, kinds joiner, mover, leaver and
   suspender; the leaver and the joiner open today; `cases::holdings`
   turns what a person holds into proposals, `cases::open` takes the
-  ticked ones), `reports` (the fixed report
+  ticked ones), `bundles` (ADR-0020: named sets of apps, lines by
+  external id like backings; `bundles::proposal` and
+  `bundles::save_from_person`), `reports` (the fixed report
   list; CSV exports are audited), `users`, `queries`, `connectors` (the
   connector catalogue: built-in types in `builtin()`, an organisation's
   own in `connector_type`; a type names the `BATON_*` variables a
@@ -133,7 +135,8 @@ workspace, PostgreSQL, web frontend. Pre-alpha.
   (the console's own tables are `app_user` and `app_group`). Backings
   name resources and entitlements by external id, never row id. Holders
   are derived in `apps.rs`, never stored. Owners take `subject_kind =
-  'app'`. The top bar is Workflows, Apps, People, Reports, Admin, each
+  'app'`. Bundles live beside Apps: `/bundles` and `/bundles/<slug>`
+  share the Apps tabs. The top bar is Workflows, Apps, People, Reports, Admin, each
   with an icon from `web/src/components/Icon.tsx`; sources are an Admin
   tab. Workflow items (leaver, review, request) carry `apps:
   Vec<AppRef>` computed in SQL by `apps::apps_from_entitlement` (through

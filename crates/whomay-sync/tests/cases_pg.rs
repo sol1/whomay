@@ -581,6 +581,7 @@ async fn ahead_scenario(
             note: Some("moving on"),
             manual_apps: &[vpn.id],
             template_identity_id: None,
+            bundle_id: None,
             items: &[],
             manager_approved: false,
         },
@@ -634,6 +635,7 @@ async fn ahead_scenario(
         note: None,
         manual_apps: &[],
         template_identity_id: None,
+        bundle_id: None,
         items: &[],
         manager_approved: false,
     };
@@ -899,6 +901,7 @@ async fn joiner_scenario(
             note: Some("starts in support"),
             manual_apps: &[],
             template_identity_id: Some(bob),
+            bundle_id: None,
             items: &items,
             manager_approved: true,
         },
@@ -1027,6 +1030,103 @@ async fn joiner_scenario(
     // Dan now holds the app, as derived from the source.
     let held = whomay_db::apps::held_by(&pool, org_id, dan).await.unwrap();
     assert!(held.iter().any(|h| h.slug == app.slug), "{held:#?}");
+
+    // Bob's access, saved as a bundle: one line per entitlement that
+    // leads to the app, named by external id.
+    let bundle = whomay_db::bundles::save_from_person(
+        &pool,
+        org_id,
+        bob,
+        &whomay_db::bundles::BundleInput {
+            name: format!("Support {domain}"),
+            description: "What support holds".into(),
+            title_match: Some("Support engineer".into()),
+        },
+        &username,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(bundle.items.len(), 2, "{bundle:#?}");
+    assert!(bundle.items.iter().all(|i| i.live && i.app_id == app.id));
+    assert!(
+        bundle
+            .items
+            .iter()
+            .all(|i| i.resource_external_id.as_deref() == Some("p1")),
+        "{bundle:#?}"
+    );
+    let from_bundle = leavers::proposal_from_bundle(&pool, org_id, bundle.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(from_bundle.len(), 2, "{from_bundle:#?}");
+    assert!(
+        from_bundle
+            .iter()
+            .all(|p| p.target == Target::Entitlement && p.why.contains("in the bundle")),
+        "{from_bundle:#?}"
+    );
+    // A joiner from the bundle, for alice, whom the source already lists.
+    let alice = person(&pool, &format!("alice@{domain}")).await;
+    let bundle_items: Vec<ProposedInput> = from_bundle
+        .iter()
+        .map(|p| ProposedInput {
+            target: Target::Entitlement,
+            entitlement_id: p.entitlement.as_ref().map(|e| e.id),
+            system_id: None,
+            app_id: None,
+        })
+        .collect();
+    let from_bundle_case = leavers::open(
+        &pool,
+        org_id,
+        NewCase {
+            kind: CaseKind::Joiner,
+            identity_id: Some(alice),
+            new_person: None,
+            effective_at: None,
+            note: None,
+            manual_apps: &[],
+            template_identity_id: None,
+            bundle_id: Some(bundle.id),
+            items: &bundle_items,
+            manager_approved: false,
+        },
+        opener,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        from_bundle_case.bundle.as_ref().map(|b| b.id),
+        Some(bundle.id)
+    );
+    assert_eq!(from_bundle_case.items, 2);
+    let first = leavers::case_items(&pool, from_bundle_case.id)
+        .await
+        .unwrap();
+    let request = whomay_db::requests::request(&pool, first[0].request_id.unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        request.justification.contains("the bundle Support"),
+        "{}",
+        request.justification
+    );
+    // Alice has no manager, so nobody approved for her: the request waits.
+    assert_eq!(request.status, whomay_db::requests::RequestStatus::Pending);
+    assert!(
+        whomay_db::bundles::delete(&pool, org_id, bundle.id, &username)
+            .await
+            .unwrap()
+    );
+    let after_delete = leavers::case(&pool, from_bundle_case.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(after_delete.bundle.is_none());
+    assert_eq!(after_delete.items, 2, "the case keeps its items");
 
     whomay_db::apps::delete(&pool, org_id, app.id, &username)
         .await

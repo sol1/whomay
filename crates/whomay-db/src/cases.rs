@@ -194,6 +194,8 @@ pub struct Case {
     pub until: Option<String>,
     /// For a joiner or mover: the person whose access was copied.
     pub template: Option<PersonRef>,
+    /// For a joiner or mover: the bundle it started from.
+    pub bundle: Option<crate::bundles::BundleRef>,
     /// What the opener said.
     pub note: Option<String>,
     /// When the people source stopped listing them.
@@ -245,6 +247,7 @@ const CASE_SELECT_TEMPLATE: &str = "
            p.title as p_title, p.status::text as p_status,
            t.id as t_id, t.display_name as t_display_name, t.primary_email as t_primary_email,
            t.title as t_title, t.status::text as t_status,
+           b.id as b_id, b.slug as b_slug, b.name as b_name,
            (select count(*) from lifecycle_item li where li.case_id = c.id) as items,
            (select count(*) from lifecycle_item li left join account a on a.id = li.account_id
               left join access_grant g on g.id = li.grant_id
@@ -271,6 +274,7 @@ const CASE_SELECT_TEMPLATE: &str = "
       from lifecycle_case c
       join identity p on p.id = c.identity_id
       left join identity t on t.id = c.template_identity_id
+      left join bundle b on b.id = c.bundle_id
       left join app_user u on u.id = c.closed_by
       left join app_user ou on ou.id = c.opened_by
 ";
@@ -289,6 +293,13 @@ fn case_from(r: &sqlx::postgres::PgRow) -> Case {
         template: r
             .get::<Option<Uuid>, _>("t_id")
             .map(|_| person_ref_from(r, "t_")),
+        bundle: r
+            .get::<Option<Uuid>, _>("b_id")
+            .map(|id| crate::bundles::BundleRef {
+                id,
+                slug: r.get("b_slug"),
+                name: r.get("b_name"),
+            }),
         note: r.get("note"),
         left_at: r.get("left_at"),
         opened_at: r.get("opened_at"),
@@ -915,6 +926,16 @@ pub async fn proposal(
     .await
 }
 
+/// What a joiner case would list when starting from a bundle: each line
+/// of the bundle as the source shows it now.
+pub async fn proposal_from_bundle(
+    pool: &PgPool,
+    org_id: Uuid,
+    bundle_id: Uuid,
+) -> sqlx::Result<Option<Vec<Proposed>>> {
+    crate::bundles::proposal(pool, org_id, bundle_id).await
+}
+
 /// A person made by hand, ahead of any source (ADR-0020, decision 2).
 #[derive(Debug, Clone)]
 pub struct NewPerson<'a> {
@@ -938,6 +959,8 @@ pub struct NewCase<'a> {
     pub manual_apps: &'a [Uuid],
     /// Joiner: the person whose access was copied.
     pub template_identity_id: Option<Uuid>,
+    /// Joiner: the bundle it started from.
+    pub bundle_id: Option<Uuid>,
     /// Joiner: what to add, as the operator ticked it.
     pub items: &'a [ProposedInput],
     /// Joiner: the manager's approval, recorded once for the case
@@ -1133,8 +1156,8 @@ pub async fn open(
         return Err(OpenError::AlreadyOpen(new.kind.as_str()));
     }
     let id: Uuid = sqlx::query_scalar(
-        "insert into lifecycle_case (org_id, identity_id, kind, opened_by, effective_at, note, template_identity_id)
-         values ($1, $2, $3, $4, $5, $6, $7) returning id",
+        "insert into lifecycle_case (org_id, identity_id, kind, opened_by, effective_at, note, template_identity_id, bundle_id)
+         values ($1, $2, $3, $4, $5, $6, $7, $8) returning id",
     )
     .bind(org_id)
     .bind(identity_id)
@@ -1143,6 +1166,7 @@ pub async fn open(
     .bind(new.effective_at)
     .bind(new.note)
     .bind(new.template_identity_id)
+    .bind(new.bundle_id)
     .fetch_one(&mut *tx)
     .await?;
     let mut listed = 0usize;
@@ -1232,6 +1256,7 @@ pub async fn open(
                 "person": identity_id,
                 "effective_at": new.effective_at.map(|d| d.to_string()),
                 "template": new.template_identity_id,
+                "bundle": new.bundle_id,
                 "items": listed,
             }),
         },
@@ -1269,16 +1294,19 @@ async fn open_requests(
     if rows.is_empty() {
         return Ok(());
     }
-    let template = match new.template_identity_id {
-        Some(t) => crate::org::person_ref(pool, t)
+    let from = match (new.template_identity_id, new.bundle_id) {
+        (Some(t), _) => crate::org::person_ref(pool, t)
             .await?
-            .map(|p| p.display_name),
-        None => None,
+            .map(|p| format!("a copy of {}", p.display_name)),
+        (None, Some(b)) => crate::bundles::by_id(pool, org_id, b)
+            .await?
+            .map(|b| format!("the bundle {}", b.name)),
+        (None, None) => None,
     };
-    let justification = match (new.note, template) {
-        (Some(note), Some(t)) => format!("Joiner case, a copy of {t}: {note}"),
+    let justification = match (new.note, from) {
+        (Some(note), Some(f)) => format!("Joiner case, {f}: {note}"),
         (Some(note), None) => format!("Joiner case: {note}"),
-        (None, Some(t)) => format!("Joiner case, a copy of {t}"),
+        (None, Some(f)) => format!("Joiner case, {f}"),
         (None, None) => "Joiner case".to_string(),
     };
     let manager: Option<Uuid> = sqlx::query_scalar("select manager_id from identity where id = $1")

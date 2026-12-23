@@ -148,6 +148,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/apps/{slug}/choices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["app_choices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/config": {
         parameters: {
             query?: never;
@@ -279,6 +295,86 @@ export interface paths {
         put?: never;
         post: operations["setup"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bundles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_bundles"];
+        put?: never;
+        post: operations["create_bundle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bundles/from-person": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["bundle_from_person"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bundles/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["bundle_detail"];
+        put: operations["update_bundle"];
+        post?: never;
+        delete: operations["delete_bundle"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bundles/{slug}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["add_bundle_item"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bundles/{slug}/items/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["remove_bundle_item"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1313,6 +1409,16 @@ export interface components {
             action: components["schemas"]["ItemAction"];
             note?: string | null;
         };
+        /**
+         * @description What can be asked for about an app: its entitlements, the sources an
+         *     account in which means the app, or a manual step.
+         */
+        AppChoices: {
+            entitlements: components["schemas"]["EntitlementChoice"][];
+            /** @description No backing at all: the only choice is a step a person confirms. */
+            manual: boolean;
+            sources: components["schemas"]["SourceChoice"][];
+        };
         /** @description An app with everyone who holds it now. */
         AppDetail: {
             app: components["schemas"]["AppRow"];
@@ -1494,6 +1600,76 @@ export interface components {
             resource_external_id?: string | null;
             source: components["schemas"]["SystemRef"];
         };
+        Bundle: {
+            /** Format: date-time */
+            created_at: string;
+            description: string;
+            /** Format: uuid */
+            id: string;
+            items: components["schemas"]["BundleItem"][];
+            name: string;
+            slug: string;
+            /** @description The title this bundle suits, if any. */
+            title_match?: string | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @description A bundle saved from what a person holds now. */
+        BundleFromPerson: {
+            description?: string;
+            /** Format: uuid */
+            identity_id: string;
+            name: string;
+            title_match?: string | null;
+        };
+        BundleInput: {
+            description?: string;
+            name: string;
+            title_match?: string | null;
+        };
+        /** @description One line of a bundle. */
+        BundleItem: {
+            app: components["schemas"]["AppRef"];
+            /** Format: uuid */
+            app_id: string;
+            /**
+             * @description What the source shows for the entitlement now; its external id
+             *     when the source does not currently show it.
+             */
+            display_name: string;
+            entitlement_external_id?: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @description Whether the source currently shows what the line names. */
+            live: boolean;
+            resource_external_id?: string | null;
+            system?: components["schemas"]["SystemRef"] | null;
+            /** Format: uuid */
+            system_id?: string | null;
+            /**
+             * @description What the line asks for: an entitlement, an account in a source, or
+             *     a manual app's step.
+             */
+            target: components["schemas"]["Target"];
+        };
+        BundleItemInput: {
+            /** Format: uuid */
+            app_id: string;
+            entitlement_external_id?: string | null;
+            resource_external_id?: string | null;
+            /**
+             * Format: uuid
+             * @description For an entitlement or an account: the source.
+             */
+            system_id?: string | null;
+        };
+        /** @description A bundle, named. */
+        BundleRef: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            slug: string;
+        };
         Campaign: {
             /** Format: date-time */
             closed_at?: string | null;
@@ -1541,6 +1717,7 @@ export interface components {
             id: string;
         };
         Case: {
+            bundle?: components["schemas"]["BundleRef"] | null;
             /**
              * Format: int64
              * @description Items a sync has shown settled, or a person has done.
@@ -1856,6 +2033,22 @@ export interface components {
             /** Format: uuid */
             id: string;
         };
+        /**
+         * @description One entitlement an app's backings expose: what a bundle or a joiner
+         *     can ask for, named by external id like a backing.
+         */
+        EntitlementChoice: {
+            entitlement_external_id: string;
+            entitlement_name: string;
+            layer: components["schemas"]["Layer"];
+            /** @description `assignment`, `permission` or `ownership`. */
+            purpose: string;
+            resource_external_id: string;
+            resource_name: string;
+            system: components["schemas"]["SystemRef"];
+            /** Format: uuid */
+            system_id: string;
+        };
         EntitlementHolders: {
             entitlement: components["schemas"]["EntitlementSummary"];
             holders: components["schemas"]["Holder"][];
@@ -2056,6 +2249,11 @@ export interface components {
          */
         OidcAuthMethod: "basic" | "post";
         OpenCase: {
+            /**
+             * Format: uuid
+             * @description Joiner: the bundle it starts from.
+             */
+            bundle_id?: string | null;
             /** @description The last day or start date, as `YYYY-MM-DD`. */
             effective_at?: string | null;
             /**
@@ -2589,6 +2787,12 @@ export interface components {
             display_name: string;
             password: string;
             username: string;
+        };
+        /** @description A source an app is backed by as a whole: an account there is the app. */
+        SourceChoice: {
+            system: components["schemas"]["SystemRef"];
+            /** Format: uuid */
+            system_id: string;
         };
         /** @description Something that looks like an app and backs none yet. */
         Suggestion: {
@@ -3220,6 +3424,38 @@ export interface operations {
             };
         };
     };
+    app_choices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description App slug */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What can be asked for about the app: its entitlements, the sources an account in which means the app, or a manual step */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppChoices"];
+                };
+            };
+            /** @description No such app */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     auth_config: {
         parameters: {
             query?: never;
@@ -3438,6 +3674,303 @@ export interface operations {
             };
             /** @description A user already exists; sign in instead */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_bundles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every bundle, with its lines */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bundle"][];
+                };
+            };
+        };
+    };
+    create_bundle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BundleInput"];
+            };
+        };
+        responses: {
+            /** @description Made, empty */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bundle"];
+                };
+            };
+            /** @description No name */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A bundle with that name exists */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    bundle_from_person: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BundleFromPerson"];
+            };
+        };
+        responses: {
+            /** @description Made, with a line per entitlement, source account and manual app the person holds that leads to an app */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bundle"];
+                };
+            };
+            /** @description Unknown person */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A bundle with that name exists */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    bundle_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Bundle slug */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The bundle and its lines */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bundle"];
+                };
+            };
+            /** @description No such bundle */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_bundle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Bundle slug */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BundleInput"];
+            };
+        };
+        responses: {
+            /** @description Renamed or redescribed; the slug follows the name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bundle"];
+                };
+            };
+            /** @description No such bundle */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another bundle has that name */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_bundle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Bundle slug */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Gone; cases that started from it keep their items */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such bundle */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    add_bundle_item: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Bundle slug */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BundleItemInput"];
+            };
+        };
+        responses: {
+            /** @description The line added */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BundleItem"];
+                };
+            };
+            /** @description Incomplete, or a source that does not back the app */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such bundle or app */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The bundle already has that line */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    remove_bundle_item: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Bundle slug */
+                slug: string;
+                /** @description Line id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Line removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such bundle or line */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3671,9 +4204,11 @@ export interface operations {
     };
     case_proposal: {
         parameters: {
-            query: {
+            query?: {
                 /** @description The person whose access to copy. */
-                template: string;
+                template?: string | null;
+                /** @description Or the bundle to start from. */
+                bundle?: string | null;
             };
             header?: never;
             path?: never;
@@ -3681,7 +4216,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description What a joiner case would list when copying the template: every entitlement, source account and manual app of theirs that leads to an app */
+            /** @description What a joiner case would list: copying the template, every entitlement, source account and manual app of theirs that leads to an app; from a bundle, each of its lines as the sources show it now */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3690,7 +4225,16 @@ export interface operations {
                     "application/json": components["schemas"]["Proposed"][];
                 };
             };
-            /** @description Unknown person */
+            /** @description Neither a template nor a bundle */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown person or bundle */
             404: {
                 headers: {
                     [name: string]: unknown;

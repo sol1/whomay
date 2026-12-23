@@ -112,6 +112,7 @@ pub mod audit {
 
 pub mod apps;
 pub mod auth;
+pub mod bundles;
 pub mod cases;
 pub mod connectors;
 pub mod groups;

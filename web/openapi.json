@@ -542,6 +542,47 @@
         }
       }
     },
+    "/api/v1/apps/{slug}/choices": {
+      "get": {
+        "tags": [
+          "apps"
+        ],
+        "operationId": "app_choices",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "App slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What can be asked for about the app: its entitlements, the sources an account in which means the app, or a manual step",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppChoices"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such app",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/config": {
       "get": {
         "tags": [
@@ -765,6 +806,374 @@
           },
           "409": {
             "description": "A user already exists; sign in instead",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/bundles": {
+      "get": {
+        "tags": [
+          "bundles"
+        ],
+        "operationId": "list_bundles",
+        "responses": {
+          "200": {
+            "description": "Every bundle, with its lines",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Bundle"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "bundles"
+        ],
+        "operationId": "create_bundle",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BundleInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Made, empty",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Bundle"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A bundle with that name exists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/bundles/from-person": {
+      "post": {
+        "tags": [
+          "bundles"
+        ],
+        "operationId": "bundle_from_person",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BundleFromPerson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Made, with a line per entitlement, source account and manual app the person holds that leads to an app",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Bundle"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown person",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A bundle with that name exists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/bundles/{slug}": {
+      "get": {
+        "tags": [
+          "bundles"
+        ],
+        "operationId": "bundle_detail",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Bundle slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The bundle and its lines",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Bundle"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such bundle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "bundles"
+        ],
+        "operationId": "update_bundle",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Bundle slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BundleInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Renamed or redescribed; the slug follows the name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Bundle"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such bundle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another bundle has that name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "bundles"
+        ],
+        "operationId": "delete_bundle",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Bundle slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Gone; cases that started from it keep their items"
+          },
+          "404": {
+            "description": "No such bundle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/bundles/{slug}/items": {
+      "post": {
+        "tags": [
+          "bundles"
+        ],
+        "operationId": "add_bundle_item",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Bundle slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BundleItemInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The line added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BundleItem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Incomplete, or a source that does not back the app",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such bundle or app",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The bundle already has that line",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/bundles/{slug}/items/{id}": {
+      "delete": {
+        "tags": [
+          "bundles"
+        ],
+        "operationId": "remove_bundle_item",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Bundle slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Line id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Line removed"
+          },
+          "404": {
+            "description": "No such bundle or line",
             "content": {
               "application/json": {
                 "schema": {
@@ -1088,16 +1497,32 @@
             "name": "template",
             "in": "query",
             "description": "The person whose access to copy.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": "string",
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "bundle",
+            "in": "query",
+            "description": "Or the bundle to start from.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
               "format": "uuid"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "What a joiner case would list when copying the template: every entitlement, source account and manual app of theirs that leads to an app",
+            "description": "What a joiner case would list: copying the template, every entitlement, source account and manual app of theirs that leads to an app; from a bundle, each of its lines as the sources show it now",
             "content": {
               "application/json": {
                 "schema": {
@@ -1109,8 +1534,18 @@
               }
             }
           },
+          "400": {
+            "description": "Neither a template nor a bundle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "404": {
-            "description": "Unknown person",
+            "description": "Unknown person or bundle",
             "content": {
               "application/json": {
                 "schema": {
@@ -4291,6 +4726,33 @@
           }
         }
       },
+      "AppChoices": {
+        "type": "object",
+        "description": "What can be asked for about an app: its entitlements, the sources an\naccount in which means the app, or a manual step.",
+        "required": [
+          "entitlements",
+          "sources",
+          "manual"
+        ],
+        "properties": {
+          "entitlements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntitlementChoice"
+            }
+          },
+          "manual": {
+            "type": "boolean",
+            "description": "No backing at all: the only choice is a step a person confirms."
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SourceChoice"
+            }
+          }
+        }
+      },
       "AppDetail": {
         "type": "object",
         "description": "An app with everyone who holds it now.",
@@ -4763,6 +5225,219 @@
           }
         }
       },
+      "Bundle": {
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "description",
+          "items",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BundleItem"
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "title_match": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The title this bundle suits, if any."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "BundleFromPerson": {
+        "type": "object",
+        "description": "A bundle saved from what a person holds now.",
+        "required": [
+          "identity_id",
+          "name"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "identity_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "title_match": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "BundleInput": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "title_match": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "BundleItem": {
+        "type": "object",
+        "description": "One line of a bundle.",
+        "required": [
+          "id",
+          "app",
+          "app_id",
+          "target",
+          "display_name",
+          "live"
+        ],
+        "properties": {
+          "app": {
+            "$ref": "#/components/schemas/AppRef"
+          },
+          "app_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "display_name": {
+            "type": "string",
+            "description": "What the source shows for the entitlement now; its external id\nwhen the source does not currently show it."
+          },
+          "entitlement_external_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "live": {
+            "type": "boolean",
+            "description": "Whether the source currently shows what the line names."
+          },
+          "resource_external_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "system": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SystemRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "system_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "target": {
+            "$ref": "#/components/schemas/Target",
+            "description": "What the line asks for: an entitlement, an account in a source, or\na manual app's step."
+          }
+        }
+      },
+      "BundleItemInput": {
+        "type": "object",
+        "required": [
+          "app_id"
+        ],
+        "properties": {
+          "app_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "entitlement_external_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resource_external_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "system_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "For an entitlement or an account: the source."
+          }
+        }
+      },
+      "BundleRef": {
+        "type": "object",
+        "description": "A bundle, named.",
+        "required": [
+          "id",
+          "slug",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        }
+      },
       "Campaign": {
         "type": "object",
         "required": [
@@ -4911,6 +5586,17 @@
           "systems"
         ],
         "properties": {
+          "bundle": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BundleRef",
+                "description": "For a joiner or mover: the bundle it started from."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "cleared": {
             "type": "integer",
             "format": "int64",
@@ -5791,6 +6477,48 @@
           }
         }
       },
+      "EntitlementChoice": {
+        "type": "object",
+        "description": "One entitlement an app's backings expose: what a bundle or a joiner\ncan ask for, named by external id like a backing.",
+        "required": [
+          "system",
+          "system_id",
+          "resource_external_id",
+          "resource_name",
+          "entitlement_external_id",
+          "entitlement_name",
+          "purpose",
+          "layer"
+        ],
+        "properties": {
+          "entitlement_external_id": {
+            "type": "string"
+          },
+          "entitlement_name": {
+            "type": "string"
+          },
+          "layer": {
+            "$ref": "#/components/schemas/Layer"
+          },
+          "purpose": {
+            "type": "string",
+            "description": "`assignment`, `permission` or `ownership`."
+          },
+          "resource_external_id": {
+            "type": "string"
+          },
+          "resource_name": {
+            "type": "string"
+          },
+          "system": {
+            "$ref": "#/components/schemas/SystemRef"
+          },
+          "system_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "EntitlementHolders": {
         "type": "object",
         "required": [
@@ -6336,6 +7064,14 @@
           "kind"
         ],
         "properties": {
+          "bundle_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Joiner: the bundle it starts from."
+          },
           "effective_at": {
             "type": [
               "string",
@@ -7926,6 +8662,23 @@
           },
           "username": {
             "type": "string"
+          }
+        }
+      },
+      "SourceChoice": {
+        "type": "object",
+        "description": "A source an app is backed by as a whole: an account there is the app.",
+        "required": [
+          "system",
+          "system_id"
+        ],
+        "properties": {
+          "system": {
+            "$ref": "#/components/schemas/SystemRef"
+          },
+          "system_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },

@@ -4,6 +4,8 @@ import {
   canOperate,
   useActOnCaseItem,
   useApps,
+  useBundleFromPerson,
+  useBundles,
   useCasePrompts,
   useCaseProposal,
   useCases,
@@ -277,12 +279,18 @@ function OpenJoiner() {
   const [manager, setManager] = useState<Pick | null>(null);
   const [start, setStart] = useState("");
   const [note, setNote] = useState("");
+  const [from, setFrom] = useState<"person" | "bundle">("person");
   const [template, setTemplate] = useState<Pick | null>(null);
+  const [bundleId, setBundleId] = useState("");
   const [dropped, setDropped] = useState<Set<string>>(new Set());
   const [managerApproved, setManagerApproved] = useState(true);
-  const proposal = useCaseProposal(template?.id ?? null);
+  const [saving, setSaving] = useState<string | null>(null);
+  const bundles = useBundles();
+  const saveBundle = useBundleFromPerson();
+  const proposal = useCaseProposal(from === "person" ? (template?.id ?? null) : null, from === "bundle" ? (bundleId || null) : null);
   const openCase = useOpenCase();
   const navigate = useNavigate();
+  const source = from === "person" ? template : (bundles.data?.find((b) => b.id === bundleId) ? { id: bundleId, name: bundles.data.find((b) => b.id === bundleId)!.name } : null);
   const chosenPerson = mode === "listed" ? picked : null;
   const ready = mode === "listed" ? !!picked : name.trim() !== "" && email.includes("@");
   const items: ProposedInput[] = (proposal.data ?? [])
@@ -304,7 +312,8 @@ function OpenJoiner() {
         effective_at: start || null,
         note: note || null,
         manual_apps: [],
-        template_identity_id: template?.id ?? null,
+        template_identity_id: from === "person" ? (template?.id ?? null) : null,
+        bundle_id: from === "bundle" ? (bundleId || null) : null,
         items,
         manager_approved: managerApproved,
       },
@@ -359,17 +368,46 @@ function OpenJoiner() {
           <input type="text" value={note} onChange={(e) => setNote(e.target.value)} placeholder="The role, or anything the owners should know" />
         </label>
         <div className="field">
-          <span className="label">Copy the access of</span>
-          {template ? (
-            <p><b>{template.name}</b> <button type="button" className="quiet" onClick={() => { setTemplate(null); setDropped(new Set()); }}>Change</button></p>
+          <span className="label">Start from</span>
+          <div className="actions-inline" style={{ marginBottom: "0.5rem" }}>
+            <label className="inline"><input type="radio" checked={from === "person"} onChange={() => { setFrom("person"); setDropped(new Set()); }} /> A colleague's access</label>
+            <label className="inline"><input type="radio" checked={from === "bundle"} onChange={() => { setFrom("bundle"); setDropped(new Set()); }} /> A bundle</label>
+          </div>
+          {from === "person" && (template ? (
+            <p>
+              <b>{template.name}</b> <button type="button" className="quiet" onClick={() => { setTemplate(null); setDropped(new Set()); }}>Change</button>
+              {" "}
+              {saving === null
+                ? <button type="button" className="quiet" onClick={() => setSaving(`${template.name}'s access`)}>Save as a bundle</button>
+                : (
+                  <span className="actions-inline">
+                    <input type="text" value={saving} onChange={(e) => setSaving(e.target.value)} placeholder="Bundle name" />
+                    <button type="button" disabled={!saving.trim() || saveBundle.isPending} onClick={() => saveBundle.mutate({ identity_id: template.id, name: saving.trim() }, { onSuccess: () => setSaving(null) })}>Save</button>
+                    <button type="button" className="quiet" onClick={() => setSaving(null)}>Back</button>
+                    {saveBundle.isError && <span className="attention small">{saveBundle.error.message}</span>}
+                  </span>
+                )}
+              {saveBundle.data && saving === null && <span className="muted small"> Saved as <Link to={`/bundles/${saveBundle.data.slug}`}>{saveBundle.data.name}</Link>.</span>}
+            </p>
           ) : (
             <PersonPicker onPick={(id, n) => setTemplate({ id, name: n })} placeholder="A colleague in the same role" exclude={picked ? [picked.id] : []} />
+          ))}
+          {from === "bundle" && (
+            <select value={bundleId} onChange={(e) => { setBundleId(e.target.value); setDropped(new Set()); }}>
+              <option value="">Choose a bundle</option>
+              {(bundles.data ?? []).map((b) => (
+                <option key={b.id} value={b.id}>{b.name}{b.title_match ? ` (for ${b.title_match})` : ""}, {b.items.length} {b.items.length === 1 ? "line" : "lines"}</option>
+              ))}
+            </select>
           )}
-          {template && proposal.isPending && <Loading what="what they hold" />}
-          {template && proposal.data && proposal.data.length === 0 && (
-            <p className="muted">{template.name} holds nothing that leads to an app. Define apps over what they hold, or copy someone else.</p>
+          {from === "bundle" && bundles.data && bundles.data.length === 0 && (
+            <p className="muted">No bundles yet. <Link to="/bundles">Make one</Link>, or save a colleague's access as one here.</p>
           )}
-          {template && proposal.data && proposal.data.length > 0 && (
+          {source && proposal.isPending && <Loading what="what it holds" />}
+          {source && proposal.data && proposal.data.length === 0 && (
+            <p className="muted">{source.name} {from === "person" ? "holds nothing that leads to an app. Define apps over what they hold, or copy someone else." : "has no line the sources currently show."}</p>
+          )}
+          {source && proposal.data && proposal.data.length > 0 && (
             <>
               <span className="hint block">Untick what this person does not need. Each entitlement opens a request for its owners; an account waits for the source to show it; a manual app is a step for its owner.</span>
               <ul className="choices">
@@ -632,7 +670,7 @@ function Cases({ kind, status }: { kind: CaseKind; status: "open" | null }) {
             <td className="when">{c.effective_at ?? <span className="muted">—</span>}</td>
             <td className="when">
               {kind === "joiner"
-                ? (c.template ? <Link to={`/people/${c.template.id}`}>{c.template.display_name}</Link> : <span className="muted">—</span>)
+                ? (c.template ? <Link to={`/people/${c.template.id}`}>{c.template.display_name}</Link> : c.bundle ? <Link to={`/bundles/${c.bundle.slug}`}>{c.bundle.name}</Link> : <span className="muted">—</span>)
                 : kind === "leaver"
                   ? (c.left_at ? <TimeAgo at={c.left_at} /> : <span className="muted">not yet</span>)
                   : (c.until ?? <span className="muted">—</span>)}

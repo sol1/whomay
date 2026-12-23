@@ -7,6 +7,7 @@
 
 pub mod apps;
 pub mod auth;
+pub mod bundles;
 pub mod cases;
 pub mod connectors;
 pub mod groups;
@@ -950,6 +951,15 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         cases::revoke_case,
         reports::list_reports,
         reports::get_report,
+        bundles::list_bundles,
+        bundles::create_bundle,
+        bundles::bundle_from_person,
+        bundles::bundle_detail,
+        bundles::update_bundle,
+        bundles::delete_bundle,
+        bundles::add_bundle_item,
+        bundles::remove_bundle_item,
+        apps::app_choices,
         connectors::list_connectors,
         connectors::check_connector,
         connectors::create_connector,
@@ -1070,6 +1080,15 @@ async fn overview(State(state): State<AppState>) -> Result<Json<Overview>, ApiEr
         cases::RevokedAll,
         whomay_db::reports::ReportDef,
         whomay_db::reports::Report,
+        whomay_db::bundles::Bundle,
+        whomay_db::bundles::BundleRef,
+        whomay_db::bundles::BundleItem,
+        whomay_db::bundles::BundleInput,
+        whomay_db::bundles::BundleItemInput,
+        bundles::BundleFromPerson,
+        whomay_db::apps::AppChoices,
+        whomay_db::apps::EntitlementChoice,
+        whomay_db::apps::SourceChoice,
         whomay_db::connectors::ConnectorType,
         whomay_db::connectors::ConnectorSetting,
         whomay_db::connectors::ConnectorPaste,
@@ -1225,6 +1244,29 @@ pub fn router(state: AppState, web_dir: Option<&FsPath>) -> Router {
             "/api/v1/leavers/items/{id}/revoke",
             post(cases::revoke_case_item),
         )
+        .route(
+            "/api/v1/bundles",
+            get(bundles::list_bundles).post(bundles::create_bundle),
+        )
+        .route(
+            "/api/v1/bundles/from-person",
+            post(bundles::bundle_from_person),
+        )
+        .route(
+            "/api/v1/bundles/{slug}",
+            get(bundles::bundle_detail)
+                .put(bundles::update_bundle)
+                .delete(bundles::delete_bundle),
+        )
+        .route(
+            "/api/v1/bundles/{slug}/items",
+            post(bundles::add_bundle_item),
+        )
+        .route(
+            "/api/v1/bundles/{slug}/items/{id}",
+            delete(bundles::remove_bundle_item),
+        )
+        .route("/api/v1/apps/{slug}/choices", get(apps::app_choices))
         .route("/api/v1/reports", get(reports::list_reports))
         .route("/api/v1/reports/{name}", get(reports::get_report))
         .route(

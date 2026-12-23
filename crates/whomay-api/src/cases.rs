@@ -88,6 +88,8 @@ pub struct OpenCase {
     pub manual_apps: Vec<Uuid>,
     /// Joiner: the person whose access is copied.
     pub template_identity_id: Option<Uuid>,
+    /// Joiner: the bundle it starts from.
+    pub bundle_id: Option<Uuid>,
     /// Joiner: what to add, as ticked from the proposal.
     #[serde(default)]
     pub items: Vec<ProposedInput>,
@@ -151,6 +153,7 @@ pub async fn open_case(
         note,
         manual_apps: &body.manual_apps,
         template_identity_id: body.template_identity_id,
+        bundle_id: body.bundle_id,
         items: &body.items,
         manager_approved: body.manager_approved,
     };
@@ -174,7 +177,9 @@ pub async fn open_case(
 #[derive(Deserialize, IntoParams)]
 pub struct ProposalQuery {
     /// The person whose access to copy.
-    pub template: Uuid,
+    pub template: Option<Uuid>,
+    /// Or the bundle to start from.
+    pub bundle: Option<Uuid>,
 }
 
 #[utoipa::path(
@@ -182,8 +187,9 @@ pub struct ProposalQuery {
     path = "/api/v1/cases/proposal",
     params(ProposalQuery),
     responses(
-        (status = 200, description = "What a joiner case would list when copying the template: every entitlement, source account and manual app of theirs that leads to an app", body = Vec<Proposed>),
-        (status = 404, description = "Unknown person", body = ErrorBody),
+        (status = 200, description = "What a joiner case would list: copying the template, every entitlement, source account and manual app of theirs that leads to an app; from a bundle, each of its lines as the sources show it now", body = Vec<Proposed>),
+        (status = 400, description = "Neither a template nor a bundle", body = ErrorBody),
+        (status = 404, description = "Unknown person or bundle", body = ErrorBody),
     )
 )]
 pub async fn case_proposal(
@@ -193,17 +199,28 @@ pub async fn case_proposal(
 ) -> Result<Json<Vec<Proposed>>, ApiError> {
     let pool = pool(&state)?;
     let org_id = org(&state)?;
-    let known: bool = sqlx::query_scalar(
-        "select exists(select 1 from identity where id = $1 and org_id = $2 and upper_inf(validity))",
-    )
-    .bind(q.template)
-    .bind(org_id)
-    .fetch_one(pool)
-    .await?;
-    if !known {
-        return Err(ApiError::NotFound(format!("person {}", q.template)));
+    if let Some(template) = q.template {
+        let known: bool = sqlx::query_scalar(
+            "select exists(select 1 from identity where id = $1 and org_id = $2 and upper_inf(validity))",
+        )
+        .bind(template)
+        .bind(org_id)
+        .fetch_one(pool)
+        .await?;
+        if !known {
+            return Err(ApiError::NotFound(format!("person {template}")));
+        }
+        return Ok(Json(cases::proposal(pool, org_id, template).await?));
     }
-    Ok(Json(cases::proposal(pool, org_id, q.template).await?))
+    if let Some(bundle) = q.bundle {
+        return cases::proposal_from_bundle(pool, org_id, bundle)
+            .await?
+            .map(Json)
+            .ok_or_else(|| ApiError::NotFound(format!("bundle {bundle}")));
+    }
+    Err(ApiError::BadRequest(
+        "say whose access to copy, or which bundle to start from".into(),
+    ))
 }
 
 #[utoipa::path(
