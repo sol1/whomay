@@ -101,7 +101,7 @@ export function Waiting({ user }: { user: UserRow }) {
             {[...byKind.entries()].map(([kind, list]) => {
               const info = kindInfo(kind);
               return (
-                <CaseGroup key={kind} title={info.plural} to={info.path} items={list} />
+                <CaseGroup key={kind} kind={kind} title={info.plural} to={info.path} items={list} />
               );
             })}
             {r.length > 0 && (
@@ -149,20 +149,28 @@ export function Waiting({ user }: { user: UserRow }) {
   );
 }
 
-function CaseGroup({ title, to, items }: { title: string; to: string; items: CaseItem[] }) {
+const GROUP_SUMMARY: Record<CaseKind, [string, string, string]> = {
+  joiner: ["thing to set up", "things to set up", "joins"],
+  mover: ["thing to change", "things to change", "changes role"],
+  leaver: ["thing still held, remove or keep", "things still held, remove or keep", "leaves"],
+  suspender: ["step on the checklist", "steps on the checklist", "is away"],
+};
+
+function CaseGroup({ kind, title, to, items }: { kind: CaseKind; title: string; to: string; items: CaseItem[] }) {
+  const [one, many, verb] = GROUP_SUMMARY[kind];
   return (
     <>
       <tr className="group">
         <td>
           <Link to={to}>{title}</Link>
-          <span className="muted">: {items.length} {items.length === 1 ? "thing" : "things"} still held, remove or keep</span>
+          <span className="muted">: {items.length} {items.length === 1 ? one : many}</span>
         </td>
       </tr>
       {items.slice(0, SHOWN).map((i) => (
         <tr className="sub" key={i.id}>
           <td>
             {held(i)}
-            <span className="muted">, as <Link to={casePath({ id: i.case_id })}>{i.person.display_name}</Link> leaves</span>
+            <span className="muted">, as <Link to={casePath({ id: i.case_id })}>{i.person.display_name}</Link> {verb}</span>
           </td>
         </tr>
       ))}

@@ -3961,6 +3961,7 @@ dependencies = [
 name = "whomay-sync"
 version = "1.0.0"
 dependencies = [
+ "anyhow",
  "lettre",
  "regex",
  "reqwest",

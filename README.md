@@ -19,6 +19,8 @@ requests and reports. It is young, so expect the console and the API to
 grow between minor versions. Migrations only ever move forward, and a
 newer image always upgrades an older database.
 
+![The front page of the console: search, a tile per workflow, and what waits on you](docs/screenshots/home.png)
+
 ## What it does
 
 - **Syncs any [Baton](https://github.com/ConductorOne/baton-sdk)
@@ -160,9 +162,18 @@ stops working without one. ADR-0017 explains. Keys come from
 
 ## Documentation
 
+- [docs/concepts.md](docs/concepts.md): how whomay thinks: sources,
+  accounts and grants with history, people, apps and backings, owners,
+  evidence.
+- [docs/workflows.md](docs/workflows.md): the work: joiner, mover,
+  leaver and suspension cases, bundles, reviews, requests, reports.
+- [docs/administration.md](docs/administration.md): running it: the
+  first admin, roles and sign-in, mail, sources, secrets and backups,
+  upgrades, the command line.
 - [docs/connectors.md](docs/connectors.md): setting up JumpCloud, Entra
-  ID and Slack.
+  ID, Slack and Knocknoc.
 - [docs/api.md](docs/api.md): the API routes.
+- [docs/support-keys.md](docs/support-keys.md): the honesty box.
 - [docs/support-keys.md](docs/support-keys.md): issuing support keys.
 - [docs/adr](docs/adr): architecture decision records. Read these before
   changing how something works; they say why it works that way.
